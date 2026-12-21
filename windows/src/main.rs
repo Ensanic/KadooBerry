@@ -260,6 +260,20 @@ fn countries() -> Result<Value, String> {
 }
 
 #[tauri::command]
+async fn running_apps() -> Result<Vec<system::RunningApp>, String> {
+    tauri::async_runtime::spawn_blocking(system::running_apps)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn browse_app() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(system::browse_app)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn ping(id: String, state: State<'_, Shared>) -> Result<u64, String> {
     let shared = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -331,7 +345,9 @@ fn main() {
             dispatch,
             countries,
             ping,
-            validate_routes
+            validate_routes,
+            running_apps,
+            browse_app
         ])
         .build(tauri::generate_context!())
         .expect("KasraNG could not load its profile")

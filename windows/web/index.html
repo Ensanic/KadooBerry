@@ -11,8 +11,11 @@
   <aside>
     <span class="indicator" aria-hidden="true"></span>
     <div class="brand">
-      <svg class="logo" viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="6.4" stroke-linecap="round" aria-hidden="true">
-        <path d="M5 4v24" pathLength="1"/><path d="M6 20 24 4" pathLength="1"/><path class="kick" d="m18 18 9 10" pathLength="1"/>
+      <svg class="logo" viewBox="0 0 64 64" width="34" height="34" fill="none" aria-hidden="true">
+        <rect class="logo-bg" x="2" y="2" width="60" height="60" rx="14" fill="#0B0B0E"/>
+        <path d="M21,15 L21,49" stroke="#F4F4F6" stroke-width="7" stroke-linecap="butt" pathLength="1"/>
+        <path d="M25,36 L42,15" stroke="#F4F4F6" stroke-width="7" stroke-linecap="butt" pathLength="1"/>
+        <path class="kick" d="M32,33 L43,49" stroke="#2DD4BF" stroke-width="7" stroke-linecap="butt" pathLength="1"/>
       </svg>
       <span>KasraNG</span>
     </div>
@@ -178,12 +181,26 @@
         <div id="apps" class="pane" hidden>
           <h3>App routing</h3>
           <p>Applies in TUN mode. Country and IP exceptions take priority.</p>
-          <div class="segments tabs"><button data-apps="skip">Bypass listed</button><button data-apps="only">Tunnel only listed</button></div>
-          <form id="app-form" class="tools">
-            <input id="app" placeholder="Executable name, e.g. example.exe" aria-label="Executable name" required>
-            <button class="secondary"><i data-icon="plus"></i>Add app</button>
-          </form>
+          <div class="tools app-toolbar">
+            <div class="segments tabs"><button data-apps="skip">Bypass listed</button><button data-apps="only">Tunnel only listed</button></div>
+            <button type="button" class="secondary" id="browse-app"><i data-icon="file"></i>Browse app</button>
+          </div>
           <div id="app-names" class="tags"></div>
+          <div class="tools country-tools">
+            <h3>Running apps</h3>
+            <span class="count" id="app-count"></span>
+            <span class="grow"></span>
+            <button type="button" class="bare" id="refresh-apps" title="Refresh running apps" aria-label="Refresh running apps"><i data-icon="refresh"></i></button>
+          </div>
+          <label class="search wide"><i data-icon="search"></i><input type="search" id="app-search" placeholder="Search running apps" aria-label="Search running apps"></label>
+          <div class="list" id="running-apps-list"></div>
+          <details class="manual-app">
+            <summary>Or enter an executable name manually</summary>
+            <form id="app-form" class="tools">
+              <input id="app" placeholder="Executable name, e.g. chrome.exe" aria-label="Executable name" required>
+              <button class="secondary"><i data-icon="plus"></i>Add</button>
+            </form>
+          </details>
         </div>
         <div class="save-bar"><p id="save-hint"></p><button class="primary" id="save-rules">Save rules</button></div>
       </section>
@@ -217,11 +234,14 @@
           <p class="note">Starts on each connection or resume. Traffic can go directly after the timer ends.</p>
         </div>
         <div class="panel about">
-          <svg class="logo" viewBox="0 0 32 32" width="40" height="40" fill="none" stroke="currentColor" stroke-width="6.4" stroke-linecap="round" aria-hidden="true">
-            <path d="M5 4v24" pathLength="1"/><path d="M6 20 24 4" pathLength="1"/><path class="kick" d="m18 18 9 10" pathLength="1"/>
+          <svg class="logo" viewBox="0 0 64 64" width="44" height="44" fill="none" aria-hidden="true">
+            <rect class="logo-bg" x="2" y="2" width="60" height="60" rx="14" fill="#0B0B0E"/>
+            <path d="M21,15 L21,49" stroke="#F4F4F6" stroke-width="7" stroke-linecap="butt" pathLength="1"/>
+            <path d="M25,36 L42,15" stroke="#F4F4F6" stroke-width="7" stroke-linecap="butt" pathLength="1"/>
+            <path class="kick" d="M32,33 L43,49" stroke="#2DD4BF" stroke-width="7" stroke-linecap="butt" pathLength="1"/>
           </svg>
           <div>
-            <h3>KasraNG for Windows 1.2.1</h3>
+            <h3>KasraNG for Windows 1.2.2</h3>
             <p>Profiles are encrypted with your Windows account. This client uses a local Xray executable.</p>
             <p class="note">IP geolocation by DB-IP.com, CC BY 4.0. December 2026 data converted to CIDR ranges.</p>
           </div>

@@ -83,7 +83,7 @@ function info(name, detail) {
   col.append(node("b","",name),node("small","",detail));
   return col;
 }
-let model, draft, catalog = [], page = "home", locked = false, toastTimer;
+let model, draft, catalog = [], runningApps = [], page = "home", locked = false, toastTimer;
 const delays = new Map(), pending = new Set();
 const titles = {home:"Home",servers:"Servers",split:"Split tunneling",settings:"Settings",log:"Activity log"};
 const osDark = matchMedia("(prefers-color-scheme: dark)");
@@ -358,6 +358,7 @@ function showTab(next) {
   $("destinations").hidden=next!=="destinations";
   $("apps").hidden=next!=="apps";
   $("domains").hidden=next!=="domains";
+  if (next === "apps" && !runningApps.length) loadRunningApps(false);
   syncThumbs();
 }
 showTab("destinations");
@@ -387,8 +388,67 @@ function renderCountries() {
   $("country-list").replaceChildren(fragment);
 }
 $("country-search").oninput=renderCountries;
+function hasApp(exe) {
+  const lower = exe.toLowerCase();
+  return draft.apps.some(a => a.toLowerCase() === lower);
+}
+function toggleApp(exe, add) {
+  const lower = exe.toLowerCase();
+  if (add) {
+    if (!hasApp(exe)) { draft.apps.push(exe); freshTag = exe; }
+  } else {
+    draft.apps = draft.apps.filter(a => a.toLowerCase() !== lower);
+  }
+  renderSplit();
+}
+async function loadRunningApps(announce) {
+  try {
+    const list = await invoke("running_apps");
+    if (Array.isArray(list)) runningApps = list;
+    renderRunningApps();
+    if (announce) notice("Running apps refreshed");
+  } catch (e) {
+    if (announce) notice(String(e));
+  }
+}
+function renderRunningApps() {
+  const host = $("running-apps-list");
+  if (!host || !draft) return;
+  const query = $("app-search").value.toLowerCase().trim();
+  const fragment = document.createDocumentFragment();
+  for (const app of runningApps) {
+    if (query && !app.title.toLowerCase().includes(query) && !app.exe.toLowerCase().includes(query)) continue;
+    const row = node("label","row");
+    const box = node("input");
+    box.type = "checkbox";
+    box.checked = hasApp(app.exe);
+    row.classList.toggle("selected", box.checked);
+    box.onchange = () => toggleApp(app.exe, box.checked);
+    const badge = node("span","badge");
+    badge.append(icon(app.windowed ? "monitor" : "apps"));
+    row.append(badge, info(app.title, app.exe), box);
+    fragment.append(row);
+  }
+  if (!fragment.childNodes.length) {
+    fragment.append(node("p","note", runningApps.length ? "No matching running apps" : "No running apps detected. Use Browse app to choose an executable."));
+  }
+  host.replaceChildren(fragment);
+}
+$("app-search").oninput = renderRunningApps;
+$("refresh-apps").onclick = () => loadRunningApps(true);
+$("browse-app").onclick = async () => {
+  try {
+    const picked = await invoke("browse_app");
+    if (!picked) return;
+    if (hasApp(picked)) return notice(picked+" is already listed");
+    toggleApp(picked, true);
+    notice("Added "+picked);
+  } catch (e) { notice(String(e)); }
+};
+
 function renderHint() {
   $("country-count").textContent=draft.countries.length+" selected";
+  $("app-count").textContent=draft.apps.length+" selected";
   $("save-rules").disabled=locked||!dirty();
   $("save-rules").textContent=isLive()?"Save and reconnect":"Save rules";
   $("save-hint").textContent=dirty()?"Unsaved changes":"Saved on this device";
@@ -408,6 +468,7 @@ function renderSplit() {
   }
   freshTag = null;
   renderCountries();
+  renderRunningApps();
   renderHint();
 }
 let freshTag = null;
