@@ -11,7 +11,7 @@ class Settings(context: Context) {
 
     var theme by mutableStateOf(ThemeMode.valueOf(prefs.getString("theme", "DEFAULT")!!))
         private set
-    var accentIndex by mutableStateOf(prefs.getInt("accent", 0))
+    var accentIndex by mutableStateOf(prefs.getInt("accent", 8))
         private set
     var pingMethod by mutableStateOf(PingMethod.valueOf(prefs.getString("pingMethod", "URL_TEST")!!))
         private set
@@ -27,6 +27,10 @@ class Settings(context: Context) {
         private set
     var splitApps by mutableStateOf(prefs.getStringSet("splitApps", emptySet())!!.toSet())
         private set
+    var directCountries by mutableStateOf(prefs.getStringSet("directCountries", emptySet())!!.toSet())
+        private set
+    var directNetworks by mutableStateOf(prefs.getStringSet("directNetworks", emptySet())!!.toSet())
+        private set
     var connectAutomatically by mutableStateOf(prefs.getBoolean("connectAuto", false))
         private set
     var startOnBoot by mutableStateOf(prefs.getBoolean("startOnBoot", false))
@@ -41,11 +45,14 @@ class Settings(context: Context) {
         private set
     var verboseLog by mutableStateOf(prefs.getBoolean("verboseLog", false))
         private set
-    var glassIntensity by mutableStateOf(prefs.getInt("glassIntensity", 70))
-        private set
+    private var selectedId by mutableStateOf(prefs.getString("selectedServer", null))
     var selectedServerId: String?
-        get() = prefs.getString("selectedServer", null)
-        set(v) { prefs.edit().putString("selectedServer", v).apply() }
+        get() = selectedId
+        set(value) {
+            if (value == selectedId) return
+            selectedId = value
+            prefs.edit().putString("selectedServer", value).apply()
+        }
 
     fun updateTheme(v: ThemeMode) { theme = v; prefs.edit().putString("theme", v.name).apply() }
     fun updateAccent(v: Int) { accentIndex = v; prefs.edit().putInt("accent", v).apply() }
@@ -56,12 +63,21 @@ class Settings(context: Context) {
     fun updateMode(v: ConnMode) { mode = v; prefs.edit().putString("mode", v.name).apply() }
     fun updateSplitMode(v: SplitMode) { splitMode = v; prefs.edit().putString("splitMode", v.name).apply() }
     fun updateSplitApps(v: Set<String>) { splitApps = v; prefs.edit().putStringSet("splitApps", v).apply() }
+    fun updateDirectCountries(codes: Set<String>) {
+        directCountries = codes.toSet()
+        prefs.edit().putStringSet("directCountries", directCountries).apply()
+    }
+
+    fun updateDirectNetworks(networks: Set<String>) {
+        directNetworks = networks.toSet()
+        prefs.edit().putStringSet("directNetworks", directNetworks).apply()
+    }
+
     fun updateConnectAutomatically(v: Boolean) { connectAutomatically = v; prefs.edit().putBoolean("connectAuto", v).apply() }
     fun updateStartOnBoot(v: Boolean) { startOnBoot = v; prefs.edit().putBoolean("startOnBoot", v).apply() }
     fun updatePinnedNotification(v: Boolean) { pinnedNotification = v; prefs.edit().putBoolean("pinnedNotif", v).apply() }
     fun updateEncryptServers(v: Boolean) { encryptServers = v; prefs.edit().putBoolean("encrypt", v).apply() }
     fun updateBlockQuic(v: Boolean) { blockQuic = v; prefs.edit().putBoolean("blockQuic", v).apply() }
     fun updateIpv6(v: Boolean) { ipv6 = v; prefs.edit().putBoolean("ipv6", v).apply() }
-    fun updateGlassIntensity(v: Int) { glassIntensity = v.coerceIn(0, 100); prefs.edit().putInt("glassIntensity", glassIntensity).apply() }
     fun updateVerboseLog(v: Boolean) { verboseLog = v; prefs.edit().putBoolean("verboseLog", v).apply() }
 }

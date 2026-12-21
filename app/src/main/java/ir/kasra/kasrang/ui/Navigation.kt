@@ -1,0 +1,39 @@
+package ir.kasra.kasrang.ui
+
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+
+enum class Tab(val icon: ImageVector) {
+    Home(Icons.Outlined.Home),
+    Servers(Icons.Outlined.Dns),
+    Split(Icons.Outlined.AccountTree),
+    Settings(Icons.Outlined.Settings),
+}
+
+@Composable
+fun BottomNav(selected: Tab, onSelect: (Tab) -> Unit) {
+    NavigationBar(
+        modifier = Modifier.height(76.dp), containerColor = LocalPalette.current.card,
+        windowInsets = WindowInsets(0, 0, 0, 0),
+    ) {
+        Tab.entries.forEach { tab ->
+            NavigationBarItem(
+                selected = tab == selected, onClick = { onSelect(tab) },
+                icon = { Icon(tab.icon, null) }, label = { Text(tab.name) },
+            )
+        }
+    }
+}

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KasraNG</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <aside>
+    <div class="brand">
+      <svg viewBox="0 0 32 32" width="31" height="31" fill="none" stroke="currentColor" stroke-width="6.4" stroke-linecap="round" aria-hidden="true">
+        <path d="M5 4v24M6 20 24 4"/><path d="m18 18 9 10" stroke="var(--primary)"/>
+      </svg>KasraNG
+    </div>
+    <nav aria-label="Main">
+      <button data-go="home"><i data-icon="home"></i>Home</button>
+      <button data-go="servers"><i data-icon="servers"></i>Servers</button>
+      <button data-go="split"><i data-icon="route"></i>Split tunneling</button>
+      <button data-go="settings"><i data-icon="settings"></i>Settings</button>
+    </nav>
+    <div class="bottom">
+      <button data-go="log"><i data-icon="log"></i>Activity log</button>
+      <div class="statusline"><span class="dot"></span><span id="side-status">Disconnected</span></div>
+    </div>
+  </aside>
+  <main>
+    <div class="wrap">
+      <header>
+        <h1 id="page-title">Home</h1>
+        <button data-import class="secondary"><i data-icon="plus"></i>Import</button>
+      </header>
+      <section id="home">
+        <div class="scene">
+          <div class="hero-copy">
+            <h2 id="phase" aria-live="polite">Disconnected</h2>
+            <p id="subtitle"></p>
+            <div class="actions">
+              <button id="power" class="primary"></button>
+              <button id="alternate" class="secondary" hidden></button>
+            </div>
+          </div>
+          <svg class="art" viewBox="0 0 900 304" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <path id="pine" d="M0 0 5-9 2-9 6-16 4-16 8-24 12-16 10-16 14-9 11-9 16 0 9 0 9 3 7 3 7 0Z"/>
+            </defs>
+            <circle cx="783" cy="93" r="52" fill="var(--sun)"/>
+            <g fill="var(--far)">
+              <path d="M0 256 99 228 179 250 314 191 369 196 433 151 476 177 604 97 645 122 681 111 724 131 844 84 900 110V304H0Z"/>
+              <path d="M585 55h58a13 13 0 0 0-13-9 17 17 0 0 0-31 2 16 16 0 0 0-14 7M372 91h50a14 14 0 0 0-12-8 15 15 0 0 0-27 3 15 15 0 0 0-11 5"/>
+            </g>
+            <path fill="var(--mid)" d="M0 211 155 262 275 230 321 242 465 163 512 192 568 166 613 185 718 119 780 151 900 110V304H0Z"/>
+            <path fill="var(--near)" d="M0 255 155 278 253 253 331 264 419 221 460 219 534 191 637 230 700 207 794 171 900 218V304H0Z"/>
+            <path fill="var(--front)" d="M0 277 105 258 214 285 337 248 455 272 551 240 640 258 718 241 900 182V304H0Z"/>
+            <g fill="var(--front)">
+              <use href="#pine" transform="translate(840 205) scale(1.7)"/><use href="#pine" transform="translate(869 202) scale(2.6)"/>
+              <use href="#pine" transform="translate(813 217) scale(1.2)"/><use href="#pine" transform="translate(798 223)"/>
+              <use href="#pine" transform="translate(278 267) scale(1.1)"/><use href="#pine" transform="translate(300 263) scale(1.6)"/>
+              <use href="#pine" transform="translate(319 256) scale(.8)"/>
+            </g>
+            <path class="arc" d="M389 225Q550 -39 745 150" fill="none" stroke="var(--route)" stroke-width="3" stroke-linecap="round"/>
+            <g fill="var(--route)" stroke="var(--surface)" stroke-width="5">
+              <circle cx="389" cy="225" r="9"/><circle cx="745" cy="150" r="9"/>
+            </g>
+          </svg>
+        </div>
+        <div class="metrics">
+          <div><i data-icon="clock"></i><div><span>Session time</span><strong id="elapsed">00:00:00</strong></div></div>
+          <div><i data-icon="signal"></i><div><span>TCP latency</span><strong id="latency">— ms</strong></div><button class="bare" id="test-one" title="Test latency" aria-label="Test latency"><i data-icon="refresh"></i></button></div>
+        </div>
+        <div class="pair">
+          <div>
+            <h3>Server</h3>
+            <button id="current" class="row wide">
+              <span class="badge"><i data-icon="globe"></i></span>
+              <span class="grow"><b id="server-name"></b><small id="server-info"></small></span><i data-icon="arrow"></i>
+            </button>
+          </div>
+          <div>
+            <h3>Connection mode</h3>
+            <div class="segments" id="modes">
+              <button data-mode="tun"><i data-icon="shield"></i>TUN</button>
+              <button data-mode="proxy"><i data-icon="router"></i>Local proxy</button>
+            </div>
+          </div>
+        </div>
+        <p class="note" id="mode-help"></p>
+      </section>
+
+      <section id="servers" hidden>
+        <div class="tools"><input type="search" id="server-search" placeholder="Search servers" aria-label="Search servers"><button class="secondary" id="test-all"><i data-icon="signal"></i>Test all</button></div>
+        <p id="server-count" class="note"></p>
+        <div id="server-list" class="list"></div>
+      </section>
+
+      <section id="split" hidden>
+        <div class="segments tabs">
+          <button data-tab="destinations"><i data-icon="globe"></i>IP ranges</button>
+          <button data-tab="apps"><i data-icon="apps"></i>Apps</button>
+        </div>
+        <div id="destinations">
+          <h3>Bypass the VPN</h3>
+          <p>These destinations connect directly and can see your regular IP address.</p>
+          <form id="network-form" class="tools">
+            <input id="network" placeholder="IPv4, IPv6 or CIDR range" required aria-label="IP address or range"><button class="secondary"><i data-icon="plus"></i>Add range</button>
+          </form>
+          <div class="tags" id="networks"></div>
+          <div class="tools country-tools"><h3>Countries and territories</h3><span class="count" id="country-count"></span></div>
+          <input type="search" class="wide" id="country-search" placeholder="Search by name or country code" aria-label="Search countries">
+          <p class="note">Offline IP data by DB-IP.com · December 2026. Locations are approximate.</p>
+          <div class="list" id="country-list"></div>
+        </div>
+        <div id="apps" hidden>
+          <h3>App routing</h3>
+          <p>Applies in TUN mode. Country and IP exceptions take priority.</p>
+          <div class="segments tabs"><button data-apps="skip">Bypass listed</button><button data-apps="only">Tunnel only listed</button></div>
+          <form id="app-form" class="tools">
+            <input id="app" placeholder="Executable name, e.g. example.exe" aria-label="Executable name" required>
+            <button class="secondary"><i data-icon="plus"></i>Add app</button>
+          </form>
+          <div id="app-names" class="tags"></div>
+        </div>
+        <div class="save-bar"><p id="save-hint"></p><button class="primary" id="save-rules">Save rules</button></div>
+      </section>
+
+      <section id="settings" hidden>
+        <div class="panel">
+          <h3>Appearance</h3>
+          <div class="segments tabs"><button data-theme-choice="system">System</button><button data-theme-choice="light">Light</button><button data-theme-choice="dark">Dark</button></div>
+        </div>
+        <div class="panel">
+          <h3>Local proxy</h3>
+          <p>Only listens on this computer. HTTP uses the next port after SOCKS5.</p>
+          <form class="tools" id="port-form"><label for="port">SOCKS5 port</label><input id="port" type="number" min="1024" max="65534" required><button class="secondary" id="save-port">Save</button></form>
+        </div>
+        <div class="panel">
+          <h3>KasraNG for Windows</h3>
+          <p>Profiles are encrypted with your Windows account. This client uses a local Xray executable.</p>
+          <p class="note">IP geolocation by DB-IP.com, CC BY 4.0. December 2026 data converted to CIDR ranges.</p>
+        </div>
+      </section>
+      <section id="log" hidden>
+        <div class="tools"><button id="refresh-log" class="secondary">Refresh</button><button id="clear-log" class="plain">Clear</button></div>
+        <pre id="lines"></pre>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="import-dialog">
+    <form id="import-form">
+      <h2>Import servers</h2>
+      <p>Paste share links, subscription text or Xray JSON.</p>
+      <textarea id="source" placeholder="One link per line" spellcheck="false" aria-label="Server configurations" required></textarea>
+      <input type="file" id="file" hidden accept=".txt,.json,.conf">
+      <p id="import-error" class="error" role="alert"></p>
+      <div class="tools">
+        <button type="button" class="plain" id="open-file">Open file</button>
+        <span class="grow"></span>
+        <button type="button" class="plain" id="cancel-import">Cancel</button>
+        <button type="submit" class="primary">Import</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="notice" role="status" hidden></div>
+</body>
+</html>

@@ -1,13 +1,14 @@
 package ir.kasra.kasrang.service
 
-import android.app.PendingIntent
+import androidx.core.service.quicksettings.PendingIntentActivityWrapper
+import androidx.core.service.quicksettings.TileServiceCompat
 import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import ir.kasra.kasrang.MainActivity
 import ir.kasra.kasrang.core.ConnectionController
-import ir.kasra.kasrang.core.CoreManager
+import ir.kasra.kasrang.core.Phase
 
 class KasraTileService : TileService() {
 
@@ -18,22 +19,21 @@ class KasraTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        if (CoreManager.running) {
-            ConnectionController.disconnect(this)
+        val session = ConnectionController.session
+        if (session.busy) return
+        if (session.phase == Phase.Paused) {
+            ConnectionController.control(this, ConnectionController.RESUME)
+        } else if (session.active) {
+            ConnectionController.control(this, ConnectionController.DISCONNECT)
         } else {
             val prepare = ConnectionController.connectLast(this)
             if (prepare != null) {
                 // VPN permission needed: open the app.
                 val intent = Intent(this, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (Build.VERSION.SDK_INT >= 34) {
-                    startActivityAndCollapse(
-                        PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    startActivityAndCollapse(intent)
-                }
+                TileServiceCompat.startActivityAndCollapse(
+                    this, PendingIntentActivityWrapper(this, 0, intent, 0, false),
+                )
             }
         }
         updateTile()
@@ -41,11 +41,16 @@ class KasraTileService : TileService() {
 
     private fun updateTile() {
         val tile = qsTile ?: return
-        tile.state = if (CoreManager.running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        val session = ConnectionController.session
+        tile.state = when {
+            session.busy -> Tile.STATE_UNAVAILABLE
+            session.phase == Phase.Connected -> Tile.STATE_ACTIVE
+            else -> Tile.STATE_INACTIVE
+        }
         tile.label = "KasraNG"
         if (Build.VERSION.SDK_INT >= 29) {
-            tile.subtitle = if (CoreManager.running)
-                CoreManager.connectedServer?.name ?: "Connected" else "Disconnected"
+            tile.subtitle = if (session.phase == Phase.Connected)
+                session.server?.name else session.phase.title
         }
         tile.updateTile()
     }

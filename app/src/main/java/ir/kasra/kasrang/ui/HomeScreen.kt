@@ -1,44 +1,38 @@
 package ir.kasra.kasrang.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material.icons.filled.SettingsInputComponent
-import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Router
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,397 +42,290 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.kasra.kasrang.core.AppState
-import ir.kasra.kasrang.core.CoreManager
+import ir.kasra.kasrang.core.ConnectionController
+import ir.kasra.kasrang.core.Phase
+import ir.kasra.kasrang.service.Notifications
 import ir.kasra.kasrang.core.XrayConfig
 import ir.kasra.kasrang.data.ConnMode
+import ir.kasra.kasrang.data.ServerConfig
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 @Composable
 fun HomeScreen(
     state: AppState,
     onToggleConnect: () -> Unit,
     onImportClick: () -> Unit,
+    onServers: () -> Unit,
+    onLog: () -> Unit,
 ) {
     val p = LocalPalette.current
-    val running = CoreManager.running
-    val server = if (running) CoreManager.connectedServer else state.selected()
-    val mode = if (running) (CoreManager.connectedMode ?: state.settings.mode) else state.settings.mode
-
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(running) {
-        while (running) { now = System.currentTimeMillis(); delay(1000) }
-    }
-    val elapsed = if (running && CoreManager.connectedSince > 0)
-        (now - CoreManager.connectedSince) / 1000 else 0
-    val timer = "%02d:%02d:%02d".format(elapsed / 3600, (elapsed % 3600) / 60, elapsed % 60)
+    val session = ConnectionController.session
+    val phase = session.phase
+    val server = session.server ?: state.selected()
+    val mode = session.mode ?: state.settings.mode
+    val context = LocalContext.current
+    val running = phase == Phase.Connected
+    val paused = phase == Phase.Paused
+    val ping = server?.pingMs
+    val showNotificationHint = session.active && !notificationsEnabled()
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(top = 18.dp, bottom = 128.dp)
+            .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 20.dp),
     ) {
-        // Header: eyebrow + status + live timer pill
-        Column(Modifier.padding(horizontal = 22.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "KASRANG", color = p.faint, fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold, letterSpacing = 2.6.sp,
-                    modifier = Modifier.weight(1f),
-                )
-                StatusPill(running)
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                if (running) t("connected") else t("disconnected"),
-                color = p.text, fontSize = 38.sp, fontWeight = FontWeight.Bold,
-                letterSpacing = (-1).sp, lineHeight = 42.sp,
-            )
-            Spacer(Modifier.height(6.dp))
-            if (running) {
-                Text(
-                    "${t("connected_for")}  $timer",
-                    color = p.muted, fontSize = 14.5.sp, fontFamily = JetBrainsMono,
-                    fontWeight = FontWeight.Medium,
-                )
-            } else {
-                Text(
-                    server?.name ?: t("no_server"),
-                    color = p.muted, fontSize = 14.5.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Spacer(Modifier.height(24.dp))
-
-        Card(contentPadding = 22.dp) {
-            Diagram(
-                running = running,
-                mode = mode,
-                serverName = server?.name,
-                serverSub = server?.let { "${it.protocol} · ${it.address}" },
-                pingMs = if (running) CoreManager.lastPingMs else server?.pingMs,
-            )
-        }
-        Spacer(Modifier.height(40.dp))
-
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            PowerButton(running = running, onClick = onToggleConnect)
-            ModeToggle(
-                mode = mode,
-                enabled = !running,
-                onSelect = { state.settings.updateMode(it) },
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 22.dp)
-            )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            BrandMark()
+            Spacer(Modifier.width(10.dp))
+            Text("KasraNG", color = p.text, style = KasraTypography.headlineMedium, modifier = Modifier.weight(1f))
+            ToolbarButton(Icons.Outlined.Terminal, "Open log", onClick = onLog)
+            ToolbarButton(Icons.Rounded.Add, "Import servers", onClick = onImportClick)
         }
         Spacer(Modifier.height(18.dp))
-        Text(
-            if (running) t("disconnect") else t("connect"),
-            color = if (running) p.accent else p.muted,
-            fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp,
-            modifier = Modifier.align(Alignment.CenterHorizontally)
-        )
-        Spacer(Modifier.height(32.dp))
-
-        val (secTitle, secBody) = XrayConfig.securityText(server)
-        Card {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(44.dp).glass(p, RoundedCornerShape(14.dp), tint = p.accent)
-                        .background(p.accent.copy(alpha = 0.16f), RoundedCornerShape(14.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Filled.Shield, null, tint = p.accent, modifier = Modifier.size(22.dp))
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(secTitle, color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(3.dp))
-                    Text(secBody, color = p.muted, fontSize = 13.5.sp, lineHeight = 19.sp)
-                }
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                .background(if (running) lerp(p.card, p.success, .14f) else p.tonal)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        ) {
+            Column(Modifier.padding(start = 21.dp, end = 20.dp, top = 20.dp)) {
+                Text(phase.title, color = p.text, style = KasraTypography.headlineLarge)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    when {
+                        phase == Phase.Failed -> "Check the log for details."
+                        paused -> "Traffic can go directly until you resume."
+                        session.active -> server?.name.orEmpty()
+                        server == null -> "Add your first server to get started."
+                        else -> "Ready to connect"
+                    },
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    color = p.muted, style = KasraTypography.bodyMedium,
+                )
             }
+            Spacer(Modifier.height(14.dp))
+            RouteLandscape(running)
         }
         Spacer(Modifier.height(14.dp))
 
-        GlassButton(
-            label = t("import"),
-            icon = Icons.Filled.Add,
-            modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
-        ) { onImportClick() }
-    }
-}
-
-@Composable
-private fun StatusPill(running: Boolean) {
-    val p = LocalPalette.current
-    val dot by animateColorAsState(if (running) p.accent else p.faint, label = "dot")
-    Row(
-        Modifier.glass(p, RoundedCornerShape(50), tint = if (running) p.accent else null)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
-        Spacer(Modifier.width(7.dp))
-        Text(
-            if (running) "Protected" else "Not protected",
-            color = if (running) p.text else p.muted,
-            fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-        )
-    }
-}
-
-@Composable
-private fun Diagram(
-    running: Boolean,
-    mode: ConnMode,
-    serverName: String?,
-    serverSub: String?,
-    pingMs: Long?,
-) {
-    val p = LocalPalette.current
-    val transition = rememberInfiniteTransition(label = "dash")
-    val phase by transition.animateFloat(
-        initialValue = 0f, targetValue = 24f,
-        animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Restart),
-        label = "phase"
-    )
-    val pulse by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart),
-        label = "pulse"
-    )
-    val lineColor = if (running) p.accent else p.faint.copy(alpha = 0.5f)
-    Box(Modifier.fillMaxWidth().height(168.dp)) {
-        Canvas(Modifier.fillMaxSize()) {
-            val y = 34.dp.toPx()
-            val x1 = size.width * 0.17f
-            val x2 = size.width * 0.50f
-            val x3 = size.width * 0.83f
-            val dots = PathEffect.dashPathEffect(floatArrayOf(1.5f, 10f), -phase)
-            drawLine(lineColor.copy(alpha = 0.85f), Offset(x1 + 38.dp.toPx(), y),
-                Offset(x2 - 38.dp.toPx(), y), strokeWidth = 3.dp.toPx(), pathEffect = dots,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            drawLine(lineColor.copy(alpha = 0.85f), Offset(x2 + 38.dp.toPx(), y),
-                Offset(x3 - 38.dp.toPx(), y), strokeWidth = 3.dp.toPx(), pathEffect = dots,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            if (running) {
-                // travelling light packet phone -> server
-                val t = pulse
-                val x = if (t < 0.5f) x1 + 38.dp.toPx() + (x2 - x1 - 76.dp.toPx()) * (t * 2)
-                        else x2 + 38.dp.toPx() + (x3 - x2 - 76.dp.toPx()) * ((t - 0.5f) * 2)
-                drawCircle(p.accent.copy(alpha = 0.25f), 11.dp.toPx(), Offset(x, y))
-                drawCircle(Color.White, 3.5.dp.toPx(), Offset(x, y))
-                drawCircle(p.accent.copy(alpha = 0.30f), 44.dp.toPx(), Offset(x3, y),
-                    style = Stroke(1.2.dp.toPx()))
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            DiagramNode(Icons.Filled.PhoneAndroid, t("this_phone"), null, running, Modifier.weight(1f))
-            DiagramNode(
-                if (mode == ConnMode.TUN) Icons.Filled.Shield else Icons.Filled.SettingsInputComponent,
-                if (mode == ConnMode.TUN) t("tun_mode") else t("local_proxy"),
-                null, running, Modifier.weight(1f)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ActionButton(
+                when {
+                    running -> "Disconnect"
+                    paused -> "Resume"
+                    session.busy -> phase.title + "…"
+                    server == null -> "Import server"
+                    phase == Phase.Failed -> "Try again"
+                    else -> "Connect"
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                icon = when {
+                    paused -> Icons.Rounded.PlayArrow
+                    server == null -> Icons.Rounded.Add
+                    else -> Icons.Rounded.PowerSettingsNew
+                },
+                primary = true, enabled = !session.busy,
+                onClick = if (server == null) onImportClick else onToggleConnect,
             )
-            DiagramNode(Icons.Filled.Dns, serverName ?: "—", serverSub, running, Modifier.weight(1f))
+            if (running || paused) {
+                ActionButton(
+                    if (running) "Pause" else "Disconnect",
+                    modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                    icon = if (running) Icons.Rounded.Pause else Icons.Rounded.PowerSettingsNew,
+                ) {
+                    ConnectionController.control(context,
+                        if (running) ConnectionController.PAUSE else ConnectionController.DISCONNECT)
+                }
+            }
         }
-        if (pingMs != null) {
-            val pingColor = when {
-                pingMs < 200 -> p.accent
-                pingMs < 450 -> Color(0xFFFFB02E)
-                else -> Color(0xFFFF5A4E)
+        if (phase == Phase.Failed) {
+            ActionButton("Open log", Modifier.fillMaxWidth().padding(top = 8.dp), onClick = onLog)
+        }
+        if (showNotificationHint) {
+            ActionButton("Enable notification controls", Modifier.fillMaxWidth().padding(top = 8.dp),
+                Icons.Outlined.NotificationsOff) { Notifications.openSettings(context) }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Metric(Modifier.weight(1f), Icons.Outlined.AccessTime, "Duration") {
+                SessionTime(if (running) session.since else 0L)
             }
-            Row(
-                Modifier.align(Alignment.BottomCenter)
-                    .glass(p, RoundedCornerShape(50), tint = pingColor)
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(pingColor))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "$pingMs ms", color = p.text, fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold, fontFamily = JetBrainsMono,
-                )
+            Box(Modifier.width(1.dp).height(36.dp).background(p.hairline))
+            Metric(Modifier.weight(1f), Icons.Rounded.SignalCellularAlt, "Latency") {
+                Reading(ping?.let { "$it ms" } ?: if (server?.pingError == true) "Timeout" else "— ms")
             }
+        }
+
+        Text("Server", style = KasraTypography.titleMedium, color = p.text)
+        Spacer(Modifier.height(10.dp))
+        ServerPicker(server, if (server == null) onImportClick else onServers)
+        Spacer(Modifier.height(22.dp))
+        Text("Connection mode", style = KasraTypography.titleMedium, color = p.text)
+        Spacer(Modifier.height(10.dp))
+        SegmentedControl(
+            options = listOf(t("tun_mode"), t("local_proxy")),
+            selectedIndex = mode.ordinal,
+            icons = listOf(Icons.Outlined.Shield, Icons.Outlined.Router),
+            enabled = !session.active,
+        ) {
+            state.settings.updateMode(ConnMode.entries[it])
+            if (state.settings.pinnedNotification) Notifications.pinned(context)
         }
     }
 }
 
+/** A flat, accent-colored route illustration. No animation or bitmap decoding. */
 @Composable
-private fun DiagramNode(
+private fun RouteLandscape(connected: Boolean) {
+    val p = LocalPalette.current
+    val ink = if (connected) p.success else p.accent
+    Box(Modifier.fillMaxWidth().height(107.dp).drawWithCache {
+        val w = size.width
+        val h = size.height
+        fun ridge(vararg points: Pair<Float, Float>) = Path().apply {
+            moveTo(0f, h)
+            for ((x, y) in points) lineTo(w * x, h * y)
+            lineTo(w, h)
+            close()
+        }
+        val distant = ridge(0f to .58f, .14f to .32f, .28f to .59f, .42f to .37f,
+            .59f to .61f, .80f to .16f, 1f to .5f)
+        val middle = ridge(0f to .80f, .21f to .46f, .46f to .81f, .67f to .42f,
+            .79f to .60f, .94f to .30f, 1f to .42f)
+        val near = ridge(0f to .53f, .24f to .78f, .40f to .66f, .60f to .89f,
+            .82f to .63f, 1f to .78f)
+        val from = Offset(.18f * w, .71f * h)
+        val to = Offset(.79f * w, .33f * h)
+        val endpoints = listOf(from, to)
+        val route = Path().apply {
+            moveTo(from.x, from.y)
+            cubicTo(w * .36f, -h * .12f, w * .53f, -h * .16f, to.x, to.y)
+        }
+        val dash = if (connected) null else PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx()))
+        val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, pathEffect = dash)
+        val sun = if (p.dark) Color(0xFFFFCF87) else Color(0xFFFFBD67)
+        onDrawBehind {
+            drawCircle(sun, h * .26f, Offset(w * .90f, h * .31f))
+            drawPath(distant, lerp(p.card, ink, .31f))
+            drawPath(middle, lerp(p.card, ink, .52f))
+            drawPath(near, lerp(p.card, ink, .82f))
+            drawPath(route, ink, style = stroke)
+            for (point in endpoints) {
+                drawCircle(p.card, 8.dp.toPx(), point)
+                drawCircle(ink, 5.dp.toPx(), point)
+            }
+        }
+    })
+}
+
+@Composable
+private fun BrandMark() {
+    val p = LocalPalette.current
+    Canvas(Modifier.size(25.dp, 28.dp)) {
+        val w = size.width
+        val h = size.height
+        fun bar(x: Float, y: Float, x2: Float, y2: Float, accent: Boolean = false) =
+            drawLine(
+                if (accent) p.accent else p.text,
+                Offset(w * x, h * y), Offset(w * x2, h * y2),
+                w * .22f, StrokeCap.Round,
+            )
+        bar(.14f, .12f, .14f, .88f)
+        bar(.18f, .64f, .81f, .12f)
+        bar(.56f, .59f, .84f, .88f, accent = true)
+    }
+}
+
+@Composable
+private fun Metric(
+    modifier: Modifier,
     icon: ImageVector,
     label: String,
-    sub: String?,
-    active: Boolean,
-    modifier: Modifier = Modifier,
+    value: @Composable () -> Unit,
 ) {
     val p = LocalPalette.current
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(68.dp)
-                .glass(p, CircleShape, tint = if (active) p.accent else null)
-                .then(
-                    if (active) Modifier.background(p.accent.copy(alpha = 0.14f), CircleShape)
-                    else Modifier
-                )
-                .border(
-                    1.dp,
-                    if (active) p.accent.copy(alpha = 0.7f) else Color.White.copy(alpha = p.borderAlpha * 0.6f),
-                    CircleShape
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, null, tint = if (active) p.accent else p.muted, modifier = Modifier.size(28.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = p.muted, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label, color = p.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            label, color = p.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-        if (sub != null) {
-            Spacer(Modifier.height(2.dp))
-            Text(
-                sub, color = p.faint, fontSize = 11.sp, fontFamily = JetBrainsMono,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-        }
+        Spacer(Modifier.height(6.dp))
+        value()
     }
 }
 
 @Composable
-private fun PowerButton(running: Boolean, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    val interaction = remember { MutableInteractionSource() }
-    val transition = rememberInfiniteTransition(label = "breath")
-    val breath by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Reverse),
-        label = "breath"
+private fun Reading(value: String) {
+    Text(
+        value, color = LocalPalette.current.text, style = KasraTypography.titleLarge,
+        fontFamily = JetBrainsMono, fontWeight = FontWeight.Medium,
     )
-    val glowAlpha by animateFloatAsState(if (running) 0.42f else 0.10f, tween(600), label = "glow")
-    Box(contentAlignment = Alignment.Center) {
-        // Ambient glow
-        Canvas(Modifier.size(240.dp)) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        p.accent.copy(alpha = glowAlpha * (0.75f + 0.25f * breath)),
-                        p.accent.copy(alpha = glowAlpha * 0.35f),
-                        Color.Transparent,
-                    ),
-                    center = center, radius = size.minDimension / 2,
-                ),
-                radius = size.minDimension / 2,
-            )
+}
+
+// Keep the clock read in its own restart scope. No timer runs when disconnected.
+@Composable
+private fun SessionTime(start: Long) {
+    var seconds by remember(start) { mutableLongStateOf(0L) }
+    LaunchedEffect(start) {
+        if (start > 0) while (true) {
+            val elapsed = (System.currentTimeMillis() - start).coerceAtLeast(0)
+            seconds = elapsed / 1000
+            delay(1000 - elapsed % 1000)
         }
-        if (running) {
+    }
+    Reading(String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60))
+}
+
+@Composable
+private fun ServerPicker(server: ServerConfig?, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Column(
+        Modifier.fillMaxWidth().panel(p, RoundedCornerShape(18.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 17.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size((188 + breath * 10).dp).clip(CircleShape)
-                    .border(1.dp, p.accent.copy(alpha = 0.30f - breath * 0.14f), CircleShape)
-            )
-        }
-        Box(
-            Modifier.size(164.dp)
-                .pressScale(interaction)
-                .glass(p, CircleShape, tint = p.accent)
-                .background(
-                    Brush.verticalGradient(
-                        if (running) listOf(
-                            p.accent.copy(alpha = 0.92f),
-                            p.accent.copy(alpha = 0.68f),
-                        ) else listOf(
-                            Color.White.copy(alpha = if (p.dark) 0.10f else 0.35f),
-                            Color.White.copy(alpha = if (p.dark) 0.03f else 0.12f),
-                        )
-                    ),
-                    CircleShape,
-                )
-                .border(
-                    1.2.dp,
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.85f),
-                            if (running) p.accent.copy(alpha = 0.6f)
-                            else Color.White.copy(alpha = p.borderAlpha * 0.5f),
-                        )
-                    ),
-                    CircleShape,
-                )
-                .clickable(interaction, indication = null) { onClick() },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Filled.PowerSettingsNew, null,
-                tint = if (running) p.onAccent else p.muted,
-                modifier = Modifier.size(62.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun ModeToggle(
-    mode: ConnMode,
-    enabled: Boolean,
-    onSelect: (ConnMode) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val p = LocalPalette.current
-    val thumbY by animateDpAsState(
-        if (mode == ConnMode.TUN) 0.dp else 58.dp,
-        spring(dampingRatio = 0.8f, stiffness = 420f), label = "modeThumb",
-    )
-    Box(
-        modifier.glass(p, RoundedCornerShape(50)).padding(5.dp)
-    ) {
-        Box(
-            Modifier.offset(y = thumbY).size(52.dp)
-                .shadow(8.dp, CircleShape, spotColor = p.accent.copy(alpha = 0.5f))
-                .clip(CircleShape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(p.accent.copy(alpha = 0.95f), p.accent.copy(alpha = 0.78f))
-                    )
-                )
-                .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-        )
-        Column {
-            ModeIcon(Icons.Filled.Shield, mode == ConnMode.TUN) {
-                if (enabled) onSelect(ConnMode.TUN)
+                Modifier.size(46.dp).background(p.tonal, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.Language, null, tint = p.accent, modifier = Modifier.size(26.dp))
             }
-            Spacer(Modifier.height(6.dp))
-            ModeIcon(Icons.Filled.SettingsInputComponent, mode == ConnMode.LOCAL_PROXY) {
-                if (enabled) onSelect(ConnMode.LOCAL_PROXY)
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    server?.name ?: "No server selected", style = KasraTypography.titleMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = p.text,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    if (server == null) "Choose a configuration" else
+                        "${server.protocol}  ·  ${server.address}",
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontSize = 13.sp, color = p.muted,
+                )
             }
+            Icon(Icons.Rounded.ChevronRight, null, tint = p.muted, modifier = Modifier.size(22.dp))
         }
-    }
-}
-
-@Composable
-private fun ModeIcon(icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    Box(
-        Modifier.size(52.dp).clip(CircleShape)
-            .clickable(remember { MutableInteractionSource() }, indication = null) { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            icon, null,
-            tint = if (selected) p.onAccent else p.muted,
-            modifier = Modifier.size(24.dp)
-        )
+        if (server != null) {
+            val (title, body) = remember(server.outboundJson, server.protocol) {
+                XrayConfig.securityText(server)
+            }
+            Spacer(Modifier.height(12.dp))
+            Hairline()
+            Spacer(Modifier.height(10.dp))
+            Text("$title. $body", color = p.muted, style = KasraTypography.bodySmall)
+        }
     }
 }

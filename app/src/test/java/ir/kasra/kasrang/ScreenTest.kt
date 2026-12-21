@@ -1,0 +1,130 @@
+package ir.kasra.kasrang
+
+import android.graphics.Bitmap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import ir.kasra.kasrang.core.ConnectionController
+import ir.kasra.kasrang.core.Phase
+import ir.kasra.kasrang.core.Session
+import ir.kasra.kasrang.data.ConnMode
+import ir.kasra.kasrang.data.ServerConfig
+import ir.kasra.kasrang.data.ThemeMode
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w390dp-h844dp-night-xhdpi")
+class ScreenTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    private fun capture(name: String) {
+        val file = File("build/screenshots/$name.png")
+        file.parentFile?.mkdirs()
+        val bitmap = compose.runOnIdle {
+            val view = compose.activity.window.decorView
+            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also {
+                view.draw(android.graphics.Canvas(it))
+            }
+        }
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private val state get() = (compose.activity.application as KasraApp).state
+    private val first = testServer("Amsterdam")
+    private val second = testServer("Frankfurt")
+
+    @After fun reset() {
+        ConnectionController.session = Session()
+    }
+
+    @Test fun home() {
+        compose.onNodeWithText("Disconnected").assertIsDisplayed()
+        capture("home")
+        compose.runOnIdle { state.settings.updateTheme(ThemeMode.LIGHT) }
+        capture("light")
+        compose.onNodeWithText("Import server").performClick()
+        compose.onNodeWithText("Import servers").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onNodeWithText("Servers").performClick()
+        compose.onNodeWithText("No servers yet").assertIsDisplayed()
+        compose.onNodeWithText("Split").performClick()
+        compose.onNodeWithText("Split tunneling").assertIsDisplayed()
+        capture("split")
+        compose.onNodeWithText("IP ranges").performClick()
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("Loading countries…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onAllNodes(hasSetTextAction())[1].performTextInput("Germany")
+        compose.onAllNodesWithText("Germany")[1].performScrollTo().performClick().assertIsOn()
+        compose.runOnIdle { assertEquals(setOf("DE"), state.settings.directCountries) }
+        capture("ip-ranges")
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Appearance").assertIsDisplayed()
+        capture("settings")
+        compose.onNodeWithContentDescription("Open log").performClick()
+        compose.onNodeWithText("Log").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Appearance").assertIsDisplayed()
+    }
+
+    @Test fun selectionAndSessionChangesRenderWithoutLeavingTheScreen() {
+        compose.runOnIdle {
+            state.settings.updateTheme(ThemeMode.LIGHT)
+            state.settings.updateMode(ConnMode.LOCAL_PROXY)
+            state.servers.addAll(listOf(first, second))
+            state.select(first)
+        }
+        compose.onNodeWithText("Servers").performClick()
+        compose.onNodeWithText("Amsterdam").assertIsSelected()
+        compose.onNodeWithText("Frankfurt").performClick().assertIsSelected()
+        compose.onNodeWithText("Amsterdam").assertIsNotSelected()
+        compose.runOnIdle { second.pingMs = 42 }
+        compose.onNodeWithText("42 ms").assertIsDisplayed()
+        capture("servers")
+        compose.onNodeWithText("Home").performClick()
+        compose.onNodeWithText("Frankfurt").assertIsDisplayed()
+        compose.onNodeWithText("Connect").performClick()
+        compose.onNodeWithText("Connecting").assertIsDisplayed()
+        compose.runOnIdle {
+            ConnectionController.session = Session(Phase.Connected, second, ConnMode.LOCAL_PROXY, System.currentTimeMillis())
+        }
+        compose.onNodeWithText("Connected").assertIsDisplayed()
+        compose.onNodeWithText("Pause").assertIsDisplayed()
+        capture("connected")
+        compose.onNodeWithText("Servers").performClick()
+        compose.onNodeWithText("Amsterdam").performClick().assertIsSelected()
+        compose.runOnIdle {
+            assertEquals(Phase.Switching, ConnectionController.session.phase)
+            assertEquals(first.id, state.settings.selectedServerId)
+        }
+        compose.onNodeWithText("Home").performClick()
+        compose.onNodeWithText("Switching server").assertIsDisplayed()
+        compose.runOnIdle { ConnectionController.session = Session(Phase.Paused, first, ConnMode.LOCAL_PROXY) }
+        compose.onNodeWithText("Resume").assertIsDisplayed()
+        compose.runOnIdle { ConnectionController.session = Session(Phase.Failed) }
+        compose.onNodeWithText("Try again").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-notnight-xhdpi")
+    fun smallScreenScrolls() {
+        compose.onNodeWithText("Local proxy").performScrollTo().performClick()
+        compose.onNodeWithText("Local proxy").assertIsSelected()
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Appearance").assertIsDisplayed()
+        capture("compact")
+    }
+}
+
+internal fun testServer(name: String) = ServerConfig(
+    name = name, protocol = "VLESS", address = "example.invalid", port = 443,
+    summary = "", outboundJson = "{}",
+)

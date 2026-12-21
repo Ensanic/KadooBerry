@@ -1,90 +1,79 @@
 package ir.kasra.kasrang.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import ir.kasra.kasrang.service.Notifications
 
-/** iOS-style press physics: gentle scale-down, spring back. */
 @Composable
-fun Modifier.pressScale(interaction: MutableInteractionSource): Modifier {
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        if (pressed) 0.965f else 1f,
-        spring(dampingRatio = 0.55f, stiffness = 500f), label = "press",
-    )
-    return this.graphicsLayer { scaleX = scale; scaleY = scale }
+fun notificationsEnabled(): Boolean {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var enabled by remember(context) { mutableStateOf(Notifications.enabled(context)) }
+    DisposableEffect(owner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) enabled = Notifications.enabled(context)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return enabled
 }
 
 @Composable
-fun ScreenTitle(title: String, subtitle: String? = null, eyebrow: String? = null) {
+fun ScreenTitle(
+    title: String,
+    subtitle: String? = null,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
     val p = LocalPalette.current
-    Column(Modifier.padding(horizontal = 22.dp)) {
-        if (eyebrow != null) {
-            Text(
-                eyebrow.uppercase(), color = p.accent, fontSize = 11.sp,
-                fontWeight = FontWeight.Bold, letterSpacing = 2.2.sp,
-            )
-            Spacer(Modifier.height(6.dp))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) {
+            ToolbarButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack)
+            Spacer(Modifier.width(12.dp))
         }
-        Text(
-            title, color = p.text, fontSize = 33.sp, fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.8).sp, lineHeight = 37.sp,
-        )
-        if (subtitle != null) {
-            Spacer(Modifier.height(5.dp))
-            Text(subtitle, color = p.muted, fontSize = 14.5.sp, lineHeight = 20.sp)
+        Column(Modifier.weight(1f)) {
+            Text(title, color = p.text, style = KasraTypography.displayMedium)
+            if (subtitle != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(subtitle, color = p.muted, style = KasraTypography.bodyMedium)
+            }
         }
+        actions()
     }
 }
 
 @Composable
 fun SectionLabel(text: String) {
-    val p = LocalPalette.current
     Text(
-        text.uppercase(), color = p.faint, fontSize = 11.5.sp,
-        fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp,
-        modifier = Modifier.padding(start = 24.dp, top = 26.dp, bottom = 10.dp),
+        text, color = LocalPalette.current.muted, style = KasraTypography.titleSmall,
+        modifier = Modifier.padding(start = 24.dp, top = 22.dp, bottom = 9.dp),
     )
 }
 
@@ -99,7 +88,7 @@ fun Card(
         modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .glass(p, RoundedCornerShape(28.dp))
+            .panel(p, RoundedCornerShape(20.dp))
             .padding(contentPadding)
     ) { Column { content() } }
 }
@@ -112,126 +101,47 @@ fun Hairline(modifier: Modifier = Modifier) {
 
 @Composable
 fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    val interaction = remember { MutableInteractionSource() }
-    val bg by animateColorAsState(
-        if (selected) p.accent.copy(alpha = if (p.dark) 0.24f else 0.30f) else Color.Transparent,
-        label = "chipBg",
+    FilterChip(
+        selected, onClick,
+        label = { Text(label, style = KasraTypography.labelLarge) },
+        shape = RoundedCornerShape(12.dp),
     )
-    Box(
-        Modifier
-            .pressScale(interaction)
-            .glass(p, RoundedCornerShape(50), tint = if (selected) p.accent else null)
-            .background(bg, RoundedCornerShape(50))
-            .then(
-                if (selected) Modifier.border(1.dp, p.accent.copy(alpha = 0.65f), RoundedCornerShape(50))
-                else Modifier
-            )
-            .clickable(interaction, indication = null) { onClick() }
-            .padding(horizontal = 16.dp, vertical = 9.dp)
-    ) {
-        Text(
-            label,
-            color = if (selected) p.text else p.muted,
-            fontSize = 13.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-        )
-    }
 }
 
-/** iOS segmented control with a sliding glass thumb. */
 @Composable
 fun SegmentedControl(
     options: List<String>,
     selectedIndex: Int,
     modifier: Modifier = Modifier,
+    icons: List<ImageVector> = emptyList(),
+    enabled: Boolean = true,
     onSelect: (Int) -> Unit,
 ) {
     val p = LocalPalette.current
-    BoxWithConstraints(
-        modifier.fillMaxWidth()
-            .glass(p, RoundedCornerShape(50))
-            .padding(4.dp)
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.fieldFill)
+            .padding(4.dp).selectableGroup(),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val segW = maxWidth / options.size
-        val thumbX by animateDpAsState(
-            segW * selectedIndex,
-            spring(dampingRatio = 0.8f, stiffness = 420f), label = "segThumb",
-        )
-        Box(
-            Modifier.offset(x = thumbX).width(segW).height(38.dp)
-                .shadow(6.dp, RoundedCornerShape(50), spotColor = p.accent.copy(alpha = 0.4f))
-                .clip(RoundedCornerShape(50))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            p.accent.copy(alpha = 0.95f),
-                            p.accent.copy(alpha = 0.78f),
-                        )
-                    )
-                )
-                .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(50))
-        )
-        Row(Modifier.fillMaxWidth()) {
-            options.forEachIndexed { i, label ->
-                Box(
-                    Modifier.weight(1f).height(38.dp)
-                        .clip(RoundedCornerShape(50))
-                        .clickable(
-                            remember { MutableInteractionSource() }, indication = null,
-                        ) { onSelect(i) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        color = if (i == selectedIndex) p.onAccent else p.muted,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
+        options.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            val color = if (selected) p.accent else p.muted
+            Row(
+                Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                    .then(if (selected) Modifier.background(p.card) else Modifier)
+                    .selectable(selected, enabled = enabled, role = Role.RadioButton) { onSelect(index) }
+                    .heightIn(min = 44.dp).padding(horizontal = 5.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                icons.getOrNull(index)?.let {
+                    Icon(it, null, tint = color, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(7.dp))
                 }
+                Text(label, color = color, style = KasraTypography.labelLarge,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
-    }
-}
-
-/** Custom iOS switch: glass track, glossy thumb, spring travel. */
-@Composable
-fun GlassSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
-    val p = LocalPalette.current
-    val interaction = remember { MutableInteractionSource() }
-    val track by animateColorAsState(
-        if (checked) p.accent else if (p.dark) Color.White.copy(alpha = 0.14f)
-        else Color.Black.copy(alpha = 0.12f),
-        label = "switchTrack",
-    )
-    val thumbX by animateDpAsState(
-        if (checked) 22.dp else 2.dp,
-        spring(dampingRatio = 0.72f, stiffness = 520f), label = "switchThumb",
-    )
-    Box(
-        Modifier.size(width = 52.dp, height = 32.dp)
-            .pressScale(interaction)
-            .shadow(4.dp, RoundedCornerShape(50), spotColor = Color.Black.copy(alpha = 0.3f))
-            .clip(RoundedCornerShape(50))
-            .background(
-                Brush.verticalGradient(
-                    listOf(track.copy(alpha = 0.92f), track)
-                )
-            )
-            .border(1.dp, Color.White.copy(alpha = p.borderAlpha * 0.7f), RoundedCornerShape(50))
-            .clickable(interaction, indication = null) { onChange(!checked) }
-    ) {
-        Box(
-            Modifier.offset(x = thumbX, y = 2.dp).size(28.dp)
-                .shadow(5.dp, CircleShape, spotColor = Color.Black.copy(alpha = 0.35f))
-                .clip(CircleShape)
-                .background(
-                    Brush.verticalGradient(listOf(Color.White, Color(0xFFE8ECEF)))
-                )
-                .border(0.8.dp, Color.White.copy(alpha = 0.9f), CircleShape)
-        )
     }
 }
 
@@ -245,22 +155,29 @@ fun ToggleRow(
 ) {
     val p = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically
+        Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
-            Text(title, color = p.text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
+            Text(title, color = p.text, style = KasraTypography.titleMedium)
             Spacer(Modifier.height(3.dp))
             Text(desc, color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
         }
-        GlassSwitch(checked, onChange)
+        Switch(
+            checked = checked, onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = p.accent, checkedThumbColor = p.onAccent,
+                uncheckedTrackColor = p.hairline, uncheckedBorderColor = p.hairline,
+                uncheckedThumbColor = p.text,
+            ),
+        )
     }
     if (showDivider) Hairline()
 }
 
-/** Pill glass search / text field with inset shadow feel. */
 @Composable
-fun GlassField(
+fun InputField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
@@ -271,133 +188,81 @@ fun GlassField(
     minHeight: Dp = 50.dp,
 ) {
     val p = LocalPalette.current
-    val shape = if (singleLine) RoundedCornerShape(50) else RoundedCornerShape(22.dp)
-    Row(
-        modifier.fillMaxWidth()
-            .glass(p, shape)
-            .background(p.fieldFill, shape)
-            .padding(horizontal = 18.dp, vertical = if (singleLine) 0.dp else 14.dp)
-            .height(if (singleLine) minHeight else Dp.Unspecified),
-        verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
-    ) {
-        if (leadingIcon != null) {
-            Icon(leadingIcon, null, tint = p.faint, modifier = Modifier.size(19.dp))
-            Spacer(Modifier.width(10.dp))
-        }
-        Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) {
-                Text(placeholder, color = p.faint, fontSize = 14.5.sp, maxLines = 1)
+    val shape = RoundedCornerShape(16.dp)
+    BasicTextField(
+        value = value, onValueChange = onValueChange, singleLine = singleLine,
+        textStyle = TextStyle(
+            color = p.text,
+            fontSize = if (mono) 13.5.sp else 15.sp,
+            fontFamily = if (mono) JetBrainsMono else Inter,
+            fontWeight = FontWeight.Medium,
+        ),
+        cursorBrush = SolidColor(p.accent),
+        modifier = modifier.fillMaxWidth().clip(shape).background(p.fieldFill)
+            .heightIn(min = minHeight),
+        decorationBox = { input ->
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+            ) {
+                if (leadingIcon != null) {
+                    Icon(leadingIcon, null, tint = p.faint, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(10.dp))
+                }
+                Box(Modifier.weight(1f)) {
+                    if (value.isEmpty()) {
+                        Text(placeholder, color = p.faint, fontSize = 14.sp,
+                            maxLines = if (singleLine) 1 else 3, overflow = TextOverflow.Ellipsis)
+                    }
+                    input()
+                }
             }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = singleLine,
-                textStyle = TextStyle(
-                    color = p.text,
-                    fontSize = if (mono) 13.5.sp else 15.sp,
-                    fontFamily = if (mono) JetBrainsMono else Inter,
-                    fontWeight = FontWeight.Medium,
-                ),
-                cursorBrush = SolidColor(p.accent),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
+        },
+    )
 }
 
 @Composable
 fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: String) {
-    GlassField(
+    InputField(
         value, onValueChange, placeholder,
         modifier = Modifier.padding(horizontal = 16.dp),
-        leadingIcon = Icons.Filled.Search,
+        leadingIcon = Icons.Rounded.Search,
     )
 }
 
-/** Round glass icon button. */
 @Composable
-fun GlassIconButton(
+fun ToolbarButton(
     icon: ImageVector,
-    tint: Color? = null,
-    size: Dp = 42.dp,
+    label: String,
+    tint: androidx.compose.ui.graphics.Color = LocalPalette.current.text,
     onClick: () -> Unit,
 ) {
-    val p = LocalPalette.current
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        Modifier.size(size)
-            .pressScale(interaction)
-            .glass(p, CircleShape)
-            .clickable(interaction, indication = null) { onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, null, tint = tint ?: p.text, modifier = Modifier.size(size * 0.48f))
-    }
+    IconButton(onClick) { Icon(icon, label, tint = tint, modifier = Modifier.size(24.dp)) }
 }
 
-/** Primary accent glass button with specular top edge. */
 @Composable
-fun AccentButton(
+fun ActionButton(
     label: String,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    primary: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        modifier
-            .pressScale(interaction)
-            .shadow(14.dp, RoundedCornerShape(50), spotColor = p.accent.copy(alpha = 0.55f))
-            .clip(RoundedCornerShape(50))
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        p.accent.copy(alpha = if (enabled) 1f else 0.5f),
-                        p.accent.copy(alpha = if (enabled) 0.80f else 0.4f),
-                    )
-                )
-            )
-            .border(1.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(50))
-            .clickable(interaction, indication = null, enabled = enabled) { onClick() }
-            .padding(vertical = 16.dp),
-        contentAlignment = Alignment.Center,
+    Button(
+        onClick = onClick, modifier = modifier.heightIn(min = 48.dp), enabled = enabled,
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (primary) p.accent else p.tonal,
+            contentColor = if (primary) p.onAccent else p.accent,
+        ),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) {
-                Icon(icon, null, tint = p.onAccent, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(label, color = p.onAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        if (icon != null) {
+            Icon(icon, null, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(7.dp))
         }
-    }
-}
-
-/** Secondary glass pill button. */
-@Composable
-fun GlassButton(
-    label: String,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    onClick: () -> Unit,
-) {
-    val p = LocalPalette.current
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        modifier
-            .pressScale(interaction)
-            .glass(p, RoundedCornerShape(50))
-            .clickable(interaction, indication = null) { onClick() }
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) {
-                Icon(icon, null, tint = p.text, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(label, color = p.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-        }
+        Text(label, style = KasraTypography.labelLarge)
     }
 }

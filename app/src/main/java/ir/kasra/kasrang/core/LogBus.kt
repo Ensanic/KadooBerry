@@ -1,26 +1,34 @@
 package ir.kasra.kasrang.core
 
-import androidx.compose.runtime.mutableStateListOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** In-memory live log shown on the Log tab. */
+/** Bounded log. Writers never shift the list or invalidate individual Compose rows. */
 object LogBus {
-    val lines = mutableStateListOf<String>()
     private const val MAX = 2000
     private val fmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+    private val lines = ArrayDeque<String>(MAX)
+    private val revision = MutableStateFlow(0L)
+    val changes = revision.asStateFlow()
 
     @Synchronized
     fun add(message: String) {
-        val line = if (message.startsWith("[")) message
-        else "[${fmt.format(Date())}] $message"
-        lines.add(line)
-        while (lines.size > MAX) lines.removeAt(0)
+        if (lines.size == MAX) lines.removeFirst()
+        lines.addLast(if (message.startsWith("[")) message else "[${fmt.format(Date())}] $message")
+        revision.value++
     }
 
     @Synchronized
-    fun clear() = lines.clear()
+    fun clear() {
+        lines.clear()
+        revision.value++
+    }
 
-    fun dump(): String = lines.joinToString("\n")
+    @Synchronized
+    fun snapshot(): List<String> = lines.toList()
+
+    fun dump(): String = snapshot().joinToString("\n")
 }

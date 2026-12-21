@@ -1,79 +1,39 @@
 # KasraNG
 
-Kasra's own Android VPN client — a clean-room recreation of the LumenNG
-feature set and UI layout, written from scratch in Kotlin + Jetpack Compose.
-Package: `ir.kasra.kasrang`.
+KasraNG is an Android VPN client in Kotlin and Jetpack Compose with a companion [Rust desktop client for Windows](windows/README.md). Both use Xray-core and the same [offline country database](IP-DATA.md).
 
-Core: **Xray-core** via [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite)
-(`libv2ray.aar`, MPL-2.0). TUN mode uses Android `VpnService` and passes the
-TUN fd to Xray's built-in `tun` inbound; Local proxy mode exposes SOCKS5
-(default 10808) + HTTP (port + 1) on 127.0.0.1.
+## Android
 
-## Design
+The Material 3 interface follows the system theme or uses an explicit light or dark theme. Accent colors are configurable. Inter and JetBrains Mono are bundled with their licenses.
 
-Full **Liquid Glass** (iOS 26 style): layered glass material — diagonal
-frosted fill, specular rim brightest at the top edge, inner meniscus
-highlight, accent-tinted ambient shadow — over a deep aurora backdrop with
-film grain and vignette. Settings → Appearance → **Liquid Glass** slider
-(0–100) adjusts glassiness live app-wide; the accent color tints the glass.
-Typography is bundled **Inter** (400/500/600/700) with tight tracking on
-headings; **JetBrains Mono** for log, ping and addresses. English-only UI,
-LTR. Works on all API levels without backdrop-blur support.
+- **Home** shows session changes, server, elapsed time, latency and connection mode. Select the server row to change servers.
+- **Servers** supports import, search, group filters, selection, individual tests, batch testing and subscription management. Selecting a different server while connected restarts the session with that server.
+- **Split** has independent Apps and IP ranges tabs. App inclusion and exclusion apply in TUN mode. IP destinations apply to traffic handled by the core in both modes.
+- **Settings** includes appearance, network preferences, connection behavior and permissions. Log and About are available from the toolbar.
+- The connection notification offers **Pause**, **Resume** and **Disconnect**. Allow notifications and enable the Connection channel for controls in the notification shade. Pinning a shortcut while disconnected is optional. The Quick Settings tile reflects session state.
 
-## Features
+Pause stops the connection. Traffic can go directly until you resume. Switching servers also interrupts the connection. The app reports core startup and failure separately from the server latency check.
 
-- 6 tabs: Home, Servers, Split tunneling, Settings, Log, About
-- Home: connection diagram (phone → TUN/Local proxy → server), session timer,
-  ping, big power button, TUN ⇄ Local proxy pill toggle, security card,
-  Import button
-- Servers: search, subscription filter chips, Test all + per-server ping
-  (URL test through the core, or real TCP delay), delete, subscription
-  refresh / delete, selected highlight, protocol badges
-- Import: vless / vmess / trojan / ss / socks / hysteria2 / wireguard links,
-  subscription URLs (base64 or plain), Clash YAML, Xray JSON, sing-box JSON,
-  paste / open file, group name, auto-detect hint. Also handles
-  `vless://` etc. deep links.
-- Split tunneling: off / only listed apps / skip listed apps, app search
-- Settings: theme, Liquid Glass intensity, accent colors, ping method +
-  test URL, accent colors, local proxy port, DNS server, connect
-  automatically, start on boot, pinned notification, Quick Settings tile,
-  encrypt saved servers (Android Keystore AES-GCM), block QUIC, IPv6,
-  verbose log, permissions (notifications / battery / always-on VPN)
-- Log: live core log with Copy / Clear
-- About: Kasra Borjloo GitHub card + avatar, Open GitHub, Check for update
-  (GitHub releases of Kasra-Borjloo/KasraNG)
-- Foreground-service notification with Disconnect while connected
+### Destination examples
 
-## Build
+Open **Split → IP ranges** and search for Germany or DE. Select Germany and reconnect. Destination addresses in the local DE group now use the direct outbound. Alternatively enter an IPv4 or IPv6 address or a CIDR range. Uncheck a country or remove a range to reverse the exception. Android saves changes immediately and applies them on the next connection.
 
-Requirements: JDK 17, Android SDK platform 35 + build-tools 35.
+Direct destinations can see your regular IP address. Resolver traffic has its own routing rules. A country's IP allocations are an approximation of location. The offline snapshot comes from [DB-IP](https://db-ip.com/db/download/ip-to-country-lite) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [provenance and verification](IP-DATA.md).
 
-```bash
-./scripts/download-core.sh        # fetches app/libs/libv2ray.aar (~62 MB)
-./gradlew assembleDebug           # or: gradle assembleDebug
-# APK: app/build/outputs/apk/debug/app-debug.apk
+### Android development
+
+Use JDK 17, Android SDK 35 and build-tools 35.0.0. Set `ANDROID_HOME` or specify `sdk.dir` in your local `local.properties`. The app uses [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite) and package `ir.kasra.kasrang`.
+
+```sh
+bash scripts/download-core.sh
+./gradlew testDebugUnitTest lintDebug
+./gradlew assembleDebug
 ```
 
-`local.properties` must point at your SDK (`sdk.dir=...`) if `ANDROID_HOME`
-is not set.
+On Windows use `gradlew.bat`. The core AAR is an external dependency, excluded from source control. The local GeoIP files are part of the repository.
 
-## Status
+Robolectric tests cover screen state and notification commands with a simulated core. Live TUN traffic, platform permissions and physical-device performance still require device verification.
 
-`assembleDebug` builds and the APK is verified (package, services, native
-core libs for arm64-v8a / armeabi-v7a / x86_64, debug signature). It has
-**not been run on a real device yet** — first install is the real test,
-especially TUN mode, subscription refresh, split tunneling, QS tile and
-start-on-boot. If TUN misbehaves, try Local proxy mode first to check the
-server config itself.
+## Windows
 
-## Notes / known limitations
-
-- Hysteria2 and WireGuard outbounds are generated for Xray-core; Hysteria2
-  needs a recent core (the bundled one is). Not device-tested yet.
-- Ping "Real Delay" is a TCP connect time; "URL Test" runs a throwaway core
-  instance and times a real request through the server.
-- Split tunneling applies to TUN mode (Android `VpnService` per-app rules);
-  in Local proxy mode it has no effect, same as most clients.
-- The debug APK is signed with the debug key; install with
-  `adb install KasraNG-debug.apk` or copy it to the phone and tap it
-  (allow install from unknown sources).
+The [Windows project](windows/) uses Tauri 2, Rust and a local WebView2 interface. It supports server import, session controls, app and destination rules, local proxy and TUN modes. The [runtime notes](windows/README.md) describe the separate Xray executable and platform requirements. No build products are included.

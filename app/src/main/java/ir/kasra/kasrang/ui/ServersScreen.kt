@@ -1,315 +1,243 @@
 package ir.kasra.kasrang.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.SignalCellularAlt
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import ir.kasra.kasrang.core.AppState
+import ir.kasra.kasrang.core.ConnectionController
 import ir.kasra.kasrang.core.CoreManager
 import ir.kasra.kasrang.core.LogBus
+import ir.kasra.kasrang.core.Phase
 import ir.kasra.kasrang.data.ServerConfig
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 
 @Composable
 fun ServersScreen(
     state: AppState,
     onImportClick: () -> Unit,
     onMessage: (String) -> Unit,
+    onSwitch: (ServerConfig) -> Unit,
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
-    var filterGroup by remember { mutableStateOf<String?>(null) } // null = All
-    val pinging = remember { mutableStateMapOf<String, Boolean>() }
-    var busy by remember { mutableStateOf(false) }
-
-    val groups = state.subscriptions.map { it.name } +
-        state.servers.map { it.group }.filter { it.isNotEmpty() }.distinct()
-            .filter { g -> state.subscriptions.none { it.name == g } }
-    val visible = state.servers.filter { s ->
-        (filterGroup == null || s.group == filterGroup) &&
-            (query.isBlank() || s.name.contains(query, true) ||
-                s.address.contains(query, true) || s.protocol.contains(query, true))
+    var query by rememberSaveable { mutableStateOf("") }
+    var group by rememberSaveable { mutableStateOf<String?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
+    var testing by remember { mutableStateOf(false) }
+    val session = ConnectionController.session
+    val servers = state.servers.toList()
+    val subscriptions = state.subscriptions.toList()
+    val groups = remember(servers, subscriptions) {
+        buildSet {
+            subscriptions.forEach { add(it.name) }
+            servers.forEach { if (it.group.isNotEmpty()) add(it.group) }
+        }.toList()
+    }
+    val filter = group?.takeIf { it in groups }
+    val visible = remember(servers, filter, query) {
+        val key = query.trim()
+        if (filter == null && key.isEmpty()) servers else servers.filter {
+            (filter == null || it.group == filter) && (key.isEmpty() || it.name.contains(key, true) ||
+                it.address.contains(key, true) || it.protocol.contains(key, true))
+        }
     }
 
-    fun pingOne(server: ServerConfig) {
-        if (pinging[server.id] == true) return
-        pinging[server.id] = true
-        scope.launch {
-            try {
-                val ms = CoreManager.ping(context, server, state.settings)
-                server.pingMs = ms; server.pingError = false
-                if (CoreManager.connectedServer?.id == server.id) CoreManager.lastPingMs = ms
-            } catch (e: Exception) {
-                server.pingMs = null; server.pingError = true
-                LogBus.add("Ping ${server.name}: ${e.message}")
-            } finally {
-                pinging[server.id] = false
-                // force recomposition of the row
-                val idx = state.servers.indexOf(server)
-                if (idx >= 0) { state.servers.removeAt(idx); state.servers.add(idx, server) }
-            }
+    suspend fun ping(server: ServerConfig) {
+        if (server.pinging) return
+        server.pinging = true
+        try {
+            server.pingMs = CoreManager.ping(context, server, state.settings)
+            server.pingError = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            server.pingMs = null
+            server.pingError = true
+            LogBus.add("Ping ${server.name}: ${e.message}")
+        } finally {
+            server.pinging = false
         }
     }
 
     fun testAll() {
+        if (testing) return
+        testing = true
         scope.launch {
-            val sem = Semaphore(8)
-            visible.map { server ->
-                async {
-                    sem.withPermit {
-                        pinging[server.id] = true
-                        try {
-                            server.pingMs = CoreManager.ping(context, server, state.settings)
-                            server.pingError = false
-                        } catch (e: Exception) {
-                            server.pingMs = null; server.pingError = true
-                        } finally { pinging[server.id] = false }
+            try {
+                // A fixed number of workers, even for thousands of configurations.
+                val queue = visible.iterator()
+                coroutineScope {
+                    repeat(minOf(8, visible.size)) {
+                        launch { while (queue.hasNext()) ping(queue.next()) }
                     }
                 }
-            }.awaitAll()
-            // refresh list
-            val copy = state.servers.toList()
-            state.servers.clear(); state.servers.addAll(copy)
+            } finally { testing = false }
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(top = 18.dp)) {
-        Row(
-            Modifier.padding(horizontal = 22.dp).fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    t("servers"), color = p.text, fontSize = 33.sp,
-                    fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "${state.servers.size} servers",
-                    color = p.muted, fontSize = 14.sp,
-                )
-            }
-            GlassIconButton(Icons.Filled.Add, tint = p.accent, size = 46.dp) { onImportClick() }
-        }
-        Spacer(Modifier.height(20.dp))
-        SearchField(query, { query = it }, t("search_servers"))
-        Spacer(Modifier.height(14.dp))
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        ) {
-            Chip(t("all"), filterGroup == null) { filterGroup = null }
-            groups.forEach { g ->
-                Spacer(Modifier.size(8.dp))
-                Chip(g, filterGroup == g) { filterGroup = g }
+    val selectedId = state.settings.selectedServerId ?: servers.firstOrNull()?.id
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 18.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            ScreenTitle(t("servers"), if (session.active) session.phase.title else null) {
+                ToolbarButton(Icons.Rounded.Add, "Import servers", onClick = onImportClick)
             }
         }
-        Spacer(Modifier.height(14.dp))
-        Row(
-            Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            GlassButton(t("test_all"), icon = Icons.Filled.SignalCellularAlt) { testAll() }
-            Spacer(Modifier.weight(1f))
-            val sub = state.subscriptions.firstOrNull { it.name == filterGroup }
-            if (sub != null) {
-                if (busy) CircularProgressIndicator(color = p.accent, modifier = Modifier.size(24.dp))
-                else {
-                    GlassIconButton(Icons.Filled.Refresh, tint = p.muted) {
-                        busy = true
-                        scope.launch {
-                            val (count, err) = state.refreshSubscription(sub)
-                            busy = false
-                            onMessage(err ?: "Updated: $count servers")
+        if (servers.isNotEmpty() || groups.isNotEmpty()) {
+            item { SearchField(query, { query = it }, t("search_servers")) }
+            if (groups.isNotEmpty()) item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item { Chip(t("all"), filter == null) { group = null } }
+                    items(groups) { name -> Chip(name, name == filter) { group = name } }
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${visible.size} " + if (visible.size == 1) "server" else "servers",
+                        color = p.muted, style = KasraTypography.labelLarge, modifier = Modifier.weight(1f),
+                    )
+                    subscriptions.firstOrNull { it.name == filter }?.let { sub ->
+                        if (refreshing) CircularProgressIndicator(Modifier.size(24.dp)) else {
+                            ToolbarButton(Icons.Outlined.Refresh, "Refresh subscription") {
+                                refreshing = true
+                                scope.launch {
+                                    try {
+                                        val (count, err) = state.refreshSubscription(sub)
+                                        onMessage(err ?: "Updated $count servers")
+                                    } finally { refreshing = false }
+                                }
+                            }
+                            ToolbarButton(Icons.Outlined.Delete, "Delete subscription", p.danger) {
+                                scope.launch {
+                                    runCatching { state.deleteSubscription(sub) }
+                                        .onSuccess { onMessage("Subscription deleted") }
+                                        .onFailure { onMessage("Could not save subscription changes") }
+                                }
+                                group = null
+                            }
                         }
                     }
-                    Spacer(Modifier.size(10.dp))
-                    GlassIconButton(Icons.Filled.Delete, tint = Color(0xFFFF5A4E)) {
-                        state.deleteSubscription(sub)
-                        filterGroup = null
-                        onMessage("Subscription deleted")
-                    }
+                    ActionButton(
+                        if (testing) "Testing…" else t("test_all"), icon = Icons.Rounded.SignalCellularAlt,
+                        enabled = !testing && visible.isNotEmpty(), onClick = ::testAll,
+                    )
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
-        if (visible.isEmpty()) {
+        if (visible.isEmpty()) item {
             Column(
-                Modifier.fillMaxWidth().padding(top = 56.dp, start = 32.dp, end = 32.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 60.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(
-                    Modifier.size(76.dp).glass(p, CircleShape, tint = p.accent),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Filled.SignalCellularAlt, null, tint = p.faint, modifier = Modifier.size(32.dp))
-                }
+                Icon(Icons.Outlined.Dns, null, tint = p.accent, modifier = Modifier.size(56.dp))
                 Spacer(Modifier.height(18.dp))
-                Text("No servers yet", color = p.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Import a subscription or a config link to get started.",
-                    color = p.muted, fontSize = 13.5.sp, lineHeight = 19.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
+                Text(if (servers.isEmpty()) "No servers yet" else "No matching servers",
+                    color = p.text, style = KasraTypography.titleLarge)
+                Spacer(Modifier.height(16.dp))
+                if (servers.isEmpty()) ActionButton("Import server", icon = Icons.Rounded.Add,
+                    primary = true, onClick = onImportClick)
+                else ActionButton("Clear filters") { query = ""; group = null }
             }
         }
-        LazyColumn(
-            Modifier.fillMaxSize().padding(horizontal = 16.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 128.dp),
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
-        ) {
-            items(visible, key = { it.id }) { server ->
-                ServerCard(
-                    server = server,
-                    selected = state.settings.selectedServerId == server.id,
-                    pinging = pinging[server.id] == true,
-                    onSelect = { state.select(server) },
-                    onPing = { pingOne(server) },
-                    onDelete = { state.deleteServer(server) },
-                )
-            }
+        items(visible, key = { it.id }) { server ->
+            val selected = selectedId == server.id
+            val active = session.server?.id == server.id
+            ServerRow(
+                server, selected, if (active) session.phase.title else null,
+                enabled = !session.busy,
+                onSelect = {
+                    when {
+                        session.phase == Phase.Connected && !active -> onSwitch(server)
+                        session.phase == Phase.Paused && !active ->
+                            ConnectionController.selectPaused(context, server)
+                        else -> state.select(server)
+                    }
+                },
+                onPing = { scope.launch { ping(server) } },
+                onDelete = {
+                    scope.launch {
+                        runCatching { state.deleteServer(server) }
+                            .onFailure { onMessage("Could not save server changes") }
+                    }
+                },
+            )
         }
     }
 }
 
 @Composable
-private fun ServerCard(
+private fun ServerRow(
     server: ServerConfig,
     selected: Boolean,
-    pinging: Boolean,
+    status: String?,
+    enabled: Boolean,
     onSelect: () -> Unit,
     onPing: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val p = LocalPalette.current
-    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Row(
-        Modifier.fillMaxWidth()
-            .pressScale(interaction)
-            .glass(p, RoundedCornerShape(24.dp), tint = if (selected) p.accent else null)
-            .then(
-                if (selected) Modifier
-                    .background(p.accent.copy(alpha = 0.10f), RoundedCornerShape(24.dp))
-                    .border(1.2.dp, p.accent.copy(alpha = 0.75f), RoundedCornerShape(24.dp))
-                else Modifier
-            )
-            .clickable(interaction, indication = null) { onSelect() }
-            .padding(start = 16.dp, end = 10.dp, top = 15.dp, bottom = 15.dp),
-        verticalAlignment = Alignment.CenterVertically
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+            .panel(p, RoundedCornerShape(18.dp), if (selected) p.accent else null)
+            .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
+            .padding(start = 14.dp, end = 4.dp, top = 14.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.background(p.accent.copy(alpha = 0.15f), RoundedCornerShape(10.dp))
-                .border(0.8.dp, p.accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                .padding(horizontal = 9.dp, vertical = 6.dp)
+            Modifier.size(34.dp).background(if (selected) p.accent else p.fieldFill, CircleShape),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                server.protocol.uppercase(), color = p.accent, fontSize = 10.5.sp,
-                fontWeight = FontWeight.Bold, fontFamily = JetBrainsMono, letterSpacing = 0.6.sp,
-            )
+            Icon(if (selected) Icons.Rounded.Check else Icons.Outlined.Dns, null,
+                tint = if (selected) p.onAccent else p.muted, modifier = Modifier.size(18.dp))
         }
-        Spacer(Modifier.width(13.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                server.name, color = p.text, fontSize = 15.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                "${server.address}:${server.port}  ${server.summary}",
-                color = p.faint, fontSize = 11.5.sp, fontFamily = JetBrainsMono,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        when {
-            pinging -> CircularProgressIndicator(
-                color = p.accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp),
-            )
-            server.pingMs != null -> {
-                val c = when {
-                    server.pingMs!! < 200 -> p.accent
-                    server.pingMs!! < 450 -> Color(0xFFFFB02E)
-                    else -> Color(0xFFFF5A4E)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        "${server.pingMs}", color = c, fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold, fontFamily = JetBrainsMono,
-                    )
-                    Text("ms", color = p.faint, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                }
+            Text(server.name, color = p.text, style = KasraTypography.titleMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${server.protocol} · ${server.address}:${server.port}", color = p.muted,
+                style = KasraTypography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val ms = server.pingMs
+            val ping = if (ms != null) "$ms ms" else if (server.pingError) "Timeout" else null
+            if (status != null || ping != null) {
+                Text(listOfNotNull(status, ping).joinToString(" · "),
+                    color = if (server.pingError) p.danger else p.accent, style = KasraTypography.labelMedium)
             }
-            server.pingError -> Text(
-                t("timeout"), color = Color(0xFFFF5A4E), fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
         }
-        Spacer(Modifier.width(6.dp))
-        if (selected) {
-            Box(
-                Modifier.size(24.dp).clip(CircleShape).background(p.accent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.Check, null, tint = p.onAccent, modifier = Modifier.size(15.dp))
-            }
-            Spacer(Modifier.width(2.dp))
-        }
-        Icon(
-            Icons.Filled.SignalCellularAlt, null, tint = p.faint,
-            modifier = Modifier.size(38.dp).clip(CircleShape)
-                .clickable { onPing() }.padding(8.dp),
-        )
-        Icon(
-            Icons.Filled.Delete, null, tint = p.faint,
-            modifier = Modifier.size(38.dp).clip(CircleShape)
-                .clickable { onDelete() }.padding(8.dp),
-        )
+        if (server.pinging) {
+            CircularProgressIndicator(Modifier.size(48.dp).padding(14.dp), strokeWidth = 2.dp)
+        } else ToolbarButton(Icons.Rounded.SignalCellularAlt, "Test ${server.name}", p.muted, onPing)
+        ToolbarButton(Icons.Outlined.Delete, "Delete ${server.name}", p.muted, onDelete)
     }
 }

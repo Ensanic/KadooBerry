@@ -3,60 +3,81 @@ package ir.kasra.kasrang.core
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import ir.kasra.kasrang.KasraApp
 import ir.kasra.kasrang.data.ConnMode
 import ir.kasra.kasrang.data.ServerConfig
 import ir.kasra.kasrang.service.KasraVpnService
-import ir.kasra.kasrang.service.Notifications
 import ir.kasra.kasrang.service.ProxyService
 
-/** Starts/stops the right foreground service for the chosen mode. */
-object ConnectionController {
+enum class Phase(val title: String) {
+    Idle("Disconnected"), Connecting("Connecting"), Switching("Switching server"),
+    Connected("Connected"), Pausing("Pausing"), Paused("Paused"),
+    Disconnecting("Disconnecting"), Failed("Connection failed"),
+}
 
-    /** Returns a VPN-permission intent if the user must grant it first, else null (started). */
+data class Session(
+    val phase: Phase = Phase.Idle,
+    val server: ServerConfig? = null,
+    val mode: ConnMode? = null,
+    val since: Long = 0L,
+) {
+    val busy get() = phase == Phase.Connecting || phase == Phase.Switching ||
+        phase == Phase.Disconnecting || phase == Phase.Pausing
+    val active get() = phase == Phase.Connected || phase == Phase.Paused || busy
+}
+
+object ConnectionController {
+    const val CONNECT = "ir.kasra.kasrang.CONNECT"
+    const val PAUSE = "ir.kasra.kasrang.PAUSE"
+    const val SELECT = "ir.kasra.kasrang.SELECT"
+    const val RESUME = "ir.kasra.kasrang.RESUME"
+    const val DISCONNECT = "ir.kasra.kasrang.DISCONNECT"
+    const val SERVER_ID = "server_id"
+
+    // Publish a single snapshot, so the status, target and clock always agree.
+    var session by mutableStateOf(Session())
+        internal set
+
+    fun command(context: Context, mode: ConnMode, action: String) =
+        Intent(context, if (mode == ConnMode.TUN) KasraVpnService::class.java else ProxyService::class.java)
+            .setAction(action)
+
+    /** Returns the consent intent when Android needs the user to grant VPN access. */
     fun connect(context: Context, server: ServerConfig, mode: ConnMode): Intent? {
         val app = context.applicationContext as KasraApp
-        app.state.select(server)
-        app.state.settings.updateMode(mode)
-        return when (mode) {
-            ConnMode.TUN -> {
-                val prepare = VpnService.prepare(context)
-                if (prepare != null) return prepare
-                ContextCompat.startForegroundService(
-                    context,
-                    Intent(context, KasraVpnService::class.java)
-                        .setAction(KasraVpnService.ACTION_CONNECT)
-                        .putExtra(KasraVpnService.EXTRA_SERVER_ID, server.id)
-                )
-                null
-            }
-            ConnMode.LOCAL_PROXY -> {
-                ContextCompat.startForegroundService(
-                    context,
-                    Intent(context, ProxyService::class.java)
-                        .setAction(ProxyService.ACTION_CONNECT)
-                        .putExtra(ProxyService.EXTRA_SERVER_ID, server.id)
-                )
-                null
-            }
+        if (session.busy) return null
+        if (mode == ConnMode.TUN) VpnService.prepare(context)?.let { return it }
+        val phase = if (session.phase == Phase.Connected) Phase.Switching else Phase.Connecting
+        val before = session
+        try {
+            ContextCompat.startForegroundService(
+                context, command(context, mode, CONNECT).putExtra(SERVER_ID, server.id),
+            )
+            app.state.select(server)
+            if (session === before) session = Session(phase, server, mode)
+        } catch (e: RuntimeException) {
+            LogBus.add("Start failed: ${e.message}")
+            if (!before.active) session = Session(Phase.Failed)
         }
+        return null
     }
 
     fun connectLast(context: Context): Intent? {
-        val app = context.applicationContext as KasraApp
-        val server = app.state.selected() ?: return null
-        return connect(context, server, app.state.settings.mode)
+        val state = (context.applicationContext as KasraApp).state
+        return connect(context, state.selected() ?: return null, state.settings.mode)
     }
 
-    fun disconnect(context: Context) {
-        context.startService(
-            Intent(context, KasraVpnService::class.java).setAction(KasraVpnService.ACTION_DISCONNECT)
-        )
-        context.startService(
-            Intent(context, ProxyService::class.java).setAction(ProxyService.ACTION_DISCONNECT)
-        )
-        val app = context.applicationContext as KasraApp
-        if (app.state.settings.pinnedNotification) Notifications.pinned(context)
+    fun selectPaused(context: Context, server: ServerConfig) {
+        val mode = session.mode ?: return
+        context.startService(command(context, mode, SELECT).putExtra(SERVER_ID, server.id))
+    }
+
+    fun control(context: Context, action: String) {
+        val mode = session.mode ?: return
+        context.startService(command(context, mode, action))
     }
 }

@@ -1,0 +1,1252 @@
+[
+  {
+    "code": "AF",
+    "name": "Afghanistan",
+    "prefixes": 464
+  },
+  {
+    "code": "AL",
+    "name": "Albania",
+    "prefixes": 1473
+  },
+  {
+    "code": "DZ",
+    "name": "Algeria",
+    "prefixes": 306
+  },
+  {
+    "code": "AS",
+    "name": "American Samoa",
+    "prefixes": 207
+  },
+  {
+    "code": "AD",
+    "name": "Andorra",
+    "prefixes": 271
+  },
+  {
+    "code": "AO",
+    "name": "Angola",
+    "prefixes": 429
+  },
+  {
+    "code": "AI",
+    "name": "Anguilla",
+    "prefixes": 121
+  },
+  {
+    "code": "AQ",
+    "name": "Antarctica",
+    "prefixes": 146
+  },
+  {
+    "code": "AG",
+    "name": "Antigua & Barbuda",
+    "prefixes": 173
+  },
+  {
+    "code": "AR",
+    "name": "Argentina",
+    "prefixes": 5678
+  },
+  {
+    "code": "AM",
+    "name": "Armenia",
+    "prefixes": 636
+  },
+  {
+    "code": "AW",
+    "name": "Aruba",
+    "prefixes": 102
+  },
+  {
+    "code": "AU",
+    "name": "Australia",
+    "prefixes": 152811
+  },
+  {
+    "code": "AT",
+    "name": "Austria",
+    "prefixes": 6509
+  },
+  {
+    "code": "AZ",
+    "name": "Azerbaijan",
+    "prefixes": 738
+  },
+  {
+    "code": "BS",
+    "name": "Bahamas",
+    "prefixes": 225
+  },
+  {
+    "code": "BH",
+    "name": "Bahrain",
+    "prefixes": 968
+  },
+  {
+    "code": "BD",
+    "name": "Bangladesh",
+    "prefixes": 4598
+  },
+  {
+    "code": "BB",
+    "name": "Barbados",
+    "prefixes": 250
+  },
+  {
+    "code": "BY",
+    "name": "Belarus",
+    "prefixes": 601
+  },
+  {
+    "code": "BE",
+    "name": "Belgium",
+    "prefixes": 71663
+  },
+  {
+    "code": "BZ",
+    "name": "Belize",
+    "prefixes": 279
+  },
+  {
+    "code": "BJ",
+    "name": "Benin",
+    "prefixes": 159
+  },
+  {
+    "code": "BM",
+    "name": "Bermuda",
+    "prefixes": 250
+  },
+  {
+    "code": "BT",
+    "name": "Bhutan",
+    "prefixes": 201
+  },
+  {
+    "code": "BO",
+    "name": "Bolivia",
+    "prefixes": 421
+  },
+  {
+    "code": "BA",
+    "name": "Bosnia & Herzegovina",
+    "prefixes": 504
+  },
+  {
+    "code": "BW",
+    "name": "Botswana",
+    "prefixes": 212
+  },
+  {
+    "code": "BV",
+    "name": "Bouvet Island",
+    "prefixes": 19
+  },
+  {
+    "code": "BR",
+    "name": "Brazil",
+    "prefixes": 22668
+  },
+  {
+    "code": "IO",
+    "name": "British Indian Ocean Territory",
+    "prefixes": 57
+  },
+  {
+    "code": "VG",
+    "name": "British Virgin Islands",
+    "prefixes": 387
+  },
+  {
+    "code": "BN",
+    "name": "Brunei",
+    "prefixes": 185
+  },
+  {
+    "code": "BG",
+    "name": "Bulgaria",
+    "prefixes": 3212
+  },
+  {
+    "code": "BF",
+    "name": "Burkina Faso",
+    "prefixes": 209
+  },
+  {
+    "code": "BI",
+    "name": "Burundi",
+    "prefixes": 105
+  },
+  {
+    "code": "KH",
+    "name": "Cambodia",
+    "prefixes": 735
+  },
+  {
+    "code": "CM",
+    "name": "Cameroon",
+    "prefixes": 284
+  },
+  {
+    "code": "CA",
+    "name": "Canada",
+    "prefixes": 65134
+  },
+  {
+    "code": "CV",
+    "name": "Cape Verde",
+    "prefixes": 167
+  },
+  {
+    "code": "BQ",
+    "name": "Caribbean Netherlands",
+    "prefixes": 55
+  },
+  {
+    "code": "KY",
+    "name": "Cayman Islands",
+    "prefixes": 164
+  },
+  {
+    "code": "CF",
+    "name": "Central African Republic",
+    "prefixes": 93
+  },
+  {
+    "code": "TD",
+    "name": "Chad",
+    "prefixes": 114
+  },
+  {
+    "code": "CL",
+    "name": "Chile",
+    "prefixes": 3258
+  },
+  {
+    "code": "CN",
+    "name": "China",
+    "prefixes": 15212
+  },
+  {
+    "code": "CX",
+    "name": "Christmas Island",
+    "prefixes": 46
+  },
+  {
+    "code": "CC",
+    "name": "Cocos (Keeling) Islands",
+    "prefixes": 47
+  },
+  {
+    "code": "CO",
+    "name": "Colombia",
+    "prefixes": 4938
+  },
+  {
+    "code": "KM",
+    "name": "Comoros",
+    "prefixes": 112
+  },
+  {
+    "code": "CG",
+    "name": "Congo - Brazzaville",
+    "prefixes": 155
+  },
+  {
+    "code": "CD",
+    "name": "Congo - Kinshasa",
+    "prefixes": 311
+  },
+  {
+    "code": "CK",
+    "name": "Cook Islands",
+    "prefixes": 68
+  },
+  {
+    "code": "CR",
+    "name": "Costa Rica",
+    "prefixes": 857
+  },
+  {
+    "code": "HR",
+    "name": "Croatia",
+    "prefixes": 863
+  },
+  {
+    "code": "CU",
+    "name": "Cuba",
+    "prefixes": 239
+  },
+  {
+    "code": "CW",
+    "name": "Curaçao",
+    "prefixes": 226
+  },
+  {
+    "code": "CY",
+    "name": "Cyprus",
+    "prefixes": 1354
+  },
+  {
+    "code": "CZ",
+    "name": "Czechia",
+    "prefixes": 8761
+  },
+  {
+    "code": "CI",
+    "name": "Côte d’Ivoire",
+    "prefixes": 434
+  },
+  {
+    "code": "DK",
+    "name": "Denmark",
+    "prefixes": 4456
+  },
+  {
+    "code": "DJ",
+    "name": "Djibouti",
+    "prefixes": 238
+  },
+  {
+    "code": "DM",
+    "name": "Dominica",
+    "prefixes": 106
+  },
+  {
+    "code": "DO",
+    "name": "Dominican Republic",
+    "prefixes": 1300
+  },
+  {
+    "code": "EC",
+    "name": "Ecuador",
+    "prefixes": 1438
+  },
+  {
+    "code": "EG",
+    "name": "Egypt",
+    "prefixes": 837
+  },
+  {
+    "code": "SV",
+    "name": "El Salvador",
+    "prefixes": 429
+  },
+  {
+    "code": "GQ",
+    "name": "Equatorial Guinea",
+    "prefixes": 102
+  },
+  {
+    "code": "ER",
+    "name": "Eritrea",
+    "prefixes": 78
+  },
+  {
+    "code": "EE",
+    "name": "Estonia",
+    "prefixes": 2271
+  },
+  {
+    "code": "SZ",
+    "name": "Eswatini",
+    "prefixes": 133
+  },
+  {
+    "code": "ET",
+    "name": "Ethiopia",
+    "prefixes": 172
+  },
+  {
+    "code": "FK",
+    "name": "Falkland Islands",
+    "prefixes": 80
+  },
+  {
+    "code": "FO",
+    "name": "Faroe Islands",
+    "prefixes": 112
+  },
+  {
+    "code": "FJ",
+    "name": "Fiji",
+    "prefixes": 161
+  },
+  {
+    "code": "FI",
+    "name": "Finland",
+    "prefixes": 5600
+  },
+  {
+    "code": "FR",
+    "name": "France",
+    "prefixes": 33158
+  },
+  {
+    "code": "GF",
+    "name": "French Guiana",
+    "prefixes": 134
+  },
+  {
+    "code": "PF",
+    "name": "French Polynesia",
+    "prefixes": 168
+  },
+  {
+    "code": "TF",
+    "name": "French Southern and Antarctic Lands",
+    "prefixes": 29
+  },
+  {
+    "code": "GA",
+    "name": "Gabon",
+    "prefixes": 147
+  },
+  {
+    "code": "GM",
+    "name": "Gambia",
+    "prefixes": 129
+  },
+  {
+    "code": "GE",
+    "name": "Georgia",
+    "prefixes": 692
+  },
+  {
+    "code": "DE",
+    "name": "Germany",
+    "prefixes": 56159
+  },
+  {
+    "code": "GH",
+    "name": "Ghana",
+    "prefixes": 446
+  },
+  {
+    "code": "GI",
+    "name": "Gibraltar",
+    "prefixes": 175
+  },
+  {
+    "code": "GR",
+    "name": "Greece",
+    "prefixes": 1792
+  },
+  {
+    "code": "GL",
+    "name": "Greenland",
+    "prefixes": 156
+  },
+  {
+    "code": "GD",
+    "name": "Grenada",
+    "prefixes": 145
+  },
+  {
+    "code": "GP",
+    "name": "Guadeloupe",
+    "prefixes": 172
+  },
+  {
+    "code": "GU",
+    "name": "Guam",
+    "prefixes": 344
+  },
+  {
+    "code": "GT",
+    "name": "Guatemala",
+    "prefixes": 791
+  },
+  {
+    "code": "GG",
+    "name": "Guernsey",
+    "prefixes": 189
+  },
+  {
+    "code": "GN",
+    "name": "Guinea",
+    "prefixes": 156
+  },
+  {
+    "code": "GW",
+    "name": "Guinea-Bissau",
+    "prefixes": 84
+  },
+  {
+    "code": "GY",
+    "name": "Guyana",
+    "prefixes": 119
+  },
+  {
+    "code": "HT",
+    "name": "Haiti",
+    "prefixes": 151
+  },
+  {
+    "code": "HM",
+    "name": "Heard Island & McDonald Islands",
+    "prefixes": 26
+  },
+  {
+    "code": "HN",
+    "name": "Honduras",
+    "prefixes": 722
+  },
+  {
+    "code": "HK",
+    "name": "Hong Kong SAR China",
+    "prefixes": 18803
+  },
+  {
+    "code": "HU",
+    "name": "Hungary",
+    "prefixes": 2118
+  },
+  {
+    "code": "IS",
+    "name": "Iceland",
+    "prefixes": 704
+  },
+  {
+    "code": "IN",
+    "name": "India",
+    "prefixes": 19716
+  },
+  {
+    "code": "ID",
+    "name": "Indonesia",
+    "prefixes": 11065
+  },
+  {
+    "code": "IR",
+    "name": "Iran",
+    "prefixes": 3127
+  },
+  {
+    "code": "IQ",
+    "name": "Iraq",
+    "prefixes": 1031
+  },
+  {
+    "code": "IE",
+    "name": "Ireland",
+    "prefixes": 9418
+  },
+  {
+    "code": "IM",
+    "name": "Isle of Man",
+    "prefixes": 432
+  },
+  {
+    "code": "IL",
+    "name": "Israel",
+    "prefixes": 3677
+  },
+  {
+    "code": "IT",
+    "name": "Italy",
+    "prefixes": 12102
+  },
+  {
+    "code": "JM",
+    "name": "Jamaica",
+    "prefixes": 308
+  },
+  {
+    "code": "JP",
+    "name": "Japan",
+    "prefixes": 29186
+  },
+  {
+    "code": "JE",
+    "name": "Jersey",
+    "prefixes": 348
+  },
+  {
+    "code": "JO",
+    "name": "Jordan",
+    "prefixes": 449
+  },
+  {
+    "code": "KZ",
+    "name": "Kazakhstan",
+    "prefixes": 1923
+  },
+  {
+    "code": "KE",
+    "name": "Kenya",
+    "prefixes": 1452
+  },
+  {
+    "code": "KI",
+    "name": "Kiribati",
+    "prefixes": 112
+  },
+  {
+    "code": "XK",
+    "name": "Kosovo",
+    "prefixes": 289
+  },
+  {
+    "code": "KW",
+    "name": "Kuwait",
+    "prefixes": 458
+  },
+  {
+    "code": "KG",
+    "name": "Kyrgyzstan",
+    "prefixes": 366
+  },
+  {
+    "code": "LA",
+    "name": "Laos",
+    "prefixes": 372
+  },
+  {
+    "code": "LV",
+    "name": "Latvia",
+    "prefixes": 1718
+  },
+  {
+    "code": "LB",
+    "name": "Lebanon",
+    "prefixes": 653
+  },
+  {
+    "code": "LS",
+    "name": "Lesotho",
+    "prefixes": 118
+  },
+  {
+    "code": "LR",
+    "name": "Liberia",
+    "prefixes": 145
+  },
+  {
+    "code": "LY",
+    "name": "Libya",
+    "prefixes": 214
+  },
+  {
+    "code": "LI",
+    "name": "Liechtenstein",
+    "prefixes": 351
+  },
+  {
+    "code": "LT",
+    "name": "Lithuania",
+    "prefixes": 1820
+  },
+  {
+    "code": "LU",
+    "name": "Luxembourg",
+    "prefixes": 1868
+  },
+  {
+    "code": "MO",
+    "name": "Macao SAR China",
+    "prefixes": 550
+  },
+  {
+    "code": "MG",
+    "name": "Madagascar",
+    "prefixes": 155
+  },
+  {
+    "code": "MW",
+    "name": "Malawi",
+    "prefixes": 208
+  },
+  {
+    "code": "MY",
+    "name": "Malaysia",
+    "prefixes": 3458
+  },
+  {
+    "code": "MV",
+    "name": "Maldives",
+    "prefixes": 165
+  },
+  {
+    "code": "ML",
+    "name": "Mali",
+    "prefixes": 136
+  },
+  {
+    "code": "MT",
+    "name": "Malta",
+    "prefixes": 510
+  },
+  {
+    "code": "MH",
+    "name": "Marshall Islands",
+    "prefixes": 77
+  },
+  {
+    "code": "MQ",
+    "name": "Martinique",
+    "prefixes": 185
+  },
+  {
+    "code": "MR",
+    "name": "Mauritania",
+    "prefixes": 130
+  },
+  {
+    "code": "MU",
+    "name": "Mauritius",
+    "prefixes": 11046
+  },
+  {
+    "code": "YT",
+    "name": "Mayotte",
+    "prefixes": 86
+  },
+  {
+    "code": "MX",
+    "name": "Mexico",
+    "prefixes": 5620
+  },
+  {
+    "code": "FM",
+    "name": "Micronesia",
+    "prefixes": 94
+  },
+  {
+    "code": "MD",
+    "name": "Moldova",
+    "prefixes": 1307
+  },
+  {
+    "code": "MC",
+    "name": "Monaco",
+    "prefixes": 206
+  },
+  {
+    "code": "MN",
+    "name": "Mongolia",
+    "prefixes": 491
+  },
+  {
+    "code": "ME",
+    "name": "Montenegro",
+    "prefixes": 264
+  },
+  {
+    "code": "MS",
+    "name": "Montserrat",
+    "prefixes": 108
+  },
+  {
+    "code": "MA",
+    "name": "Morocco",
+    "prefixes": 504
+  },
+  {
+    "code": "MZ",
+    "name": "Mozambique",
+    "prefixes": 254
+  },
+  {
+    "code": "MM",
+    "name": "Myanmar (Burma)",
+    "prefixes": 642
+  },
+  {
+    "code": "NA",
+    "name": "Namibia",
+    "prefixes": 359
+  },
+  {
+    "code": "NR",
+    "name": "Nauru",
+    "prefixes": 75
+  },
+  {
+    "code": "NP",
+    "name": "Nepal",
+    "prefixes": 709
+  },
+  {
+    "code": "NL",
+    "name": "Netherlands",
+    "prefixes": 122137
+  },
+  {
+    "code": "NC",
+    "name": "New Caledonia",
+    "prefixes": 138
+  },
+  {
+    "code": "NZ",
+    "name": "New Zealand",
+    "prefixes": 3866
+  },
+  {
+    "code": "NI",
+    "name": "Nicaragua",
+    "prefixes": 229
+  },
+  {
+    "code": "NE",
+    "name": "Niger",
+    "prefixes": 181
+  },
+  {
+    "code": "NG",
+    "name": "Nigeria",
+    "prefixes": 1362
+  },
+  {
+    "code": "NU",
+    "name": "Niue",
+    "prefixes": 64
+  },
+  {
+    "code": "NF",
+    "name": "Norfolk Island",
+    "prefixes": 52
+  },
+  {
+    "code": "KP",
+    "name": "North Korea",
+    "prefixes": 473
+  },
+  {
+    "code": "MK",
+    "name": "North Macedonia",
+    "prefixes": 372
+  },
+  {
+    "code": "MP",
+    "name": "Northern Mariana Islands",
+    "prefixes": 58
+  },
+  {
+    "code": "NO",
+    "name": "Norway",
+    "prefixes": 4642
+  },
+  {
+    "code": "OM",
+    "name": "Oman",
+    "prefixes": 431
+  },
+  {
+    "code": "PK",
+    "name": "Pakistan",
+    "prefixes": 1821
+  },
+  {
+    "code": "PW",
+    "name": "Palau",
+    "prefixes": 80
+  },
+  {
+    "code": "PS",
+    "name": "Palestinian Territories",
+    "prefixes": 690
+  },
+  {
+    "code": "PA",
+    "name": "Panama",
+    "prefixes": 996
+  },
+  {
+    "code": "PG",
+    "name": "Papua New Guinea",
+    "prefixes": 290
+  },
+  {
+    "code": "PY",
+    "name": "Paraguay",
+    "prefixes": 531
+  },
+  {
+    "code": "PE",
+    "name": "Peru",
+    "prefixes": 1941
+  },
+  {
+    "code": "PH",
+    "name": "Philippines",
+    "prefixes": 3231
+  },
+  {
+    "code": "PN",
+    "name": "Pitcairn Islands",
+    "prefixes": 31
+  },
+  {
+    "code": "PL",
+    "name": "Poland",
+    "prefixes": 16111
+  },
+  {
+    "code": "PT",
+    "name": "Portugal",
+    "prefixes": 2830
+  },
+  {
+    "code": "PR",
+    "name": "Puerto Rico",
+    "prefixes": 1686
+  },
+  {
+    "code": "QA",
+    "name": "Qatar",
+    "prefixes": 474
+  },
+  {
+    "code": "RO",
+    "name": "Romania",
+    "prefixes": 4799
+  },
+  {
+    "code": "RU",
+    "name": "Russia",
+    "prefixes": 23361
+  },
+  {
+    "code": "RW",
+    "name": "Rwanda",
+    "prefixes": 207
+  },
+  {
+    "code": "RE",
+    "name": "Réunion",
+    "prefixes": 356
+  },
+  {
+    "code": "WS",
+    "name": "Samoa",
+    "prefixes": 96
+  },
+  {
+    "code": "SM",
+    "name": "San Marino",
+    "prefixes": 124
+  },
+  {
+    "code": "SA",
+    "name": "Saudi Arabia",
+    "prefixes": 2095
+  },
+  {
+    "code": "SN",
+    "name": "Senegal",
+    "prefixes": 167
+  },
+  {
+    "code": "RS",
+    "name": "Serbia",
+    "prefixes": 1960
+  },
+  {
+    "code": "SC",
+    "name": "Seychelles",
+    "prefixes": 900
+  },
+  {
+    "code": "SL",
+    "name": "Sierra Leone",
+    "prefixes": 176
+  },
+  {
+    "code": "SG",
+    "name": "Singapore",
+    "prefixes": 63516
+  },
+  {
+    "code": "SX",
+    "name": "Sint Maarten",
+    "prefixes": 74
+  },
+  {
+    "code": "SK",
+    "name": "Slovakia",
+    "prefixes": 1500
+  },
+  {
+    "code": "SI",
+    "name": "Slovenia",
+    "prefixes": 1314
+  },
+  {
+    "code": "SB",
+    "name": "Solomon Islands",
+    "prefixes": 245
+  },
+  {
+    "code": "SO",
+    "name": "Somalia",
+    "prefixes": 183
+  },
+  {
+    "code": "ZA",
+    "name": "South Africa",
+    "prefixes": 9521
+  },
+  {
+    "code": "GS",
+    "name": "South Georgia & South Sandwich Islands",
+    "prefixes": 50
+  },
+  {
+    "code": "KR",
+    "name": "South Korea",
+    "prefixes": 5291
+  },
+  {
+    "code": "SS",
+    "name": "South Sudan",
+    "prefixes": 155
+  },
+  {
+    "code": "ES",
+    "name": "Spain",
+    "prefixes": 18457
+  },
+  {
+    "code": "LK",
+    "name": "Sri Lanka",
+    "prefixes": 1994
+  },
+  {
+    "code": "BL",
+    "name": "St. Barthélemy",
+    "prefixes": 65
+  },
+  {
+    "code": "SH",
+    "name": "St. Helena, Ascension & Tristan da Cunha",
+    "prefixes": 57
+  },
+  {
+    "code": "KN",
+    "name": "St. Kitts & Nevis",
+    "prefixes": 145
+  },
+  {
+    "code": "LC",
+    "name": "St. Lucia",
+    "prefixes": 146
+  },
+  {
+    "code": "MF",
+    "name": "St. Martin",
+    "prefixes": 88
+  },
+  {
+    "code": "PM",
+    "name": "St. Pierre & Miquelon",
+    "prefixes": 67
+  },
+  {
+    "code": "VC",
+    "name": "St. Vincent & Grenadines",
+    "prefixes": 124
+  },
+  {
+    "code": "SD",
+    "name": "Sudan",
+    "prefixes": 154
+  },
+  {
+    "code": "SR",
+    "name": "Suriname",
+    "prefixes": 141
+  },
+  {
+    "code": "SJ",
+    "name": "Svalbard & Jan Mayen",
+    "prefixes": 44
+  },
+  {
+    "code": "SE",
+    "name": "Sweden",
+    "prefixes": 12977
+  },
+  {
+    "code": "CH",
+    "name": "Switzerland",
+    "prefixes": 57133
+  },
+  {
+    "code": "SY",
+    "name": "Syria",
+    "prefixes": 408
+  },
+  {
+    "code": "ST",
+    "name": "São Tomé & Príncipe",
+    "prefixes": 77
+  },
+  {
+    "code": "TW",
+    "name": "Taiwan",
+    "prefixes": 11034
+  },
+  {
+    "code": "TJ",
+    "name": "Tajikistan",
+    "prefixes": 275
+  },
+  {
+    "code": "TZ",
+    "name": "Tanzania",
+    "prefixes": 614
+  },
+  {
+    "code": "TH",
+    "name": "Thailand",
+    "prefixes": 2937
+  },
+  {
+    "code": "TL",
+    "name": "Timor-Leste",
+    "prefixes": 132
+  },
+  {
+    "code": "TG",
+    "name": "Togo",
+    "prefixes": 125
+  },
+  {
+    "code": "TK",
+    "name": "Tokelau",
+    "prefixes": 64
+  },
+  {
+    "code": "TO",
+    "name": "Tonga",
+    "prefixes": 93
+  },
+  {
+    "code": "TT",
+    "name": "Trinidad & Tobago",
+    "prefixes": 226
+  },
+  {
+    "code": "TN",
+    "name": "Tunisia",
+    "prefixes": 197
+  },
+  {
+    "code": "TM",
+    "name": "Turkmenistan",
+    "prefixes": 105
+  },
+  {
+    "code": "TC",
+    "name": "Turks & Caicos Islands",
+    "prefixes": 78
+  },
+  {
+    "code": "TV",
+    "name": "Tuvalu",
+    "prefixes": 104
+  },
+  {
+    "code": "TR",
+    "name": "Türkiye",
+    "prefixes": 7243
+  },
+  {
+    "code": "UM",
+    "name": "U.S. Outlying Islands",
+    "prefixes": 32
+  },
+  {
+    "code": "VI",
+    "name": "U.S. Virgin Islands",
+    "prefixes": 244
+  },
+  {
+    "code": "UG",
+    "name": "Uganda",
+    "prefixes": 408
+  },
+  {
+    "code": "UA",
+    "name": "Ukraine",
+    "prefixes": 6490
+  },
+  {
+    "code": "AE",
+    "name": "United Arab Emirates",
+    "prefixes": 3207
+  },
+  {
+    "code": "GB",
+    "name": "United Kingdom",
+    "prefixes": 63119
+  },
+  {
+    "code": "US",
+    "name": "United States",
+    "prefixes": 270869
+  },
+  {
+    "code": "UY",
+    "name": "Uruguay",
+    "prefixes": 321
+  },
+  {
+    "code": "UZ",
+    "name": "Uzbekistan",
+    "prefixes": 658
+  },
+  {
+    "code": "VU",
+    "name": "Vanuatu",
+    "prefixes": 146
+  },
+  {
+    "code": "VA",
+    "name": "Vatican City",
+    "prefixes": 162
+  },
+  {
+    "code": "VE",
+    "name": "Venezuela",
+    "prefixes": 1420
+  },
+  {
+    "code": "VN",
+    "name": "Vietnam",
+    "prefixes": 3309
+  },
+  {
+    "code": "WF",
+    "name": "Wallis & Futuna",
+    "prefixes": 70
+  },
+  {
+    "code": "EH",
+    "name": "Western Sahara",
+    "prefixes": 27
+  },
+  {
+    "code": "YE",
+    "name": "Yemen",
+    "prefixes": 144
+  },
+  {
+    "code": "ZM",
+    "name": "Zambia",
+    "prefixes": 252
+  },
+  {
+    "code": "ZW",
+    "name": "Zimbabwe",
+    "prefixes": 371
+  },
+  {
+    "code": "AX",
+    "name": "Åland Islands",
+    "prefixes": 96
+  }
+]

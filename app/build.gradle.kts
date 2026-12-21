@@ -36,6 +36,13 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions.unitTests {
+        isIncludeAndroidResources = true
+        all {
+            it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+            it.maxHeapSize = "2g"
+        }
+    }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -59,4 +66,8 @@ dependencies {
     implementation("org.yaml:snakeyaml:2.2")
     // Xray-core via AndroidLibXrayLite (downloaded by scripts/download-core.sh, not committed)
     implementation(files("libs/libv2ray.aar"))
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.compose.ui:ui-test-manifest")
 }

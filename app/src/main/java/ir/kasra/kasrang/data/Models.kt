@@ -1,5 +1,8 @@
 package ir.kasra.kasrang.data
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import org.json.JSONObject
 import java.util.UUID
 
@@ -13,9 +16,12 @@ data class ServerConfig(
     val outboundJson: String, // complete Xray outbound object (tag set later)
     var group: String = "", // subscription/group name, "" = manual
     val raw: String = "",
-    var pingMs: Long? = null,
-    var pingError: Boolean = false,
 ) {
+    // Measurements are transient. Updating one row must not replace the server list.
+    var pingMs by mutableStateOf<Long?>(null)
+    var pingError by mutableStateOf(false)
+    var pinging by mutableStateOf(false)
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("name", name); put("protocol", protocol)
         put("address", address); put("port", port); put("summary", summary)

@@ -1,0 +1,66 @@
+package ir.kasra.kasrang
+
+import ir.kasra.kasrang.core.IpRules
+import ir.kasra.kasrang.core.XrayConfig
+import ir.kasra.kasrang.data.ConnMode
+import ir.kasra.kasrang.data.Settings
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class IpRulesTest {
+    @Test fun literalsAndNetworkMasks() {
+        assertEquals("192.0.2.0/24", IpRules.network("192.0.2.79/24"))
+        assertEquals("192.0.2.79/32", IpRules.network("192.0.2.79"))
+        assertEquals(IpRules.network("2001:db8::/32"), IpRules.network("2001:db8:1::9/32"))
+        for (invalid in listOf("localhost", "1.2.3", "300.0.0.1", "127.0.0.1/33", "::/129", "1.2.3.4/0/8")) {
+            assertNull(invalid, IpRules.network(invalid))
+        }
+    }
+
+    @Test fun catalogAndDirectRulesAreLocalAndPersistent() {
+        val app = RuntimeEnvironment.getApplication()
+        val countries = IpRules.countries(app.assets)
+        assertEquals(250, countries.size)
+        assertEquals(56159, countries.single { it.code == "DE" }.prefixes)
+        val version = app.assets.open("geoip.version").bufferedReader().use { it.readText().trim() }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var size = 0L
+        app.assets.open("geoip.dat").use { input ->
+            val buffer = ByteArray(65536)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+                size += n
+            }
+        }
+        assertEquals(version.substringAfter(' '), digest.digest().joinToString("") { "%02x".format(it) })
+        assertEquals(version.substringBefore(' ').toLong(), size)
+        val settings = Settings(app)
+        settings.updateDirectCountries(setOf("DE"))
+        settings.updateDirectNetworks(setOf("192.0.2.0/24", "2001:db8::/32"))
+        for (mode in ConnMode.entries) {
+            val config = JSONObject(XrayConfig.build(testServer("Offline"), Settings(app), mode))
+            val routing = config.getJSONObject("routing")
+            assertEquals("IPOnDemand", routing.getString("domainStrategy"))
+            val values = routing.getJSONArray("rules")
+            val rules = List(values.length()) { values.getJSONObject(it) }
+            val index = rules.indexOfFirst { it.optJSONArray("ip")?.toString()?.contains("geoip:de") == true }
+            assertTrue(index >= 0)
+            assertEquals("direct", rules[index].getString("outboundTag"))
+            assertTrue(rules[index].getJSONArray("ip").toString().contains("192.0.2.0"))
+            assertTrue(rules[index].getJSONArray("ip").toString().contains("2001:db8"))
+            assertTrue(index < rules.indexOfFirst { it.optInt("port") == 443 })
+            assertEquals("proxy", rules.last().getString("outboundTag"))
+        }
+        val test = XrayConfig.build(testServer("Offline"), settings, ConnMode.TUN, forPing = true)
+        assertFalse(test.contains("geoip:de"))
+    }
+}

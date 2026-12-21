@@ -1,10 +1,8 @@
 package ir.kasra.kasrang.core
 
 import android.content.Context
+import android.os.ParcelFileDescriptor
 import android.os.Process
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import ir.kasra.kasrang.data.ConnMode
 import ir.kasra.kasrang.data.PingMethod
 import ir.kasra.kasrang.data.ServerConfig
@@ -27,17 +25,7 @@ import java.net.Socket
  * xray.tun.fd environment variable set by the library.
  */
 object CoreManager {
-    var running by mutableStateOf(false)
-        private set
-    var connectedServer by mutableStateOf<ServerConfig?>(null)
-        private set
-    var connectedMode by mutableStateOf<ConnMode?>(null)
-        private set
-    var connectedSince by mutableStateOf(0L)
-        private set
-    var lastPingMs by mutableStateOf<Long?>(null)
-
-    private var controller: CoreController? = null
+    @Volatile private var controller: CoreController? = null
     private var envReady = false
     private var logcatThread: Thread? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -47,27 +35,38 @@ object CoreManager {
     @Synchronized
     private fun ensureEnv(context: Context) {
         if (envReady) return
-        // Geo assets ship inside the AAR; extract to filesDir for the core.
+        // Use the app's complete country snapshot, including on upgrades from
+        // a build that extracted a different geoip.dat into filesDir.
         val dir = File(context.filesDir, "xray-assets").apply { mkdirs() }
-        for (name in listOf("geoip.dat", "geosite.dat", "geoip-only-cn-private.dat")) {
-            val out = File(dir, name)
-            if (!out.exists() || out.length() == 0L) {
-                runCatching {
-                    context.assets.open(name).use { input ->
-                        out.outputStream().use { input.copyTo(it) }
-                    }
-                }
+        val snapshot = File(dir, "geoip.dat")
+        val version = File(dir, "geoip-version")
+        val id = context.assets.open("geoip.version").bufferedReader().use { it.readText().trim() }
+        val expectedBytes = id.substringBefore(' ').toLong()
+        if (snapshot.length() != expectedBytes || !version.exists() || version.readText() != id) {
+            val temp = File(dir, "geoip.tmp")
+            context.assets.open("geoip.dat").use { input ->
+                temp.outputStream().use { input.copyTo(it) }
+            }
+            check(temp.length() == expectedBytes && temp.renameTo(snapshot)) {
+                "Failed to install offline IP ranges"
+            }
+            version.writeText(id)
+        }
+        // Preserve the library's domain lists for imported profiles.
+        for (name in listOf("geosite.dat", "geoip-only-cn-private.dat")) {
+            val file = File(dir, name)
+            if (file.length() == 0L) context.assets.open(name).use { input ->
+                file.outputStream().use { input.copyTo(it) }
             }
         }
         Libv2ray.initCoreEnv(dir.absolutePath, "")
         envReady = true
     }
 
-    /** Start the core. tunFd = detached VpnService fd, or 0 for local proxy. Blocking; call off-main. */
+    /** Transfer TUN ownership only after preparing the core and its configuration. */
     @Synchronized
-    fun start(context: Context, server: ServerConfig, settings: Settings, mode: ConnMode, tunFd: Int) {
+    fun start(context: Context, server: ServerConfig, settings: Settings, mode: ConnMode, tun: ParcelFileDescriptor? = null) {
         ensureEnv(context)
-        stopInternal()
         val config = XrayConfig.build(server, settings, mode)
         LogBus.add("Starting core (${if (mode == ConnMode.TUN) "TUN" else "local proxy"}) -> ${server.name} [${server.protocol} ${server.address}:${server.port}]")
         val ctrl = Libv2ray.newCoreController(object : CoreCallbackHandler {
@@ -78,39 +77,25 @@ object CoreManager {
                 return 0
             }
         })
-        ctrl.startLoop(config, tunFd)
         controller = ctrl
-        running = true
-        connectedServer = server
-        connectedMode = mode
-        connectedSince = System.currentTimeMillis()
-        lastPingMs = server.pingMs
+        ctrl.startLoop(config, tun?.detachFd() ?: 0)
         startLogcatPump()
         // Measure a first ping for the Home card
         scope.launch {
-            runCatching { measureDelay(settings.pingUrl) }.onSuccess { lastPingMs = it }
+            runCatching { ctrl.measureDelay(settings.pingUrl) }.onSuccess {
+                if (controller === ctrl) {
+                    server.pingMs = it
+                    server.pingError = false
+                }
+            }
         }
     }
 
     @Synchronized
     fun stop() {
-        stopInternal()
-        running = false
-        connectedServer = null
-        connectedMode = null
-        connectedSince = 0
-        lastPingMs = null
-    }
-
-    private fun stopInternal() {
-        runCatching { controller?.stopLoop() }
+        val old = controller
         controller = null
-    }
-
-    /** Real delay through the running core to [url]. */
-    fun measureDelay(url: String): Long {
-        val ctrl = controller ?: throw IllegalStateException("core not running")
-        return ctrl.measureDelay(url)
+        runCatching { old?.stopLoop() }
     }
 
     /**

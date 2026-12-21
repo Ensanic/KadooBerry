@@ -13,7 +13,7 @@ class KasraApp : Application() {
         state = AppState(this)
         Notifications.ensureChannel(this)
         if (state.settings.pinnedNotification &&
-            !ir.kasra.kasrang.core.CoreManager.running
+            !ir.kasra.kasrang.core.ConnectionController.session.active
         ) {
             Notifications.pinned(this)
         }

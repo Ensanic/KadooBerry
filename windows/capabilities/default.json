@@ -1,0 +1,10 @@
+{
+  "identifier": "main-window",
+  "description": "The bundled local interface only",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}

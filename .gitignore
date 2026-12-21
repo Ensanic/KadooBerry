@@ -10,3 +10,6 @@ captures/
 .externalNativeBuild/
 .cxx/
 .kotlin/
+
+/windows/target/
+/windows/gen/

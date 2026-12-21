@@ -1,0 +1,126 @@
+package ir.kasra.kasrang.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.activity.compose.BackHandler
+import ir.kasra.kasrang.core.AppState
+import ir.kasra.kasrang.core.Parser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun ImportScreen(
+    state: AppState,
+    initialText: String = "",
+    onDismiss: () -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var text by remember(initialText) { mutableStateOf(initialText) }
+    var subUrl by remember { mutableStateOf("") }
+    var group by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    val fileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val content = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
+                    }.getOrNull()
+                }
+                if (content != null) text = content else onMessage("Could not read that file")
+            }
+        }
+    }
+
+    BackHandler(onBack = onDismiss)
+    Column(
+        Modifier.fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(22.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(t("import_servers"), color = p.text, fontSize = 23.sp,
+                fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, modifier = Modifier.weight(1f))
+            ToolbarButton(Icons.Filled.Close, "Close", onClick = onDismiss)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(t("import_desc"), color = p.muted, fontSize = 13.5.sp, lineHeight = 19.sp)
+        Spacer(Modifier.height(16.dp))
+        InputField(
+            text, { text = it }, "Server links, YAML or JSON",
+            mono = true, singleLine = false,
+            modifier = Modifier.heightIn(min = 110.dp, max = 200.dp),
+        )
+        remember(text) { Parser.detectHint(text) }?.let { hint ->
+            Spacer(Modifier.height(10.dp))
+            Text(hint, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(16.dp))
+        Row {
+            ActionButton(t("paste"), Modifier.weight(1f), Icons.Filled.ContentPaste) {
+                clipboard.getText()?.text?.let { text = it }
+            }
+            Spacer(Modifier.size(12.dp))
+            ActionButton(t("open_file"), Modifier.weight(1f), Icons.Filled.Description) {
+                fileLauncher.launch(arrayOf("*/*"))
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        InputField(subUrl, { subUrl = it }, t("sub_url_hint"), mono = true)
+        Spacer(Modifier.height(12.dp))
+        InputField(group, { group = it }, t("group_hint"))
+        Spacer(Modifier.height(20.dp))
+        ActionButton(
+            if (busy) "Importing…" else t("import"), Modifier.fillMaxWidth(),
+            primary = true, enabled = !busy,
+        ) {
+            busy = true
+            scope.launch {
+                val (count, err) = state.import(text, subUrl, group)
+                busy = false
+                if (err != null) onMessage(err)
+                else {
+                    onMessage("Imported $count server(s)")
+                    onDismiss()
+                }
+            }
+        }
+    }
+}

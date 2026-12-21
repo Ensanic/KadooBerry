@@ -7,6 +7,7 @@ import ir.kasra.kasrang.data.Settings
 import ir.kasra.kasrang.data.Store
 import ir.kasra.kasrang.data.Subscription
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
@@ -24,16 +25,24 @@ class AppState(context: Context) {
         subscriptions.addAll(u)
     }
 
-    fun persist() = store.save(servers, subscriptions, settings.encryptServers)
+    // Serialize writes and finish an accepted change even when its tab goes away.
+    private val disk = Dispatchers.IO.limitedParallelism(1)
 
-    fun selected(): ServerConfig? =
-        servers.firstOrNull { it.id == settings.selectedServerId } ?: servers.firstOrNull()
+    suspend fun persist() = withContext(disk + NonCancellable) {
+        store.save(servers.toList(), subscriptions.toList(), settings.encryptServers)
+    }
+
+    fun selected(): ServerConfig? {
+        val id = settings.selectedServerId
+        val current = servers.toList()
+        return current.firstOrNull { it.id == id } ?: current.firstOrNull()
+    }
 
     fun select(server: ServerConfig) {
         settings.selectedServerId = server.id
     }
 
-    fun addServers(new: List<ServerConfig>): Int {
+    private suspend fun addServers(new: List<ServerConfig>): Int {
         // de-duplicate by raw link / outbound
         val existing = servers.map { it.raw.ifEmpty { it.outboundJson } }.toHashSet()
         val fresh = new.filter { it.raw.ifEmpty { it.outboundJson } !in existing }
@@ -43,13 +52,13 @@ class AppState(context: Context) {
         return fresh.size
     }
 
-    fun deleteServer(server: ServerConfig) {
+    suspend fun deleteServer(server: ServerConfig) {
         servers.remove(server)
         if (settings.selectedServerId == server.id) settings.selectedServerId = servers.firstOrNull()?.id
         persist()
     }
 
-    fun deleteSubscription(sub: Subscription) {
+    suspend fun deleteSubscription(sub: Subscription) {
         servers.removeAll { it.group == sub.name }
         subscriptions.remove(sub)
         if (servers.none { it.id == settings.selectedServerId }) {
@@ -107,7 +116,7 @@ class AppState(context: Context) {
             }
         }
 
-    private fun replaceSubscription(name: String, url: String, fresh: List<ServerConfig>) {
+    private suspend fun replaceSubscription(name: String, url: String, fresh: List<ServerConfig>) {
         val selectedRaw = selected()?.raw
         servers.removeAll { it.group == name }
         servers.addAll(fresh)

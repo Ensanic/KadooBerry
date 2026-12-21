@@ -11,6 +11,12 @@ object XrayConfig {
     fun build(server: ServerConfig, settings: Settings, mode: ConnMode, forPing: Boolean = false): String {
         val socksPort = if (forPing) 0 else settings.proxyPort
         val inbounds = JSONArray()
+        val direct = if (forPing) emptyList() else
+            settings.directCountries.sorted().map { "geoip:${it.lowercase()}" } +
+                settings.directNetworks.sorted()
+        // Preserve the actual destination IP for range matching. Hostnames from
+        // local proxy clients are handled by IPOnDemand below.
+        val sniff = if (direct.isEmpty()) sniffing() else JSONObject().put("enabled", false)
 
         if (mode == ConnMode.TUN && !forPing) {
             inbounds.put(JSONObject().apply {
@@ -23,7 +29,7 @@ object XrayConfig {
                     put("dns", JSONArray(listOf(settings.dnsServer)))
                     put("autoSystemRoutingTable", JSONArray(listOf("0.0.0.0/0")))
                 })
-                put("sniffing", sniffing())
+                put("sniffing", sniff)
             })
         }
         inbounds.put(JSONObject().apply {
@@ -32,7 +38,7 @@ object XrayConfig {
             put("port", socksPort)
             put("protocol", "socks")
             put("settings", JSONObject().put("udp", true).put("auth", "noauth"))
-            put("sniffing", sniffing())
+            put("sniffing", sniff)
         })
         if (!forPing) {
             inbounds.put(JSONObject().apply {
@@ -41,7 +47,7 @@ object XrayConfig {
                 put("port", settings.proxyPort + 1)
                 put("protocol", "http")
                 put("settings", JSONObject())
-                put("sniffing", sniffing())
+                put("sniffing", sniff)
             })
         }
 
@@ -56,10 +62,25 @@ object XrayConfig {
                 .put("settings", JSONObject()))
 
         val rules = JSONArray()
-        // DNS queries go to the DNS outbound (answered via the tunnel resolver)
+        if (direct.isNotEmpty()) {
+            // Keep resolver traffic out of recursive hostname lookups. A user
+            // bypass also takes precedence over the tunnel's UDP/443 block.
+            rules.put(JSONObject().apply {
+                put("type", "field")
+                put("inboundTag", JSONArray(listOf("dns-in")))
+                put("outboundTag", "proxy")
+            })
+        }
         rules.put(JSONObject().apply {
             put("type", "field"); put("port", 53); put("outboundTag", "dns-out")
         })
+        if (direct.isNotEmpty()) {
+            rules.put(JSONObject().apply {
+                put("type", "field")
+                put("ip", JSONArray(direct))
+                put("outboundTag", "direct")
+            })
+        }
         if (settings.blockQuic) {
             rules.put(JSONObject().apply {
                 put("type", "field"); put("network", "udp"); put("port", 443)
@@ -88,7 +109,7 @@ object XrayConfig {
             put("inbounds", inbounds)
             put("outbounds", outbounds)
             put("routing", JSONObject().apply {
-                put("domainStrategy", "IPIfNonMatch")
+                put("domainStrategy", if (direct.isEmpty()) "IPIfNonMatch" else "IPOnDemand")
                 put("rules", rules)
             })
             put("policy", JSONObject().put("levels", JSONObject().put("0", JSONObject().apply {
