@@ -248,13 +248,15 @@ private fun ServerRow(
             .padding(start = 14.dp, end = 4.dp, top = 14.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(34.dp).background(if (selected) p.accent else p.fieldFill, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
+        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
             Flag(flagCode(server.name), Modifier.size(28.dp)) {
-                Icon(if (selected) Icons.Rounded.Check else Icons.Outlined.Dns, null,
-                    tint = if (selected) p.onAccent else p.muted, modifier = Modifier.size(18.dp))
+                Icon(
+                    if (selected) Icons.Rounded.Check else Icons.Outlined.Dns, null,
+                    tint = if (selected) p.onAccent else p.muted,
+                    modifier = Modifier.size(34.dp)
+                        .background(if (selected) p.accent else p.fieldFill, CircleShape)
+                        .padding(8.dp),
+                )
             }
         }
         Spacer(Modifier.width(12.dp))
