@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
@@ -56,14 +57,41 @@ fun SplitScreen(state: AppState) {
     val p = LocalPalette.current
     var tab by rememberSaveable { mutableStateOf(0) }
     Column(Modifier.fillMaxSize().padding(top = 18.dp)) {
-        ScreenTitle(t("split_title"))
+        val s = state.settings
+        val apps = if (s.mode != ir.kasra.kasrang.data.ConnMode.TUN) 0 else when (s.splitMode) {
+            SplitMode.OFF -> 0
+            SplitMode.ONLY_LISTED -> s.onlyApps.size
+            SplitMode.SKIP_LISTED -> s.bypassApps.size
+        }
+        val ips = if (s.ipRulesEnabled) s.directCountries.size + s.directNetworks.size else 0
+        val direct = if (s.domainRulesEnabled) s.directDomains.size else 0
+        val blocked = if (s.domainRulesEnabled) s.blockedDomains.size + (if (s.blockAds) 1 else 0) else 0
+        val vpn = if (s.splitMode == SplitMode.ONLY_LISTED) apps else 0
+        val counts = listOf(apps, ips, direct + blocked)
+        var simulate by remember { mutableStateOf(false) }
+        if (simulate) RouteDialog(s) { simulate = false }
+        ScreenTitle(t("split_title")) {
+            ToolbarButton(Icons.Filled.Route, "Test route") { simulate = true }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
+            RuleLabel("Direct ${direct + ips + apps - vpn}", p.success)
+            RuleLabel("VPN $vpn", p.accent)
+            RuleLabel("Blocked $blocked", p.danger)
+        }
         Spacer(Modifier.height(12.dp))
         PrimaryTabRow(
             selectedTabIndex = tab,
             containerColor = p.background, contentColor = p.accent,
         ) {
             listOf("Apps", "IP ranges", "Domains").forEachIndexed { index, title ->
-                MaterialTab(tab == index, { tab = index }, text = { Text(title) })
+                MaterialTab(tab == index, { tab = index }, text = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(title, fontSize = 13.sp)
+                        Spacer(Modifier.width(5.dp))
+                        Text(counts[index].toString(), color = p.muted, fontSize = 12.sp)
+                    }
+                })
             }
         }
         when (tab) {

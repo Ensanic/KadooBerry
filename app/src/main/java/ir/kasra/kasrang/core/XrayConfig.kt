@@ -16,8 +16,9 @@ object XrayConfig {
                 settings.directNetworks.sorted()
         // Preserve the actual destination IP for range matching. Hostnames from
         // local proxy clients are handled by IPOnDemand below.
+        val ads = !forPing && settings.domainRulesEnabled && settings.blockAds
         val domains = !forPing && settings.domainRulesEnabled &&
-            (settings.directDomains.isNotEmpty() || settings.blockedDomains.isNotEmpty())
+            (settings.directDomains.isNotEmpty() || settings.blockedDomains.isNotEmpty() || ads)
         val sniff = when {
             domains -> sniffing().put("routeOnly", true)
             direct.isEmpty() -> sniffing()
@@ -82,6 +83,13 @@ object XrayConfig {
         rules.put(JSONObject().apply {
             put("type", "field"); put("port", 53); put("outboundTag", "dns-out")
         })
+        if (ads) {
+            rules.put(JSONObject().apply {
+                put("type", "field")
+                put("domain", JSONArray(listOf("geosite:category-ads-all")))
+                put("outboundTag", "block")
+            })
+        }
         if (domains) {
             for ((names, tag) in listOf(settings.blockedDomains to "block", settings.directDomains to "direct")) {
                 if (names.isNotEmpty()) rules.put(JSONObject().apply {
@@ -129,11 +137,22 @@ object XrayConfig {
                 put("domainStrategy", if (direct.isEmpty()) "IPIfNonMatch" else "IPOnDemand")
                 put("rules", rules)
             })
-            put("policy", JSONObject().put("levels", JSONObject().put("0", JSONObject().apply {
-                put("connIdle", 300)
-                put("uplinkOnly", 1)
-                put("downlinkOnly", 1)
-            })))
+            if (!forPing && !settings.ultraLowUsage) {
+                put("stats", JSONObject())
+            }
+            put("policy", JSONObject().apply {
+                put("levels", JSONObject().put("0", JSONObject().apply {
+                    put("connIdle", 300)
+                    put("uplinkOnly", 1)
+                    put("downlinkOnly", 1)
+                }))
+                if (!forPing && !settings.ultraLowUsage) {
+                    put("system", JSONObject().apply {
+                        put("statsOutboundUplink", true)
+                        put("statsOutboundDownlink", true)
+                    })
+                }
+            })
         }
         return root.toString()
     }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Router
@@ -29,6 +30,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -38,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,6 +80,10 @@ fun HomeScreen(
     val running = phase == Phase.Connected
     val paused = phase == Phase.Paused
     val ping = server?.pingMs
+    var profiles by remember { mutableStateOf(false) }
+    var pauseDialog by remember { mutableStateOf(false) }
+    if (profiles) ProfilesDialog(state) { profiles = false }
+    if (pauseDialog && running) PauseOptions { pauseDialog = false }
     val showNotificationHint = session.active && !notificationsEnabled()
 
     Column(
@@ -86,7 +93,10 @@ fun HomeScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             BrandMark()
             Spacer(Modifier.width(10.dp))
-            Text("KasraNG", color = p.text, style = KasraTypography.headlineMedium, modifier = Modifier.weight(1f))
+            Text("KasraNG", color = p.text, style = KasraTypography.headlineMedium,
+                fontSize = if (LocalConfiguration.current.screenWidthDp < 360) 19.sp else KasraTypography.headlineMedium.fontSize,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            ToolbarButton(Icons.Outlined.Layers, "Connection profiles") { profiles = true }
             ToolbarButton(Icons.Outlined.Terminal, "Open log", onClick = onLog)
             ToolbarButton(Icons.Rounded.Add, "Import servers", onClick = onImportClick)
         }
@@ -103,7 +113,7 @@ fun HomeScreen(
                     when {
                         phase == Phase.Failed -> "Check the log for details."
                         paused -> "Traffic can go directly until you resume."
-                        session.active -> server?.name.orEmpty()
+                        session.active -> server?.let { displayName(it.name) }.orEmpty()
                         server == null -> "Add your first server to get started."
                         else -> "Ready to connect"
                     },
@@ -141,11 +151,11 @@ fun HomeScreen(
                     modifier = Modifier.weight(1f).heightIn(min = 56.dp),
                     icon = if (running) Icons.Rounded.Pause else Icons.Rounded.PowerSettingsNew,
                 ) {
-                    ConnectionController.control(context,
-                        if (running) ConnectionController.PAUSE else ConnectionController.DISCONNECT)
+                    if (running) pauseDialog = true else ConnectionController.control(context, ConnectionController.DISCONNECT)
                 }
             }
         }
+        session.resumeAtMs?.takeIf { paused }?.let { Countdown(it) }
         if (phase == Phase.Failed) {
             ActionButton("Open log", Modifier.fillMaxWidth().padding(top = 8.dp), onClick = onLog)
         }
@@ -162,10 +172,11 @@ fun HomeScreen(
             }
             Box(Modifier.width(1.dp).height(36.dp).background(p.hairline))
             Metric(Modifier.weight(1f), Icons.Rounded.SignalCellularAlt, "Latency") {
-                Reading(ping?.let { "$it ms" } ?: if (server?.pingError == true) "Timeout" else "— ms")
+                if (state.settings.ultraLowUsage) Reading("Off") else Reading(ping?.let { "$it ms" } ?: if (server?.pingError == true) "Timeout" else "— ms")
             }
         }
 
+        Dashboard(state, server, running)
         Text("Server", style = KasraTypography.titleMedium, color = p.text)
         Spacer(Modifier.height(10.dp))
         ServerPicker(server, if (server == null) onImportClick else onServers)
@@ -300,12 +311,14 @@ private fun ServerPicker(server: ServerConfig?, onClick: () -> Unit) {
                 Modifier.size(46.dp).background(p.tonal, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Outlined.Language, null, tint = p.accent, modifier = Modifier.size(26.dp))
+                Flag(server?.let { flagCode(it.name) }, Modifier.size(34.dp)) {
+                    Icon(Icons.Outlined.Language, null, tint = p.accent, modifier = Modifier.size(26.dp))
+                }
             }
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    server?.name ?: "No server selected", style = KasraTypography.titleMedium,
+                    server?.let { displayName(it.name) } ?: "No server selected", style = KasraTypography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, color = p.text,
                 )
                 Spacer(Modifier.height(3.dp))

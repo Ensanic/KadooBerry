@@ -24,6 +24,7 @@ data class Session(
     val server: ServerConfig? = null,
     val mode: ConnMode? = null,
     val since: Long = 0L,
+    val resumeAtMs: Long? = null,
 ) {
     val busy get() = phase == Phase.Connecting || phase == Phase.Switching ||
         phase == Phase.Disconnecting || phase == Phase.Pausing
@@ -33,6 +34,8 @@ data class Session(
 object ConnectionController {
     const val CONNECT = "ir.kasra.kasrang.CONNECT"
     const val PAUSE = "ir.kasra.kasrang.PAUSE"
+    const val PAUSE_FOR = "ir.kasra.kasrang.PAUSE_FOR"
+    const val PAUSE_MINUTES = "pause_minutes"
     const val SELECT = "ir.kasra.kasrang.SELECT"
     const val RESUME = "ir.kasra.kasrang.RESUME"
     const val DISCONNECT = "ir.kasra.kasrang.DISCONNECT"
@@ -79,5 +82,11 @@ object ConnectionController {
     fun control(context: Context, action: String) {
         val mode = session.mode ?: return
         context.startService(command(context, mode, action))
+    }
+
+    fun pauseFor(context: Context, minutes: Int) {
+        require(minutes in listOf(5, 15, 30)) { "Choose 5, 15, or 30 minutes." }
+        val mode = session.mode ?: return
+        context.startService(command(context, mode, PAUSE_FOR).putExtra(PAUSE_MINUTES, minutes))
     }
 }

@@ -1,0 +1,237 @@
+package ir.kasra.kasrang.core
+
+import android.util.Base64
+import ir.kasra.kasrang.data.ServerConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.URL
+import java.net.URLEncoder
+import java.util.UUID
+
+data class LanInfo(
+    val ip: String,
+    val socksPort: Int,
+    val httpPort: Int,
+    val socksUrl: String,
+    val httpUrl: String,
+)
+
+data class ServerEdit(
+    val id: String,
+    val name: String,
+    val notes: String = "",
+    val address: String,
+    val port: Int,
+    val sni: String? = null,
+    val fingerprint: String? = null,
+)
+
+data class UpdateInfo(
+    val currentVersion: String,
+    val latestVersion: String,
+    val updateAvailable: Boolean,
+    val releaseUrl: String,
+    val notes: String,
+)
+
+object ServerTools {
+    fun lanInfo(port: Int): LanInfo {
+        val ip = runCatching {
+            NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+                .filter { it.isUp && !it.isLoopback }
+                .flatMap { it.inetAddresses.toList() }
+                .filterIsInstance<Inet4Address>()
+                .firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }
+                ?.hostAddress
+        }.getOrNull() ?: "127.0.0.1"
+        val httpPort = port + 1
+        return LanInfo(
+            ip = ip,
+            socksPort = port,
+            httpPort = httpPort,
+            socksUrl = "socks5://$ip:$port",
+            httpUrl = "http://$ip:$httpPort",
+        )
+    }
+
+    fun sniOf(server: ServerConfig): String {
+        val ss = runCatching { JSONObject(server.outboundJson).optJSONObject("streamSettings") }.getOrNull()
+        return ss?.optJSONObject("tlsSettings")?.optString("serverName", "").orEmpty()
+            .ifEmpty { ss?.optJSONObject("realitySettings")?.optString("serverName", "").orEmpty() }
+    }
+
+    fun fingerprintOf(server: ServerConfig): String {
+        val ss = runCatching { JSONObject(server.outboundJson).optJSONObject("streamSettings") }.getOrNull()
+        return ss?.optJSONObject("tlsSettings")?.optString("fingerprint", "").orEmpty()
+            .ifEmpty { ss?.optJSONObject("realitySettings")?.optString("fingerprint", "").orEmpty() }
+    }
+
+    fun editServer(server: ServerConfig, edit: ServerEdit): ServerConfig {
+        val name = edit.name.trim()
+        val host = edit.address.trim()
+        require(name.isNotEmpty() && name.length <= 128) { "Server name must be 1 to 128 characters." }
+        require(host.isNotEmpty() && host.length <= 253) { "Enter a valid server host." }
+        require(edit.port in 1..65535) { "Port must be between 1 and 65535." }
+        require(edit.notes.length <= 500) { "Notes must be under 500 characters." }
+
+        val ob = JSONObject(server.outboundJson)
+        val proto = ob.optString("protocol")
+        val settings = ob.optJSONObject("settings")
+        if (settings?.has("port") == true && settings.has("address")) {
+            settings.put("address", host); settings.put("port", edit.port)
+        }
+        when (proto) {
+            "vless", "vmess" -> settings?.optJSONArray("vnext")?.optJSONObject(0)?.apply {
+                put("address", host)
+                put("port", edit.port)
+            }
+            "trojan", "shadowsocks", "socks", "http", "hysteria" -> settings?.optJSONArray("servers")?.optJSONObject(0)?.apply {
+                put("address", host)
+                put("port", edit.port)
+            }
+            "wireguard" -> settings?.optJSONArray("peers")?.optJSONObject(0)?.apply {
+                val ep = if (':' in host) "[$host]:${edit.port}" else "$host:${edit.port}"
+                put("endpoint", ep)
+            }
+        }
+        val ss = ob.optJSONObject("streamSettings")
+        edit.sni?.trim()?.let { sni ->
+            ss?.optJSONObject("tlsSettings")?.let { tls ->
+                if (sni.isEmpty()) tls.remove("serverName") else tls.put("serverName", sni)
+            }
+            ss?.optJSONObject("realitySettings")?.let { reality ->
+                if (sni.isNotEmpty()) reality.put("serverName", sni)
+            }
+        }
+        edit.fingerprint?.trim()?.let { fp ->
+            for (key in listOf("tlsSettings", "realitySettings")) {
+                ss?.optJSONObject(key)?.let { obj ->
+                    if (fp.isEmpty()) obj.remove("fingerprint") else obj.put("fingerprint", fp)
+                }
+            }
+        }
+        return server.copy(
+            name = name,
+            address = host,
+            port = edit.port,
+            outboundJson = ob.toString(),
+            raw = "",
+            notes = edit.notes.trim(),
+        )
+    }
+
+    fun duplicateServer(server: ServerConfig): ServerConfig =
+        server.copy(
+            id = UUID.randomUUID().toString(),
+            name = "${server.name} (Copy)",
+            group = "",
+        )
+
+    fun exportShareLink(server: ServerConfig): String {
+        if (server.raw.isNotBlank()) return server.raw
+        val ob = runCatching { JSONObject(server.outboundJson) }.getOrNull() ?: return server.outboundJson
+        val proto = ob.optString("protocol")
+        // Fall back to an importable outbound when a URI would drop credentials or transport settings.
+        val stream = ob.optJSONObject("streamSettings")
+        val settings = ob.optJSONObject("settings")
+        val remote = settings?.optJSONArray("servers")?.optJSONObject(0)
+        if (stream?.optString("network", "tcp")?.let { it != "tcp" && it != "raw" } == true ||
+            stream?.optJSONObject("tlsSettings")?.has("alpn") == true ||
+            settings?.has("port") == true || (proto == "socks" && remote?.has("users") == true) ||
+            (proto == "trojan" && (stream?.optString("security") == "reality" || fingerprintOf(server).isNotBlank())) ||
+            (proto == "vless" && settings?.optJSONArray("vnext")?.optJSONObject(0)?.optJSONArray("users")?.optJSONObject(0)?.optString("encryption", "none") != "none")
+        ) return ob.put("tag", server.name).toString()
+        val hostFmt = if (':' in server.address) "[${server.address}]" else server.address
+        val label = URLEncoder.encode(server.name, "UTF-8").replace("+", "%20")
+        return when (proto) {
+            "vless" -> {
+                val user = ob.optJSONObject("settings")?.optJSONArray("vnext")?.optJSONObject(0)
+                    ?.optJSONArray("users")?.optJSONObject(0)
+                val id = user?.optString("id", "").orEmpty()
+                val flow = user?.optString("flow", "").orEmpty()
+                val ss = ob.optJSONObject("streamSettings")
+                val net = ss?.optString("network", "tcp") ?: "tcp"
+                val sec = ss?.optString("security", "none") ?: "none"
+                val params = mutableListOf("type=$net", "security=$sec", "encryption=none")
+                if (flow.isNotEmpty()) params += "flow=$flow"
+                sniOf(server).takeIf { it.isNotEmpty() }?.let { params += "sni=$it" }
+                fingerprintOf(server).takeIf { it.isNotEmpty() }?.let { params += "fp=$it" }
+                ss?.optJSONObject("realitySettings")?.optString("publicKey", "")?.takeIf { it.isNotEmpty() }
+                    ?.let { params += "pbk=$it" }
+                ss?.optJSONObject("realitySettings")?.optString("shortId", "")?.takeIf { it.isNotEmpty() }
+                    ?.let { params += "sid=$it" }
+                "vless://$id@$hostFmt:${server.port}?${params.joinToString("&")}#$label"
+            }
+            "trojan" -> {
+                val pw = ob.optJSONObject("settings")?.optJSONArray("servers")?.optJSONObject(0)
+                    ?.optString("password", "").orEmpty()
+                val ss = ob.optJSONObject("streamSettings")
+                val net = ss?.optString("network", "tcp") ?: "tcp"
+                val sec = ss?.optString("security", "tls") ?: "tls"
+                val params = mutableListOf("type=$net", "security=$sec")
+                sniOf(server).takeIf { it.isNotEmpty() }?.let { params += "sni=$it" }
+                "trojan://${URLEncoder.encode(pw, "UTF-8").replace("+", "%20")}@$hostFmt:${server.port}?${params.joinToString("&")}#$label"
+            }
+            "shadowsocks" -> {
+                val s = ob.optJSONObject("settings")?.optJSONArray("servers")?.optJSONObject(0)
+                val method = s?.optString("method", "aes-256-gcm") ?: "aes-256-gcm"
+                val pw = s?.optString("password", "").orEmpty()
+                val creds = Base64.encodeToString("$method:$pw".toByteArray(), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+                "ss://$creds@$hostFmt:${server.port}#$label"
+            }
+            "socks" -> "socks5://$hostFmt:${server.port}#$label"
+            else -> ob.put("tag", server.name).toString()
+        }
+    }
+
+    private fun parseSemver(v: String): Triple<Int, Int, Int> {
+        val clean = v.trim().removePrefix("v").substringBefore('-')
+        val parts = clean.split('.')
+        return Triple(
+            parts.getOrNull(0)?.toIntOrNull() ?: 0,
+            parts.getOrNull(1)?.toIntOrNull() ?: 0,
+            parts.getOrNull(2)?.toIntOrNull() ?: 0,
+        )
+    }
+
+    internal fun isNewer(latest: String, current: String): Boolean {
+        val (lMaj, lMin, lPat) = parseSemver(latest)
+        val (cMaj, cMin, cPat) = parseSemver(current)
+        return when {
+            lMaj != cMaj -> lMaj > cMaj
+            lMin != cMin -> lMin > cMin
+            else -> lPat > cPat
+        }
+    }
+
+    suspend fun checkUpdate(
+        currentVersion: String,
+        ultraLowUsage: Boolean,
+        force: Boolean = false,
+    ): UpdateInfo = withContext(Dispatchers.IO) {
+        check(!ultraLowUsage || force) { "Update check disabled in Ultra Low Usage mode." }
+        val conn = URL("https://api.github.com/repos/Kasra-Borjloo/KasraNG/releases/latest")
+            .openConnection() as HttpURLConnection
+        conn.connectTimeout = 10000
+        conn.readTimeout = 10000
+        conn.setRequestProperty("User-Agent", "KasraNG/$currentVersion (Android)")
+        try {
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val root = JSONObject(body)
+            val latest = root.optString("tag_name", currentVersion).removePrefix("v")
+            UpdateInfo(
+                currentVersion = currentVersion,
+                latestVersion = latest,
+                updateAvailable = isNewer(latest, currentVersion),
+                releaseUrl = root.optString("html_url", "https://github.com/Kasra-Borjloo/KasraNG/releases"),
+                notes = root.optString("body", ""),
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }
+}

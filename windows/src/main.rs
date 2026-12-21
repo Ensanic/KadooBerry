@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod engine;
+mod features;
 mod profile;
 mod storage;
 mod subscriptions;
@@ -23,6 +24,8 @@ struct Desktop {
     folder: PathBuf,
     profile: Profile,
     engine: Engine,
+    timeline: features::Timeline,
+    revision: u64,
 }
 
 type Shared = Arc<Mutex<Desktop>>;
@@ -35,7 +38,36 @@ enum Request {
     Connect,
     Disconnect,
     Pause,
+    PauseFor {
+        minutes: u16,
+    },
     Resume,
+    SaveProfile {
+        name: String,
+        #[serde(rename = "profileKind", default)]
+        profile_kind: String,
+    },
+    ApplyProfile {
+        id: String,
+    },
+    DeleteProfile {
+        id: String,
+    },
+    SetDataBudget {
+        #[serde(rename = "serverId")]
+        server_id: String,
+        #[serde(rename = "limitMb")]
+        limit_mb: u64,
+        enabled: bool,
+    },
+    ResetDataBudget {
+        #[serde(rename = "serverId")]
+        server_id: String,
+    },
+    ImportBackup {
+        password: String,
+        data: String,
+    },
     Import {
         text: String,
         group: String,
@@ -47,6 +79,12 @@ enum Request {
         group: String,
     },
     Favorite {
+        id: String,
+    },
+    EditServer {
+        edit: profile::ServerEdit,
+    },
+    DuplicateServer {
         id: String,
     },
     #[serde(skip)]
@@ -69,37 +107,206 @@ impl Desktop {
     fn commit(&mut self, next: Profile) -> Result<(), String> {
         storage::save(&self.folder, &next)?;
         self.profile = next;
+        self.revision += 1;
         Ok(())
     }
 
+    pub fn record_timeline(&mut self, kind: &str, detail: &str) {
+        let (sid, sname) = self
+            .profile
+            .current()
+            .map(|s| (Some(s.id.clone()), s.name.clone()))
+            .unwrap_or((None, String::new()));
+        self.timeline.record(kind, sid.as_deref(), &sname, detail);
+    }
+
+    pub fn sample_traffic_and_budget(&mut self) -> Value {
+        let (val, delta) = self.engine.traffic();
+        if delta > 0 && !self.profile.preferences.ultra_low_usage {
+            if let Some(sid) = self.profile.selected.clone() {
+                if let Some(budget) = self.profile.budgets.get_mut(&sid) {
+                    let event = budget.record_delta(delta);
+                    let _ = storage::save(&self.folder, &self.profile);
+                    match event {
+                        features::BudgetEvent::Warn80 => {
+                            self.engine
+                                .record("Data budget warning: 80% reached".into());
+                            self.record_timeline("budget_warn", "80% of server data budget used");
+                        }
+                        features::BudgetEvent::Limit100 => {
+                            self.engine
+                                .record("Data budget 100% reached — disconnecting".into());
+                            self.record_timeline(
+                                "budget_limit",
+                                "100% of server data budget reached; disconnected",
+                            );
+                            self.engine.stop(false);
+                        }
+                        features::BudgetEvent::None => {}
+                    }
+                }
+            }
+        }
+        val
+    }
+
     fn start(&mut self) -> Result<(), String> {
-        self.profile.current()?;
+        let server_id = self.profile.current()?.id.clone();
         if self.profile.preferences.tun && !system::admin() {
             system::elevated_start()?;
             self.app.exit(0);
             return Ok(());
         }
-        self.engine.start(
+        let res = self.engine.start(
             &self.folder,
             self.profile.current()?,
             &self.profile.preferences,
-        )
+        );
+        self.profile
+            .health
+            .entry(server_id)
+            .or_default()
+            .record_connect(res.is_ok());
+        let _ = storage::save(&self.folder, &self.profile);
+        match &res {
+            Ok(()) => self.record_timeline("connected", "Session started"),
+            Err(e) => self.record_timeline("error", e),
+        }
+        res
     }
 
     fn execute(&mut self, request: Request) -> Result<Value, String> {
         let status = self.engine.status();
         let mut added = 0;
         match request {
-            Request::Status => return Ok(status),
+            Request::Status => {
+                let mut value = status;
+                value["selected"] = json!(self.profile.selected);
+                value["budget"] = json!(self
+                    .profile
+                    .selected
+                    .as_ref()
+                    .and_then(|id| self.profile.budgets.get(id)));
+                value["revision"] = json!(self.revision);
+                return Ok(value);
+            }
             Request::Log { clear } => return Ok(json!(self.engine.log(clear))),
             Request::Load => {}
-            Request::Connect | Request::Resume => self.start()?,
-            Request::Disconnect => self.engine.stop(false),
+            Request::Connect | Request::Resume => {
+                self.start()?;
+                if status["phase"] == "Paused" {
+                    self.record_timeline("resumed", "Resumed by user");
+                }
+            }
+            Request::Disconnect => {
+                self.engine.stop(false);
+                self.record_timeline("disconnected", "Disconnected by user");
+            }
             Request::Pause => {
                 if !self.engine.running() {
                     return Err("No active connection.".into());
                 }
                 self.engine.stop(true);
+                self.record_timeline("paused", "Paused by user");
+            }
+            Request::PauseFor { minutes } => {
+                if !matches!(minutes, 5 | 15 | 30) {
+                    return Err("Choose 5, 15, or 30 minutes.".into());
+                }
+                if !self.engine.running() {
+                    return Err("No active connection.".into());
+                }
+                self.engine.pause_for(minutes);
+                self.record_timeline("paused", &format!("Paused for {minutes} minutes"));
+            }
+            Request::SaveProfile { name, profile_kind } => {
+                let name = name.trim();
+                if name.is_empty() || name.len() > 64 {
+                    return Err("Profile name must be 1 to 64 characters.".into());
+                }
+                let mut next = self.profile.clone();
+                let item = features::ConnectionProfile::from_current(
+                    name.to_owned(),
+                    profile_kind.trim().to_owned(),
+                    &next,
+                );
+                next.profiles.push(item);
+                self.commit(next)?;
+            }
+            Request::ApplyProfile { id } => {
+                let mut next = self.profile.clone();
+                let preset = features::ConnectionProfile::builtin_presets()
+                    .into_iter()
+                    .chain(next.profiles.iter().cloned())
+                    .find(|p| p.id == id)
+                    .ok_or("Unknown profile.")?;
+                if let Some(sid) = &preset.server_id {
+                    if next.servers.iter().any(|s| &s.id == sid) {
+                        next.selected = Some(sid.clone());
+                    }
+                }
+                next.preferences.tun = preset.tun;
+                next.preferences.ultra_low_usage = preset.ultra_low_usage;
+                next.preferences.block_quic = preset.block_quic;
+                next.preferences.ipv6 = preset.ipv6;
+                next.preferences.dns = preset.dns;
+                next.preferences.timer = preset.timer;
+                next.preferences.rules = preset.rules;
+                next.preferences.rules.block_ads = preset.block_ads;
+                next.preferences.rules.validate()?;
+                self.commit(next)?;
+                if self.engine.running() {
+                    self.engine.stop(false);
+                    self.start()?;
+                }
+            }
+            Request::DeleteProfile { id } => {
+                let mut next = self.profile.clone();
+                next.profiles.retain(|p| p.id != id);
+                self.commit(next)?;
+            }
+            Request::SetDataBudget {
+                server_id,
+                limit_mb,
+                enabled,
+            } => {
+                let mut next = self.profile.clone();
+                let entry = next.budgets.entry(server_id.clone()).or_default();
+                entry.server_id = server_id;
+                entry.limit_bytes = limit_mb.saturating_mul(1024 * 1024);
+                entry.enabled = enabled;
+                if entry.used_bytes < entry.limit_bytes {
+                    entry.reached100 = false;
+                }
+                self.commit(next)?;
+            }
+            Request::ResetDataBudget { server_id } => {
+                let mut next = self.profile.clone();
+                if let Some(entry) = next.budgets.get_mut(&server_id) {
+                    entry.used_bytes = 0;
+                    entry.warned80 = false;
+                    entry.reached100 = false;
+                }
+                self.commit(next)?;
+            }
+            Request::ImportBackup { password, data } => {
+                let payload = features::import_backup(&password, &data)?;
+                let mut next = self.profile.clone();
+                next.health.clear();
+                next.subscriptions = payload.subscriptions;
+                next.servers = payload.servers;
+                next.selected = payload.selected;
+                next.preferences = payload.preferences;
+                next.profiles = payload.profiles;
+                next.budgets = payload.budgets;
+                if next.current().is_err() {
+                    next.selected = next.servers.first().map(|s| s.id.clone());
+                }
+                self.commit(next)?;
+                if self.engine.running() {
+                    self.engine.stop(false);
+                    let _ = self.start();
+                }
             }
             Request::Import { .. } | Request::Refresh { .. } => {
                 return Err("Invalid import state.".into())
@@ -125,6 +332,36 @@ impl Desktop {
                 server.favorite = !server.favorite;
                 self.commit(next)?;
             }
+            Request::EditServer { edit } => {
+                let mut next = self.profile.clone();
+                let is_active = next.selected.as_deref() == Some(edit.id.as_str());
+                let server = next
+                    .servers
+                    .iter_mut()
+                    .find(|s| s.id == edit.id)
+                    .ok_or("Unknown server.")?;
+                server.apply_edit(&edit)?;
+                self.commit(next)?;
+                if is_active && self.engine.running() {
+                    self.engine.stop(false);
+                    self.start()?;
+                }
+            }
+            Request::DuplicateServer { id } => {
+                let mut next = self.profile.clone();
+                let source = next
+                    .servers
+                    .iter()
+                    .find(|s| s.id == id)
+                    .cloned()
+                    .ok_or("Unknown server.")?;
+                let mut copy = source;
+                copy.id = uuid::Uuid::new_v4().to_string();
+                copy.name = format!("{} (Copy)", copy.name);
+                copy.group.clear();
+                next.servers.push(copy);
+                self.commit(next)?;
+            }
             Request::Unsubscribe { group } => {
                 let mut next = self.profile.clone();
                 next.subscriptions
@@ -148,6 +385,7 @@ impl Desktop {
                     next.selected = Some(id);
                     self.commit(next)?;
                     if self.engine.running() {
+                        self.record_timeline("switched", "Switched active server");
                         self.engine.stop(false);
                         self.start()?;
                     }
@@ -179,6 +417,9 @@ impl Desktop {
                 if !matches!(preferences.timer, 0 | 15 | 30 | 60) {
                     return Err("Invalid timer duration.".into());
                 }
+                if !matches!(preferences.sub_auto_refresh_hours, 0 | 6 | 12 | 24) {
+                    return Err("Invalid subscription refresh interval.".into());
+                }
                 if !url::Url::parse(&preferences.ping_url)
                     .is_ok_and(|url| url.scheme() == "https" && url.host_str().is_some())
                 {
@@ -196,6 +437,8 @@ impl Desktop {
                     || previous.verbose != preferences.verbose
                     || previous.dns != preferences.dns
                     || previous.port != preferences.port
+                    || previous.ultra_low_usage != preferences.ultra_low_usage
+                    || previous.system_proxy != preferences.system_proxy
                     || previous.rules != preferences.rules;
                 next.preferences = preferences;
                 self.commit(next)?;
@@ -206,13 +449,22 @@ impl Desktop {
             }
         }
         let profile = &self.profile;
-        let servers: Vec<_> = profile.servers.iter().map(|s| json!({
-            "id":s.id,"name":s.name,"favorite":s.favorite,"group":s.group,"host":s.host,"port":s.port,"protocol":s.outbound["protocol"]
-        })).collect();
+        let servers: Vec<_> = profile
+            .servers
+            .iter()
+            .map(|s| {
+                json!({
+                    "id":s.id,"name":s.name,"notes":s.notes,"favorite":s.favorite,"group":s.group,
+                    "host":s.host,"port":s.port,"sni":s.sni(),"fingerprint":s.fingerprint(),
+                    "protocol":s.outbound["protocol"]
+                })
+            })
+            .collect();
         Ok(json!({
             "subscriptions":profile.subscriptions.keys().collect::<Vec<_>>(),
             "servers":servers, "selected":profile.selected, "preferences":profile.preferences,
-            "status":self.engine.status(), "added":added
+            "status":self.engine.status(), "added":added, "revision":self.revision,
+            "budget":profile.selected.as_ref().and_then(|id|profile.budgets.get(id))
         }))
     }
 }
@@ -274,38 +526,256 @@ async fn browse_app() -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
+fn lan_info(state: State<'_, Shared>) -> Result<Value, String> {
+    let port = state
+        .lock()
+        .map_err(|_| "Session unavailable.")?
+        .profile
+        .preferences
+        .port;
+    Ok(system::lan_info(port))
+}
+
+#[tauri::command]
+fn export_server(id: String, state: State<'_, Shared>) -> Result<Value, String> {
+    let client = state.lock().map_err(|_| "Session unavailable.")?;
+    let server = client
+        .profile
+        .servers
+        .iter()
+        .find(|s| s.id == id)
+        .ok_or("Unknown server.")?;
+    let link = server.export_share_link();
+    let qr = qrcode::QrCode::new(link.as_bytes()).ok().map(|code| {
+        use base64::Engine as _;
+        let svg = code
+            .render::<qrcode::render::svg::Color>()
+            .min_dimensions(480, 480)
+            .build();
+        format!(
+            "data:image/svg+xml;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(svg)
+        )
+    });
+    Ok(json!({
+        "qr":qr,
+        "id": server.id,
+        "name": server.name,
+        "shareLink": link,
+        "qrPayload": link,
+    }))
+}
+
+#[tauri::command]
+async fn traffic(state: State<'_, Shared>) -> Result<Value, String> {
+    let shared = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut client = shared.lock().map_err(|_| "Session unavailable.")?;
+        Ok(client.sample_traffic_and_budget())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn traffic_history(range: Option<String>, state: State<'_, Shared>) -> Result<Value, String> {
+    let client = state.lock().map_err(|_| "Session unavailable.")?;
+    Ok(client
+        .engine
+        .traffic_history(range.as_deref().unwrap_or("session")))
+}
+
+#[tauri::command]
+fn simulate_route(target: String, state: State<'_, Shared>) -> Result<Value, String> {
+    let client = state.lock().map_err(|_| "Session unavailable.")?;
+    features::simulate_route(&target, &client.profile.preferences)
+}
+
+#[tauri::command]
+fn list_profiles(state: State<'_, Shared>) -> Result<Value, String> {
+    let client = state.lock().map_err(|_| "Session unavailable.")?;
+    Ok(json!({
+        "presets": features::ConnectionProfile::builtin_presets(),
+        "custom": client.profile.profiles,
+    }))
+}
+
+#[tauri::command]
+fn list_budgets(state: State<'_, Shared>) -> Result<Value, String> {
+    let client = state.lock().map_err(|_| "Session unavailable.")?;
+    Ok(json!(client.profile.budgets))
+}
+
+#[tauri::command]
+fn widget_state(state: State<'_, Shared>) -> Result<Value, String> {
+    let mut client = state.lock().map_err(|_| "Session unavailable.")?;
+    let status = client.engine.status();
+    let (up_bps, down_bps) = client.engine.last_bps();
+    let server = client.profile.current().ok().cloned();
+    let budget_pct = server
+        .as_ref()
+        .and_then(|s| client.profile.budgets.get(&s.id))
+        .filter(|b| b.enabled && b.limit_bytes > 0)
+        .map(|b| b.percent());
+    Ok(json!({
+        "phase": status["phase"],
+        "elapsed": status["elapsed"],
+        "resumeAtMs": status["resumeAtMs"],
+        "pauseRemainingSec": status["pauseRemainingSec"],
+        "serverId": server.as_ref().map(|s| &s.id),
+        "serverName": server.as_ref().map(|s| s.name.as_str()).unwrap_or(""),
+        "upBps": up_bps,
+        "downBps": down_bps,
+        "ultraLowUsage": client.profile.preferences.ultra_low_usage,
+        "budgetPercent": budget_pct,
+    }))
+}
+
+#[tauri::command]
+fn toggle_mini_window(show: Option<bool>, app: tauri::AppHandle) -> Result<bool, String> {
+    system::toggle_mini_window(&app, show)
+}
+
+#[tauri::command]
+fn timeline(limit: Option<usize>, state: State<'_, Shared>) -> Result<Value, String> {
+    let client = state.lock().map_err(|_| "Session unavailable.")?;
+    Ok(json!(client.timeline.list(limit.unwrap_or(50))))
+}
+
+#[tauri::command]
+fn clear_timeline(state: State<'_, Shared>) -> Result<(), String> {
+    let mut client = state.lock().map_err(|_| "Session unavailable.")?;
+    client.timeline.clear();
+    Ok(())
+}
+
+#[tauri::command]
+fn server_health(id: Option<String>, state: State<'_, Shared>) -> Result<Value, String> {
+    let client = state.lock().map_err(|_| "Session unavailable.")?;
+    if let Some(sid) = id {
+        let server = client
+            .profile
+            .servers
+            .iter()
+            .find(|s| s.id == sid)
+            .ok_or("Unknown server.")?;
+        let h = client.profile.health.get(&sid).cloned().unwrap_or_default();
+        return Ok(h.summary(&server.id, &server.name));
+    }
+    let list: Vec<Value> = client
+        .profile
+        .servers
+        .iter()
+        .map(|s| {
+            let h = client
+                .profile
+                .health
+                .get(&s.id)
+                .cloned()
+                .unwrap_or_default();
+            h.summary(&s.id, &s.name)
+        })
+        .collect();
+    Ok(json!(list))
+}
+
+#[tauri::command]
+fn clear_server_health(id: Option<String>, state: State<'_, Shared>) -> Result<(), String> {
+    let mut client = state.lock().map_err(|_| "Session unavailable.")?;
+    if let Some(sid) = id {
+        client.profile.health.remove(&sid);
+    } else {
+        client.profile.health.clear();
+    }
+    let _ = storage::save(&client.folder, &client.profile);
+    Ok(())
+}
+
+#[tauri::command]
+async fn save_backup(password: String, state: State<'_, Shared>) -> Result<bool, String> {
+    let profile = state
+        .lock()
+        .map_err(|_| "Session unavailable.")?
+        .profile
+        .clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let data = features::export_backup(&password, &profile)?;
+        system::save_backup_file(&data)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn export_backup(password: String, state: State<'_, Shared>) -> Result<String, String> {
+    let client = state.lock().map_err(|_| "Session unavailable.")?;
+    features::export_backup(&password, &client.profile)
+}
+
+#[tauri::command]
+async fn check_update(force: Option<bool>, state: State<'_, Shared>) -> Result<Value, String> {
+    let ultra_low = state
+        .lock()
+        .map_err(|_| "Session unavailable.")?
+        .profile
+        .preferences
+        .ultra_low_usage;
+    if ultra_low && !force.unwrap_or(false) {
+        return Err("Update check disabled in Ultra Low Usage mode.".into());
+    }
+    tauri::async_runtime::spawn_blocking(|| system::check_update(env!("CARGO_PKG_VERSION")))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn ping(id: String, state: State<'_, Shared>) -> Result<u64, String> {
     let shared = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let (host, port) = {
-            let client = shared.lock().map_err(|_| "Session unavailable.")?;
-            let server = client
+        let result = (|| {
+            let (host, port) = {
+                let client = shared.lock().map_err(|_| "Session unavailable.")?;
+                if client.profile.preferences.ultra_low_usage {
+                    return Err("Disabled in Ultra Low Usage mode.".into());
+                }
+                let server = client
+                    .profile
+                    .servers
+                    .iter()
+                    .find(|s| s.id == id)
+                    .ok_or("Unknown server.")?;
+                if client.profile.preferences.url_test {
+                    let (folder, server, prefs) = (
+                        client.folder.clone(),
+                        server.clone(),
+                        client.profile.preferences.clone(),
+                    );
+                    drop(client);
+                    return engine::delay(&folder, &server, &prefs);
+                }
+                (server.host.clone(), server.port)
+            };
+            let endpoints = (host.as_str(), port)
+                .to_socket_addrs()
+                .map_err(|_| "Address lookup failed.".to_owned())?;
+            let start = Instant::now();
+            for addr in endpoints.take(4) {
+                if TcpStream::connect_timeout(&addr, Duration::from_secs(3)).is_ok() {
+                    return Ok(start.elapsed().as_millis() as u64);
+                }
+            }
+            Err("Timeout".to_owned())
+        })();
+        if let Ok(mut client) = shared.lock() {
+            client
                 .profile
-                .servers
-                .iter()
-                .find(|s| s.id == id)
-                .ok_or("Unknown server.")?;
-            if client.profile.preferences.url_test {
-                let (folder, server, prefs) = (
-                    client.folder.clone(),
-                    server.clone(),
-                    client.profile.preferences.clone(),
-                );
-                drop(client);
-                return engine::delay(&folder, &server, &prefs);
-            }
-            (server.host.clone(), server.port)
-        };
-        let endpoints = (host.as_str(), port)
-            .to_socket_addrs()
-            .map_err(|_| "Address lookup failed.")?;
-        let start = Instant::now();
-        for addr in endpoints.take(4) {
-            if TcpStream::connect_timeout(&addr, Duration::from_secs(3)).is_ok() {
-                return Ok(start.elapsed().as_millis() as u64);
-            }
+                .health
+                .entry(id)
+                .or_default()
+                .record_ping(result.as_ref().ok().copied());
+            let _ = storage::save(&client.folder, &client.profile);
         }
-        Err("Timeout".to_owned())
+        result
     })
     .await
     .map_err(|e| e.to_string())?
@@ -323,6 +793,8 @@ fn main() {
                 folder,
                 profile,
                 engine: Engine::default(),
+                timeline: features::Timeline::default(),
+                revision: 0,
             }));
             app.manage(client.clone());
             system::tray(app.handle())?;
@@ -331,6 +803,9 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    return;
+                }
                 if window
                     .state::<Shared>()
                     .lock()
@@ -338,6 +813,8 @@ fn main() {
                 {
                     api.prevent_close();
                     let _ = window.hide();
+                } else if let Some(mini) = window.get_webview_window("mini") {
+                    let _ = mini.destroy();
                 }
             }
         })
@@ -347,7 +824,23 @@ fn main() {
             ping,
             validate_routes,
             running_apps,
-            browse_app
+            browse_app,
+            lan_info,
+            export_server,
+            traffic,
+            traffic_history,
+            simulate_route,
+            list_profiles,
+            list_budgets,
+            widget_state,
+            toggle_mini_window,
+            timeline,
+            clear_timeline,
+            server_health,
+            clear_server_health,
+            export_backup,
+            save_backup,
+            check_update
         ])
         .build(tauri::generate_context!())
         .expect("KasraNG could not load its profile")

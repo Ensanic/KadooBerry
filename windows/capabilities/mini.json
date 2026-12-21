@@ -1,0 +1,6 @@
+{
+  "identifier": "mini-window",
+  "description": "Allow dragging the local floating dashboard.",
+  "windows": ["mini"],
+  "permissions": ["core:window:allow-start-dragging"]
+}

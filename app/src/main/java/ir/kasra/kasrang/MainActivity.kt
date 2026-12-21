@@ -173,7 +173,7 @@ class MainActivity : ComponentActivity() {
                         Box(Modifier.fillMaxWidth().weight(1f)) {
                             screens.SaveableStateProvider(detail?.name ?: tab.name) {
                                 when (detail) {
-                                    Detail.Log -> LogScreen(onMessage = ::toast, onBack = goBack)
+                                    Detail.Log -> ActivityScreen(onMessage = ::toast, onBack = goBack)
                                     Detail.About -> AboutScreen(onMessage = ::toast, onBack = goBack)
                                     null -> when (tab) {
                                         Tab.Home -> HomeScreen(

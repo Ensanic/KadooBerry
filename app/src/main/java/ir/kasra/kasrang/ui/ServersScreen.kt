@@ -72,16 +72,18 @@ fun ServersScreen(
     }
 
     suspend fun ping(server: ServerConfig) {
-        if (server.pinging) return
+        if (server.pinging || state.settings.ultraLowUsage) return
         server.pinging = true
         try {
             server.pingMs = CoreManager.ping(context, server, state.settings)
             server.pingError = false
+            state.features.recordPing(server.id, server.pingMs)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             server.pingMs = null
             server.pingError = true
+            state.features.recordPing(server.id, null)
             LogBus.add("Ping ${server.name}: ${e.message}")
         } finally {
             server.pinging = false
@@ -137,7 +139,7 @@ fun ServersScreen(
                 ) {
                     item { Chip(t("all"), filter == null && !starred) { group = null; starred = false } }
                     item { Chip("★ Favorites", starred) { starred = !starred } }
-                    item { Chip("Find fastest", false) { if (visible.isNotEmpty()) testAll(true) } }
+                    if (!state.settings.ultraLowUsage) item { Chip("Find fastest", false) { if (visible.isNotEmpty()) testAll(true) } }
                     items(groups) { name -> Chip(name, name == filter) { group = name } }
                 }
             }
@@ -173,7 +175,7 @@ fun ServersScreen(
                     }
                     ActionButton(
                         if (testing) "Testing…" else t("test_all"), icon = Icons.Rounded.SignalCellularAlt,
-                        enabled = !testing && visible.isNotEmpty(), onClick = { testAll() },
+                        enabled = !state.settings.ultraLowUsage && !testing && visible.isNotEmpty(), onClick = { testAll() },
                     )
                 }
             }
@@ -190,14 +192,14 @@ fun ServersScreen(
                 Spacer(Modifier.height(16.dp))
                 if (servers.isEmpty()) ActionButton("Import server", icon = Icons.Rounded.Add,
                     primary = true, onClick = onImportClick)
-                else ActionButton("Clear filters") { query = ""; group = null }
+                else ActionButton("Clear filters") { query = ""; group = null; starred = false }
             }
         }
         items(visible, key = { it.id }) { server ->
             val selected = selectedId == server.id
             val active = session.server?.id == server.id
             ServerRow(
-                server, selected, if (active) session.phase.title else null,
+                state, onMessage, server, selected, if (active) session.phase.title else null,
                 enabled = !session.busy,
                 favorite = server.id in favorites,
                 toggleFavorite = {
@@ -226,6 +228,8 @@ fun ServersScreen(
 
 @Composable
 private fun ServerRow(
+    state: AppState,
+    onMessage: (String) -> Unit,
     server: ServerConfig,
     selected: Boolean,
     status: String?,
@@ -248,15 +252,19 @@ private fun ServerRow(
             Modifier.size(34.dp).background(if (selected) p.accent else p.fieldFill, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(if (selected) Icons.Rounded.Check else Icons.Outlined.Dns, null,
-                tint = if (selected) p.onAccent else p.muted, modifier = Modifier.size(18.dp))
+            Flag(flagCode(server.name), Modifier.size(28.dp)) {
+                Icon(if (selected) Icons.Rounded.Check else Icons.Outlined.Dns, null,
+                    tint = if (selected) p.onAccent else p.muted, modifier = Modifier.size(18.dp))
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(server.name, color = p.text, style = KasraTypography.titleMedium,
+            Text(displayName(server.name), color = p.text, style = KasraTypography.titleMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${server.protocol} · ${server.address}:${server.port}", color = p.muted,
                 style = KasraTypography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (server.notes.isNotBlank()) Text(server.notes, color = p.muted, style = KasraTypography.bodySmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             val ms = server.pingMs
             val ping = if (ms != null) "$ms ms" else if (server.pingError) "Timeout" else null
             if (status != null || ping != null) {
@@ -269,7 +277,7 @@ private fun ServerRow(
             if (favorite) p.accent else p.muted, toggleFavorite)
         if (server.pinging) {
             CircularProgressIndicator(Modifier.size(48.dp).padding(14.dp), strokeWidth = 2.dp)
-        } else ToolbarButton(Icons.Rounded.SignalCellularAlt, "Test ${server.name}", p.muted, onPing)
-        ToolbarButton(Icons.Outlined.Delete, "Delete ${server.name}", p.muted, onDelete)
+        } else if (!state.settings.ultraLowUsage) ToolbarButton(Icons.Rounded.SignalCellularAlt, "Test ${server.name}", p.muted, onPing)
+        ServerMenu(state, server, onDelete, onMessage)
     }
 }

@@ -75,6 +75,28 @@ class ScreenTest {
         compose.onNodeWithText("Appearance").assertIsDisplayed()
     }
 
+    @Test fun profileBudgetAndRoutePreview() {
+        compose.runOnIdle {
+            state.servers.add(first)
+            state.select(first)
+            state.settings.updateDirectNetworks(setOf("198.51.100.0/24"))
+        }
+        compose.onNodeWithContentDescription("Connection profiles").performClick()
+        compose.onNodeWithText("Gaming").performClick()
+        compose.onNodeWithText("Back to profiles").performClick()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onNodeWithText("Servers").performClick()
+        compose.onNodeWithContentDescription("Manage Amsterdam").performClick()
+        compose.onNodeWithText("Data budget").performClick()
+        compose.onNodeWithText("Save budget").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(104857600L, state.features.budgets().getValue(first.id).limitBytes) }
+        compose.onNodeWithText("Split").performClick()
+        compose.onNodeWithContentDescription("Test route").performClick()
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("198.51.100.25")
+        compose.onNodeWithText("Test route").performClick()
+        compose.onNodeWithText("Direct").assertIsDisplayed()
+    }
+
     @Test fun selectionAndSessionChangesRenderWithoutLeavingTheScreen() {
         compose.runOnIdle {
             state.settings.updateTheme(ThemeMode.LIGHT)
@@ -94,7 +116,14 @@ class ScreenTest {
         compose.onNodeWithText("Connect").performClick()
         compose.onNodeWithText("Connecting").assertIsDisplayed()
         compose.runOnIdle {
-            ConnectionController.session = Session(Phase.Connected, second, ConnMode.LOCAL_PROXY, System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            repeat(31) { i ->
+                state.features.trafficHistory.push(ir.kasra.kasrang.core.TrafficPoint(
+                    now - (30 - i) * 2000L, 4000L + (i % 5) * 2000L, 42000L + (i * 13 % 31) * 2800L,
+                    i * 12000L, i * 180000L
+                ))
+            }
+            ConnectionController.session = Session(Phase.Connected, second, ConnMode.LOCAL_PROXY, now)
         }
         compose.onNodeWithText("Connected").assertIsDisplayed()
         compose.onNodeWithText("Pause").assertIsDisplayed()

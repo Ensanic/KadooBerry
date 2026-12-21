@@ -5,6 +5,9 @@ const invoke = window.__TAURI__.core.invoke;
 const call = (kind, data = {}) => invoke("dispatch", {request: {kind, ...data}});
 // Each icon is a list of strokes; "cls@d" tags a stroke so CSS can animate that part on hover.
 const paths = {
+  more:["M4 12h.2M12 12h.2M20 12h.2"],
+  profiles:["M3 7l9-4 9 4-9 4Z","M3 12l9 4 9-4M3 17l9 4 9-4"],
+  mini:["M3 4h18v16H3z","M11 11h7v6h-7z"],
   home: ["M3.5 10.8 12 3.8l8.5 7", "M5.5 9.2V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.2", "door@M10 20v-5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"],
   servers: ["M5 3.8h14a2 2 0 0 1 2 2v2.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5.8a2 2 0 0 1 2-2Z",
     "M5 13.8h14a2 2 0 0 1 2 2v2.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2.4a2 2 0 0 1 2-2Z",
@@ -91,7 +94,7 @@ function info(name, detail) {
 }
 let model, draft, catalog = [], runningApps = [], page = "home", locked = false, toastTimer;
 const delays = new Map(), pending = new Set();
-const titles = {home:"Home",servers:"Servers",split:"Split tunneling",settings:"Settings",log:"Activity log"};
+const titles = {home:"Home",servers:"Servers",split:"Split tunneling",settings:"Settings",log:"Activity"};
 const osDark = matchMedia("(prefers-color-scheme: dark)");
 const isLive = () => model.status.phase === "Connected";
 const current = () => model.servers.find(s => s.id === model.selected);
@@ -134,6 +137,7 @@ async function change(kind, args = {}) {
     return true;
   } catch (e) {
     if ($("import-dialog").open) $("import-error").textContent = String(e);
+    else if ($("sheet").open) $("sheet-error").textContent=String(e);
     else notice(String(e));
     model = await call("load");
     return false;
@@ -157,14 +161,18 @@ function renderStatus() {
   setPhase(phase);
   $("subtitle").textContent = paused ? "Traffic can now go directly." :
     phase === "Connection failed" ? "Open the activity log for details." :
-    live ? server?.name : server ? "Ready to connect" : "Add your first server to get started.";
+    live ? cleanLabel(server?.name||"") : server ? "Ready to connect" : "Add your first server to get started.";
+  if(live && server){
+    const flag=serverFlag(server.name);
+    if(flag)$("subtitle").prepend(flag);
+  }
   $("elapsed").textContent = clockText(elapsed);
   showLatency($("latency"), delays.get(model.selected) || "— ms");
-  $("test-one").disabled = !server || pending.has(model.selected);
+  $("test-one").disabled = !server || model.preferences.ultraLowUsage || pending.has(model.selected);
   $("alternate").hidden = !paused && !live;
   if (live) {
     label($("power"),"power","Disconnect",()=>change("disconnect"));
-    label($("alternate"),"pause","Pause",()=>change("pause"));
+    label($("alternate"),"pause","Pause",pauseOptions);
   } else if (paused) {
     label($("power"),"play","Resume",()=>change("resume"));
     label($("alternate"),"power","Disconnect",()=>change("disconnect"));
@@ -191,9 +199,9 @@ function render() {
   $("current").onclick = server ? ()=>go("servers") : openImport;
   pressed("[data-mode]","mode",prefs.tun?"tun":"proxy");
   pressed("[data-theme-choice]","themeChoice",prefs.theme);
-  $("mode-help").textContent = prefs.tun ?
-    "TUN routes device traffic (requires admin). LAN proxy active: SOCKS5 on 0.0.0.0:"+prefs.port+" and HTTP on port "+(prefs.port+1)+"." :
-    "LAN proxy active. SOCKS5 on 0.0.0.0:"+prefs.port+" and HTTP on port "+(prefs.port+1)+".";
+  $("mode-help").textContent = prefs.tun ? "Device traffic via TUN · Administrator access required" :
+    "Local proxy · SOCKS5 "+prefs.port+" · HTTP "+(prefs.port+1);
+  renderDashboard();
   $("port").value = prefs.port;
   $("dns").value = prefs.dns;
   $("method").value=prefs.urlTest?"url":"tcp";
@@ -205,7 +213,7 @@ function render() {
   document.documentElement.dataset.accent=prefs.accent;
   $("save-port").textContent = isLive() ? "Save and reconnect" : "Save";
   if (page === "servers") listServers();
-  if (page === "log") readLog(false);
+  if (page === "log") activityView();
   if (page === "split") renderSplit();
 }
 
@@ -288,23 +296,24 @@ function listServers() {
     const select = button("select-server",null,"Select "+name,()=>change("select",{id}));
     select.setAttribute("aria-pressed",String(active));
     const badge = node("span","badge");
-    if (active) badge.append(icon("check"));
+    const flag=serverFlag(name);
+    if(flag) badge.append(flag);
+    else if (active) badge.append(icon("check"));
     else badge.textContent = protocolMark(server.protocol);
-    select.append(badge,info(name,detail(server)));
+    select.append(badge,info(cleanLabel(name),detail(server)+(server.notes?" · "+server.notes:"")));
     const ms = node("span","pill");
     ms.id = "ping-"+id;
     showLatency(ms, pending.has(id)?"Testing…":delays.get(id)||"");
     const star=button("bare"+(server.favorite?" starred":""),"star",
       (server.favorite?"Unfavorite ":"Favorite ")+name,()=>change("favorite",{id}));
     star.setAttribute("aria-pressed",String(Boolean(server.favorite)));
-    row.append(select,ms,star,button("bare","signal","Test "+name,()=>ping(id)),
-      button("bare remove","trash","Delete "+name,()=>{
-        if (confirm("Remove "+name+"?")) change("remove",{id});
-      }));
+    row.append(select,ms,star);
+    if (!model.preferences.ultraLowUsage) row.append(button("bare","signal","Test "+name,()=>ping(id)));
+    row.append(button("bare","more","Manage "+name,()=>serverActions(server)));
     fragment.append(row);
   }
   $("server-list").replaceChildren(fragment);
-  $("fastest").disabled=$("test-all").disabled=batch||!visible.length;
+  $("fastest").disabled=$("test-all").disabled=batch||!visible.length||model.preferences.ultraLowUsage;
 }
 $("server-search").oninput=listServers;
 $("group-filter").onchange=listServers;
@@ -397,7 +406,7 @@ function renderCountries() {
       row.classList.toggle("selected",box.checked);
       renderHint();
     };
-    row.append(node("span","badge",c.code),info(c.name,c.prefixes.toLocaleString()+" ranges"),box);
+    row.append(flagImage(c.code),info(c.name,c.code+" · "+c.prefixes.toLocaleString()+" ranges"),box);
     fragment.append(row);
   }
   if (!fragment.childNodes.length) fragment.append(node("p","note","No countries found"));
@@ -464,6 +473,7 @@ $("browse-app").onclick = async () => {
 };
 
 function renderHint() {
+  renderSummary();
   $("country-count").textContent=draft.countries.length+" selected";
   $("app-count").textContent=draft[appKey()].length+" selected";
   $("save-rules").disabled=locked||!dirty();
@@ -471,6 +481,8 @@ function renderHint() {
   $("save-hint").textContent=dirty()?"Unsaved changes":"Saved on this device";
 }
 function renderSplit() {
+  $("block-ads").checked=!!draft.blockAds;
+  $("block-ads").disabled=!draft.domainsEnabled;
   $("ip-enabled").checked=draft.ipEnabled;
   $("domains-enabled").checked=draft.domainsEnabled;
   $("apps-enabled").checked=draft.appsEnabled;
@@ -554,8 +566,8 @@ async function readLog(clear) {
   try { $("lines").textContent=(await call("log",{clear})).join("\n")||"No log entries yet."; }
   catch(e) { notice(String(e)); }
 }
-$("refresh-log").onclick=()=>readLog(false);
-$("clear-log").onclick=()=>readLog(true);
+$("refresh-log").onclick=()=>activityView();
+$("clear-log").onclick=()=>activityView(true);
 
 function clockText(seconds) {
   return [Math.floor(seconds/3600), Math.floor(seconds/60)%60, seconds%60]
@@ -570,8 +582,15 @@ async function watch() {
       if(prior===model && !locked) {
         const changed=status.phase!==model.status.phase;
         model.status=status;
-        if(changed) render();
-        else $("elapsed").textContent=clockText(status.elapsed);
+        model.budget=status.budget;
+        if(status.revision!==model.revision || status.selected!==model.selected){
+          const updated=await call("load");
+          if(prior===model&&!locked){model=updated;render();}
+        } else if(changed) render();
+        else {
+          $("elapsed").textContent=clockText(status.elapsed);
+          if(page==="home") refreshMeter();
+        }
       }
     } catch(e) {notice(String(e));}
   }
@@ -654,6 +673,7 @@ document.addEventListener("pointerdown", e=>{
     scene.style.setProperty("--py", 0);
   });
 }
+setupDashboard();
 Promise.all([call("load"),invoke("countries")]).then(([initial,countries])=>{
   model=initial;catalog=countries;go("home");watch();
 }).catch(e=>{ $("phase").textContent="Startup failed"; $("subtitle").textContent=String(e); });

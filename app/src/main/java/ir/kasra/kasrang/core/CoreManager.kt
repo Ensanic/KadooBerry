@@ -19,6 +19,15 @@ import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
 
+data class TrafficStats(
+    val enabled: Boolean,
+    val ultraLowUsage: Boolean,
+    val upBytes: Long,
+    val downBytes: Long,
+    val upBps: Long,
+    val downBps: Long,
+)
+
 /**
  * Owns the Xray core instance (AndroidLibXrayLite). TUN mode passes the
  * VpnService TUN fd to startLoop; Xray's tun inbound reads it from the
@@ -26,11 +35,16 @@ import java.net.Socket
  */
 object CoreManager {
     @Volatile private var controller: CoreController? = null
+    @Volatile private var lastSampleMs: Long = 0L
+    @Volatile private var lastUpBytes: Long = 0L
+    @Volatile private var lastDownBytes: Long = 0L
     private var envReady = false
     private var logcatThread: Thread? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun coreVersion(): String = runCatching { Libv2ray.checkVersionX() }.getOrDefault("unknown")
+
+    fun isRunning(): Boolean = runCatching { controller?.isRunning == true }.getOrDefault(false)
 
     @Synchronized
     private fun ensureEnv(context: Context) {
@@ -83,14 +97,19 @@ object CoreManager {
             }
         })
         controller = ctrl
+        lastSampleMs = 0L
+        lastUpBytes = 0L
+        lastDownBytes = 0L
         ctrl.startLoop(config, tun?.fd ?: 0)
         startLogcatPump()
-        // Measure a first ping for the Home card
-        scope.launch {
-            runCatching { ctrl.measureDelay(settings.pingUrl) }.onSuccess {
-                if (controller === ctrl) {
-                    server.pingMs = it
-                    server.pingError = false
+        // Measure a first ping for the Home card unless Ultra Low Usage mode is enabled.
+        if (!settings.ultraLowUsage) {
+            scope.launch {
+                runCatching { ctrl.measureDelay(settings.pingUrl) }.onSuccess {
+                    if (controller === ctrl) {
+                        server.pingMs = it
+                        server.pingError = false
+                    }
                 }
             }
         }
@@ -100,7 +119,62 @@ object CoreManager {
     fun stop() {
         val old = controller
         controller = null
+        lastSampleMs = 0L
+        lastUpBytes = 0L
+        lastDownBytes = 0L
         runCatching { old?.stopLoop() }
+    }
+
+    /**
+     * Query live uplink/downlink bytes and rates from Xray's in-memory stats.
+     * Uses 0 network bytes. Returns disabled/zero immediately in Ultra Low Usage mode.
+     */
+    fun queryTraffic(settings: Settings): TrafficStats {
+        if (settings.ultraLowUsage) {
+            return TrafficStats(enabled = false, ultraLowUsage = true, 0L, 0L, 0L, 0L)
+        }
+        val ctrl = controller ?: return TrafficStats(enabled = true, ultraLowUsage = false, 0L, 0L, 0L, 0L)
+        val raw = runCatching { ctrl.queryAllOutboundTrafficStats() }.getOrDefault("")
+        var upDelta = 0L
+        var downDelta = 0L
+        runCatching {
+            if (raw.isNotBlank()) {
+                val root = org.json.JSONObject(raw)
+                val proxy = root.optJSONObject("proxy")
+                if (proxy != null) {
+                    upDelta = proxy.optLong("uplink", 0L).coerceAtLeast(0L)
+                    downDelta = proxy.optLong("downlink", 0L).coerceAtLeast(0L)
+                } else {
+                    val stats = root.optJSONArray("stat")
+                    if (stats != null) {
+                        for (i in 0 until stats.length()) {
+                            val item = stats.optJSONObject(i) ?: continue
+                            val name = item.optString("name")
+                            val value = item.optLong("value", 0L).coerceAtLeast(0L)
+                            if (name.contains("proxy") && name.endsWith("uplink")) upDelta += value
+                            else if (name.contains("proxy") && name.endsWith("downlink")) downDelta += value
+                        }
+                    }
+                }
+            }
+        }
+        val now = System.currentTimeMillis()
+        val totalUp = lastUpBytes + upDelta
+        val totalDown = lastDownBytes + downDelta
+        val dtSec = if (lastSampleMs > 0L) ((now - lastSampleMs).coerceAtLeast(100L) / 1000.0) else 1.0
+        val upBps = if (lastSampleMs > 0L) (upDelta / dtSec).toLong() else 0L
+        val downBps = if (lastSampleMs > 0L) (downDelta / dtSec).toLong() else 0L
+        lastSampleMs = now
+        lastUpBytes = totalUp
+        lastDownBytes = totalDown
+        return TrafficStats(
+            enabled = true,
+            ultraLowUsage = false,
+            upBytes = totalUp,
+            downBytes = totalDown,
+            upBps = upBps,
+            downBps = downBps,
+        )
     }
 
     /**
@@ -111,6 +185,7 @@ object CoreManager {
      */
     suspend fun ping(context: Context, server: ServerConfig, settings: Settings): Long =
         withContext(Dispatchers.IO) {
+            check(!settings.ultraLowUsage) { "Disabled in Ultra Low Usage mode" }
             when (settings.pingMethod) {
                 PingMethod.URL_TEST -> {
                     ensureEnv(context)

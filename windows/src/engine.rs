@@ -1,4 +1,8 @@
-use crate::profile::{Preferences, Server, GEOIP};
+use crate::{
+    features::{now_ms, TrafficHistory, TrafficPoint},
+    profile::{Preferences, Server, AD_BLOCK_DOMAINS, GEOIP},
+    system,
+};
 use serde_json::{json, Value};
 use std::{
     collections::VecDeque,
@@ -6,7 +10,7 @@ use std::{
     io::{BufRead, BufReader, Write},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
     os::windows::process::CommandExt,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
     thread,
@@ -17,13 +21,19 @@ use windows_sys::Win32::System::{
     Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW},
 };
 
-fn config(server: &Server, prefs: &Preferences, lan: bool) -> Value {
+fn config(server: &Server, prefs: &Preferences, lan: bool, stats_port: Option<u16>) -> Value {
     let p = prefs.port;
     let listen = if lan { "0.0.0.0" } else { "127.0.0.1" };
     let mut inbounds = vec![
         json!({"tag":"socks","listen":listen,"port":p,"protocol":"socks","settings":{"udp":true}}),
         json!({"tag":"http","listen":listen,"port":p+1,"protocol":"http","settings":{}}),
     ];
+    if let Some(api_port) = stats_port {
+        inbounds.push(json!({
+            "tag":"api-in","listen":"127.0.0.1","port":api_port,
+            "protocol":"dokodemo-door","settings":{"address":"127.0.0.1"}
+        }));
+    }
     if prefs.tun {
         inbounds.push(json!({"tag":"tun","protocol":"tun","settings":{
             "name":"KasraNG", "mtu":1500, "gateway":["172.19.0.1/30","fd00:ac13::1/126"],
@@ -32,10 +42,15 @@ fn config(server: &Server, prefs: &Preferences, lan: bool) -> Value {
         }}));
     }
     let rules = &prefs.rules;
-    if rules.domains_enabled && (!rules.direct.is_empty() || !rules.blocked.is_empty()) {
+    let ads_active = rules.domains_enabled && rules.block_ads;
+    if rules.domains_enabled
+        && (!rules.direct.is_empty() || !rules.blocked.is_empty() || ads_active)
+    {
         for inbound in &mut inbounds {
-            inbound["sniffing"] =
-                json!({"enabled":true,"routeOnly":true,"destOverride":["http","tls","quic"]});
+            if inbound["tag"] != "api-in" {
+                inbound["sniffing"] =
+                    json!({"enabled":true,"routeOnly":true,"destOverride":["http","tls","quic"]});
+            }
         }
     }
     let mut destinations: Vec<String> = Vec::new();
@@ -52,6 +67,19 @@ fn config(server: &Server, prefs: &Preferences, lan: bool) -> Value {
         json!({"type":"field","inboundTag":["dns-in"],"outboundTag":"proxy"}),
         json!({"type":"field","port":53,"outboundTag":"dns-out"}),
     ];
+    if stats_port.is_some() {
+        routes.insert(
+            0,
+            json!({"type":"field","inboundTag":["api-in"],"outboundTag":"api"}),
+        );
+    }
+    if ads_active {
+        let ad_domains: Vec<_> = AD_BLOCK_DOMAINS
+            .iter()
+            .map(|d| format!("domain:{d}"))
+            .collect();
+        routes.push(json!({"type":"field","domain":ad_domains,"outboundTag":"block"}));
+    }
     if rules.domains_enabled {
         for (domains, target) in [(&rules.blocked, "block"), (&rules.direct, "direct")] {
             if !domains.is_empty() {
@@ -88,21 +116,41 @@ fn config(server: &Server, prefs: &Preferences, lan: bool) -> Value {
         }
     }
     routes.push(json!({"type":"field","network":"tcp,udp","outboundTag":"proxy"}));
-    json!({
+    let mut cfg = json!({
         "log":{"loglevel":if prefs.verbose {"debug"} else {"warning"},"access":"none"},
         "dns":{"tag":"dns-in","servers":[prefs.dns],"queryStrategy":if prefs.ipv6 {"UseIP"} else {"UseIPv4"}},
         "inbounds":inbounds,
         "outbounds":[server.outbound,{"tag":"direct","protocol":"freedom","settings":{"domainStrategy":"UseIP"}},
             {"tag":"dns-out","protocol":"dns"},{"tag":"block","protocol":"blackhole"}],
         "routing":{"domainStrategy":if destinations.is_empty() {"IPIfNonMatch"} else {"IPOnDemand"},"rules":routes}
-    })
+    });
+    if stats_port.is_some() {
+        cfg["stats"] = json!({});
+        cfg["api"] = json!({"tag":"api","services":["StatsService"]});
+        cfg["policy"] = json!({
+            "system":{
+                "statsOutboundUplink":true,
+                "statsOutboundDownlink":true
+            }
+        });
+    }
+    cfg
 }
 
 #[derive(Default)]
 pub struct Engine {
     child: Option<Child>,
+    exe: Option<PathBuf>,
+    stats_port: Option<u16>,
+    ultra_low_usage: bool,
+    system_proxy: Option<system::SystemProxy>,
+    last_sample: Option<(Instant, u64, u64)>,
+    last_bps: (u64, u64),
+    history: TrafficHistory,
     since: Option<Instant>,
     timeout: Option<Duration>,
+    resume_at: Option<Instant>,
+    resume_at_ms: Option<u64>,
     paused: bool,
     failed: bool,
     logs: Arc<Mutex<VecDeque<String>>>,
@@ -125,7 +173,7 @@ impl Engine {
         if let Some(child) = self.child.as_mut() {
             if let Ok(Some(exit)) = child.try_wait() {
                 self.child = None;
-                self.since = None;
+                self.stop(false);
                 self.failed = true;
                 self.record(format!("Core stopped ({exit})"));
             }
@@ -139,7 +187,41 @@ impl Engine {
         } else {
             "Disconnected"
         };
-        json!({"phase":phase, "elapsed":self.since.map_or(0, |time| time.elapsed().as_secs())})
+        let pause_remaining = self
+            .resume_at
+            .map(|at| at.saturating_duration_since(Instant::now()).as_secs())
+            .unwrap_or(0);
+        json!({
+            "phase": phase,
+            "elapsed": self.since.map_or(0, |time| time.elapsed().as_secs()),
+            "resumeAtMs": self.resume_at_ms,
+            "pauseRemainingSec": pause_remaining,
+        })
+    }
+
+    pub fn pause_for(&mut self, minutes: u16) {
+        self.stop(true);
+        let dur = Duration::from_secs(u64::from(minutes) * 60);
+        self.resume_at = Some(Instant::now() + dur);
+        self.resume_at_ms = Some(now_ms() + u64::from(minutes) * 60_000);
+        self.record(format!("Paused for {minutes} minutes"));
+    }
+
+    pub fn due_auto_resume(&mut self) -> bool {
+        if self.paused && self.resume_at.is_some_and(|at| Instant::now() >= at) {
+            self.resume_at = None;
+            self.resume_at_ms = None;
+            return true;
+        }
+        false
+    }
+
+    pub fn last_bps(&self) -> (u64, u64) {
+        self.last_bps
+    }
+
+    pub fn traffic_history(&self, range: &str) -> Value {
+        self.history.query(range, self.ultra_low_usage)
     }
 
     pub fn log(&self, clear: bool) -> Vec<String> {
@@ -152,6 +234,101 @@ impl Engine {
 
     pub fn record(&self, message: String) {
         append(&self.logs, message);
+    }
+
+    pub fn traffic(&mut self) -> (Value, u64) {
+        if self.ultra_low_usage || !self.running() {
+            self.last_bps = (0, 0);
+            return (
+                json!({
+                    "enabled": !self.ultra_low_usage,
+                    "ultraLowUsage": self.ultra_low_usage,
+                    "upBytes": 0,
+                    "downBytes": 0,
+                    "upBps": 0,
+                    "downBps": 0,
+                }),
+                0,
+            );
+        }
+        let (Some(exe), Some(port)) = (&self.exe, self.stats_port) else {
+            return (
+                json!({
+                    "enabled": false,
+                    "ultraLowUsage": self.ultra_low_usage,
+                    "upBytes": 0,
+                    "downBytes": 0,
+                    "upBps": 0,
+                    "downBps": 0,
+                }),
+                0,
+            );
+        };
+        let output = Command::new(exe)
+            .args([
+                "api",
+                "statsquery",
+                "--server",
+                &format!("127.0.0.1:{port}"),
+                "-pattern",
+                "outbound>>>proxy>>>traffic>>>",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        let mut up_bytes = 0u64;
+        let mut down_bytes = 0u64;
+        if let Ok(out) = output {
+            if let Ok(val) = serde_json::from_slice::<Value>(&out.stdout) {
+                if let Some(items) = val["stat"].as_array() {
+                    for item in items {
+                        let name = item["name"].as_str().unwrap_or("");
+                        let value = item["value"]
+                            .as_u64()
+                            .or_else(|| item["value"].as_str().and_then(|s| s.parse().ok()))
+                            .unwrap_or(0);
+                        if name.ends_with("uplink") {
+                            up_bytes = value;
+                        } else if name.ends_with("downlink") {
+                            down_bytes = value;
+                        }
+                    }
+                }
+            }
+        }
+        let now = Instant::now();
+        let (up_bps, down_bps, delta) = match self.last_sample {
+            Some((prev, prev_up, prev_down)) => {
+                let dt = now.duration_since(prev).as_secs_f64().max(0.1);
+                let du = up_bytes.saturating_sub(prev_up);
+                let dd = down_bytes.saturating_sub(prev_down);
+                (
+                    (du as f64 / dt) as u64,
+                    (dd as f64 / dt) as u64,
+                    du.saturating_add(dd),
+                )
+            }
+            None => (0, 0, up_bytes.saturating_add(down_bytes)),
+        };
+        self.last_sample = Some((now, up_bytes, down_bytes));
+        self.last_bps = (up_bps, down_bps);
+        self.history.push(TrafficPoint {
+            ts_ms: now_ms(),
+            up_bps,
+            down_bps,
+            up_bytes,
+            down_bytes,
+        });
+        (
+            json!({
+                "enabled": true,
+                "ultraLowUsage": false,
+                "upBytes": up_bytes,
+                "downBytes": down_bytes,
+                "upBps": up_bps,
+                "downBps": down_bps,
+            }),
+            delta,
+        )
     }
 
     pub fn start(
@@ -192,7 +369,6 @@ impl Engine {
             fs::write(&temp, GEOIP).map_err(|e| e.to_string())?;
             fs::rename(temp, path).map_err(|e| e.to_string())?;
         }
-        let bytes = serde_json::to_vec(&config(server, prefs, lan)).map_err(|e| e.to_string())?;
         self.stop(false);
         self.failed = true;
         let bind_ip = if lan {
@@ -201,10 +377,21 @@ impl Engine {
             Ipv4Addr::LOCALHOST
         };
         let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, prefs.port));
-        for port in [prefs.port, prefs.port + 1] {
-            TcpListener::bind((bind_ip, port))
-                .map_err(|_| format!("Port {port} is already in use."))?;
-        }
+        let guard_socks = TcpListener::bind((bind_ip, prefs.port))
+            .map_err(|_| format!("Port {} is already in use.", prefs.port))?;
+        let guard_http = TcpListener::bind((bind_ip, prefs.port + 1))
+            .map_err(|_| format!("Port {} is already in use.", prefs.port + 1))?;
+        let stats_port = if lan && !prefs.ultra_low_usage {
+            TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+                .ok()
+                .and_then(|s| s.local_addr().ok())
+                .map(|a| a.port())
+        } else {
+            None
+        };
+        drop((guard_socks, guard_http));
+        let bytes = serde_json::to_vec(&config(server, prefs, lan, stats_port))
+            .map_err(|e| e.to_string())?;
         let mut child = Command::new(&exe)
             .current_dir(exe.parent().unwrap())
             .env("XRAY_LOCATION_ASSET", &assets)
@@ -242,18 +429,38 @@ impl Engine {
             thread::sleep(Duration::from_millis(80));
         }
         self.child = Some(child);
+        self.exe = Some(exe);
+        self.stats_port = stats_port;
+        self.ultra_low_usage = prefs.ultra_low_usage;
+        self.last_sample = None;
+        self.last_bps = (0, 0);
+        self.history.clear();
+        self.resume_at = None;
+        self.resume_at_ms = None;
         self.since = Some(Instant::now());
         self.timeout = (prefs.timer > 0).then(|| Duration::from_secs(u64::from(prefs.timer) * 60));
         self.failed = false;
+        if lan && prefs.system_proxy && !prefs.tun {
+            match system::SystemProxy::enable(prefs.port + 1) {
+                Ok(proxy) => self.system_proxy = Some(proxy),
+                Err(e) => self.record(format!("System proxy error: {e}")),
+            }
+        }
         self.record(format!("Started {}", server.name));
         Ok(())
     }
 
     pub fn stop(&mut self, pause: bool) {
+        self.system_proxy = None;
         if let Some(mut child) = self.child.take() {
             terminate(&mut child);
             self.record(if pause { "Paused" } else { "Disconnected" }.into());
         }
+        self.stats_port = None;
+        self.last_sample = None;
+        self.last_bps = (0, 0);
+        self.resume_at = None;
+        self.resume_at_ms = None;
         self.since = None;
         self.paused = pause;
         self.failed = false;
@@ -314,19 +521,21 @@ mod tests {
         let mut prefs = Preferences::default();
         prefs.rules.countries.insert("DE".into());
         prefs.rules.networks.insert("2001:db8::/32".into());
-        let cfg = config(&server, &prefs, true);
+        let cfg = config(&server, &prefs, true, None);
         let inbounds = cfg["inbounds"].as_array().unwrap();
         assert_eq!(inbounds[0]["listen"], "0.0.0.0");
         assert_eq!(inbounds[1]["listen"], "0.0.0.0");
         let mut tun_prefs = prefs.clone();
         tun_prefs.tun = true;
-        let tun_cfg = config(&server, &tun_prefs, true);
+        let tun_cfg = config(&server, &tun_prefs, true, Some(18080));
         let tun_inbounds = tun_cfg["inbounds"].as_array().unwrap();
         assert_eq!(tun_inbounds[0]["tag"], "socks");
         assert_eq!(tun_inbounds[0]["listen"], "0.0.0.0");
         assert_eq!(tun_inbounds[1]["tag"], "http");
         assert_eq!(tun_inbounds[1]["listen"], "0.0.0.0");
-        assert_eq!(tun_inbounds[2]["tag"], "tun");
+        assert_eq!(tun_inbounds[2]["tag"], "api-in");
+        assert_eq!(tun_inbounds[3]["tag"], "tun");
+        assert!(tun_cfg.get("stats").is_some());
         let rules = cfg["routing"]["rules"].as_array().unwrap();
         assert_eq!(cfg["routing"]["domainStrategy"], "IPOnDemand");
         assert_eq!(rules[2]["ip"], json!(["geoip:de", "2001:db8::/32"]));
@@ -341,27 +550,33 @@ mod tests {
         };
         separate.rules.countries.insert("DE".into());
         separate.rules.direct.insert("example.com".into());
+        separate.rules.block_ads = true;
         separate.rules.bypass_apps.insert("chrome.exe".into());
         separate.rules.only_apps.insert("discord.exe".into());
         separate.rules.only_listed = false;
-        let bypass_cfg = config(&server, &separate, true).to_string();
+        let bypass_cfg = config(&server, &separate, true, None).to_string();
         assert!(bypass_cfg.contains("chrome"));
         assert!(!bypass_cfg.contains("discord"));
+        assert!(bypass_cfg.contains("doubleclick.net"));
         separate.rules.only_listed = true;
-        let only_cfg = config(&server, &separate, true).to_string();
+        let only_cfg = config(&server, &separate, true, None).to_string();
         assert!(only_cfg.contains("discord"));
         assert!(!only_cfg.contains("chrome"));
         separate.rules.ip_enabled = false;
         separate.rules.domains_enabled = false;
         separate.rules.apps_enabled = false;
-        let off_cfg = config(&server, &separate, true).to_string();
+        let off_cfg = config(&server, &separate, true, None).to_string();
         assert!(!off_cfg.contains("geoip:de"));
         assert!(!off_cfg.contains("domain:example.com"));
+        assert!(!off_cfg.contains("doubleclick.net"));
         assert!(!off_cfg.contains("discord"));
     }
 }
 /// Probe a URL through a disposable proxy. Never change OS routes or user settings.
 pub fn delay(folder: &Path, server: &Server, prefs: &Preferences) -> Result<u64, String> {
+    if prefs.ultra_low_usage {
+        return Err("Disabled in Ultra Low Usage mode.".into());
+    }
     let port = probe_port()?;
     let mut engine = Engine::default();
     let test = Preferences {
@@ -461,6 +676,15 @@ mod integration {
         sock.read_to_string(&mut reply).unwrap();
         assert!(reply.contains("passed"), "{reply} {:?}", engine.log(false));
         peer.join().unwrap();
+        let (traffic, delta) = engine.traffic();
+        assert!(
+            delta > 0 && traffic["downBytes"].as_u64().unwrap_or(0) > 0,
+            "No traffic recorded {traffic:?}"
+        );
+        assert_eq!(
+            engine.traffic_history("1m")["totalDownBytes"],
+            traffic["downBytes"]
+        );
         engine.stop(true);
         assert_eq!(engine.status()["phase"], "Paused");
         engine.start(&dir, &server, &prefs).unwrap();

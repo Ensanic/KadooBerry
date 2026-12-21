@@ -1,8 +1,6 @@
 package ir.kasra.kasrang.ui
 
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
@@ -38,8 +36,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -53,12 +49,9 @@ import ir.kasra.kasrang.core.LogBus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 
 @Composable
-fun LogScreen(onMessage: (String) -> Unit, onBack: () -> Unit) {
+fun LogScreen(onMessage: (String) -> Unit) {
     val p = LocalPalette.current
     val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()
@@ -72,7 +65,8 @@ fun LogScreen(onMessage: (String) -> Unit, onBack: () -> Unit) {
         }
     }
     Column(Modifier.fillMaxSize().padding(top = 18.dp)) {
-        ScreenTitle(t("log"), onBack = onBack) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Raw log", Modifier.weight(1f), color = p.text, style = KasraTypography.titleMedium)
             ToolbarButton(Icons.Filled.ContentCopy, t("copy")) {
                 clipboard.setText(AnnotatedString(LogBus.dump()))
                 onMessage("Log copied")
@@ -104,17 +98,18 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit) {
     val coreVersion by produceState("…") {
         value = withContext(Dispatchers.IO) { CoreManager.coreVersion() }
     }
-    val avatar by produceState<Bitmap?>(initialValue = null) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val conn = URL("https://avatars.githubusercontent.com/u/312432373?v=4")
-                    .openConnection() as HttpURLConnection
-                conn.connectTimeout = 10000
-                conn.inputStream.use { BitmapFactory.decodeStream(it) }
-            }.getOrNull()
+    val state = (context.applicationContext as ir.kasra.kasrang.KasraApp).state
+    var update by remember { mutableStateOf<ir.kasra.kasrang.core.UpdateInfo?>(null) }
+    update?.let { info ->
+        ToolDialog(if (info.updateAvailable) "Version ${info.latestVersion} available" else "Up to date", { update = null }) {
+            Hint("Installed version ${info.currentVersion}")
+            if (info.notes.isNotBlank()) Hint(info.notes)
+            ActionButton("Open release") {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.releaseUrl))) }
+                    .onFailure { onMessage("Could not open release") }
+            }
         }
     }
-
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 18.dp, bottom = 16.dp)
     ) {
@@ -131,19 +126,7 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit) {
                         .border(2.5.dp, p.accent.copy(alpha = 0.85f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    val bmp = avatar
-                    if (bmp != null) {
-                        Image(
-                            bmp.asImageBitmap(), null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        Image(
-                            painterResource(R.drawable.ic_logo), null,
-                            modifier = Modifier.size(72.dp)
-                        )
-                    }
+                    Image(painterResource(R.drawable.ic_logo), null, modifier = Modifier.size(72.dp))
                 }
                 Spacer(Modifier.height(16.dp))
                 Text("Kasra Borjloo", color = p.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
@@ -164,9 +147,12 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit) {
                         if (!checking) {
                             checking = true
                             scope.launch {
-                                val msg = withContext(Dispatchers.IO) { checkForUpdate() }
-                                checking = false
-                                onMessage(msg)
+                                try {
+                                    update = ir.kasra.kasrang.core.ServerTools.checkUpdate(
+                                        ir.kasra.kasrang.BuildConfig.VERSION_NAME, state.settings.ultraLowUsage, force = true)
+                                } catch (_: Exception) {
+                                    onMessage("Could not read GitHub Releases. Check connection and repository access.")
+                                } finally { checking = false }
                             }
                         }
                     }
@@ -186,34 +172,9 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit) {
             Text("Core: $coreVersion", color = p.muted, fontSize = 14.sp)
             Spacer(Modifier.height(14.dp))
             Text(
-                "KasraNG runs Xray-core (MPL 2.0) through AndroidLibXrayLite.",
+                "KasraNG runs Xray-core (MPL 2.0) through AndroidLibXrayLite. Flags by Twemoji contributors, CC BY 4.0.",
                 color = p.muted, fontSize = 13.5.sp, lineHeight = 20.sp
             )
         }
-    }
-}
-
-/** Checks GitHub releases of Kasra-Borjloo/KasraNG; handles missing repo gracefully. */
-private fun checkForUpdate(): String {
-    return try {
-        val conn = URL("https://api.github.com/repos/Kasra-Borjloo/KasraNG/releases/latest")
-            .openConnection() as HttpURLConnection
-        conn.connectTimeout = 10000
-        conn.readTimeout = 10000
-        conn.setRequestProperty("Accept", "application/vnd.github+json")
-        conn.setRequestProperty("User-Agent", "KasraNG/${ir.kasra.kasrang.BuildConfig.VERSION_NAME}")
-        when (conn.responseCode) {
-            200 -> {
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val tag = JSONObject(body).optString("tag_name", "")
-                val latest = tag.trimStart('v')
-                if (latest.isNotEmpty() && latest != "${ir.kasra.kasrang.BuildConfig.VERSION_NAME}") "Update available: $tag"
-                else "KasraNG is up to date (${ir.kasra.kasrang.BuildConfig.VERSION_NAME})"
-            }
-            404 -> "No releases published yet"
-            else -> "Update check failed (${conn.responseCode})"
-        }
-    } catch (e: Exception) {
-        "Update check failed: ${e.message}"
     }
 }

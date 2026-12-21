@@ -1,0 +1,5 @@
+<resources>
+    <string name="widget_name">KasraNG</string>
+    <string name="widget_connect">Connect</string>
+    <string name="widget_pause">Pause 15 min</string>
+</resources>

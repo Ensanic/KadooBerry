@@ -56,6 +56,11 @@ internal fun DomainRules(s: Settings) {
                 )
             }
         }
+        if (s.domainRulesEnabled) item {
+            ToggleRow("Block ads and trackers", "Use the bundled domain list. Reconnect to apply.", s.blockAds, false) {
+                s.updateBlockAds(it)
+            }
+        }
         item { SegmentedControl(listOf("Direct", "Block"), if (block) 1 else 0) { block = it == 1 } }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -98,7 +103,7 @@ internal fun DomainRules(s: Settings) {
         }
         items(entries.sorted(), key = { it }) { domain ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(domain, Modifier.weight(1f), color = p.text)
+                Text(domain, Modifier.weight(1f), color = if (block) p.danger else p.success)
                 ToolbarButton(Icons.Rounded.Close, "Remove $domain") {
                     s.applyPreset(if (block) rules.copy(blocked = entries - domain) else rules.copy(direct = entries - domain))
                 }

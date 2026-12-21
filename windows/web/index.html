@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>KasraNG</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="dashboard.css">
+  <script defer src="flags.js"></script>
+  <script defer src="dashboard.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -26,7 +29,7 @@
       <button data-go="settings"><i data-icon="settings"></i>Settings</button>
     </nav>
     <div class="bottom">
-      <button data-go="log"><i data-icon="log"></i>Activity log</button>
+      <button data-go="log"><i data-icon="log"></i>Activity</button>
       <div class="statusline"><span class="dot"></span><span id="side-status">Disconnected</span></div>
     </div>
   </aside>
@@ -34,7 +37,11 @@
     <div class="wrap">
       <header>
         <h1 id="page-title">Home</h1>
-        <button data-import class="secondary"><i data-icon="plus"></i>Import</button>
+        <div class="tools" id="header-actions">
+          <button id="mini" class="bare" title="Floating dashboard" aria-label="Floating dashboard"><i data-icon="mini"></i></button>
+          <button id="profiles" class="secondary"><i data-icon="profiles"></i>Profiles</button>
+          <button data-import class="secondary"><i data-icon="plus"></i>Import</button>
+        </div>
       </header>
       <section id="home">
         <div class="scene">
@@ -105,10 +112,24 @@
             </div>
           </div>
         </div>
+        <div id="timed-pause" hidden></div>
         <div class="metrics">
           <div class="metric"><span class="medal"><i data-icon="clock"></i></span><div><span>Session time</span><strong id="elapsed">00:00:00</strong></div></div>
           <div class="metric"><span class="medal"><i data-icon="signal"></i></span><div class="grow"><span id="latency-label">TCP latency</span><strong id="latency">— ms</strong></div><button class="bare" id="test-one" title="Test latency" aria-label="Test latency"><i data-icon="refresh"></i></button></div>
         </div>
+        <section id="meter" class="panel" hidden>
+          <div class="between"><div class="rates">
+            <div class="down">↓ Download<strong id="rx"></strong></div>
+            <div class="up">↑ Upload<strong id="tx"></strong></div>
+          </div><div class="ranges" aria-label="Traffic history">
+            <button data-range="1m" aria-pressed="true">1m</button>
+            <button data-range="5m">5m</button>
+            <button data-range="session">Session</button>
+          </div></div>
+          <canvas id="chart" height="100" aria-label="Download and upload history"></canvas>
+          <div class="between chart-info"><span id="totals"></span><span id="peaks"></span></div>
+        </section>
+        <button class="wide" id="home-budget" hidden></button>
         <div class="pair">
           <div>
             <h3>Server</h3>
@@ -125,7 +146,7 @@
             </div>
           </div>
         </div>
-        <p class="note" id="mode-help"></p>
+        <div class="between"><p class="note" id="mode-help"></p><button id="lan" class="plain">LAN details</button></div>
       </section>
 
       <section id="servers" hidden>
@@ -145,6 +166,8 @@
       </section>
 
       <section id="split" hidden>
+        <div class="between summary"><div id="active-rules"></div>
+        <button id="simulate" class="secondary">Test route</button></div>
         <div class="segments tabs">
           <button data-tab="destinations"><i data-icon="globe"></i>IP ranges</button>
           <button data-tab="domains"><i data-icon="route"></i>Domains</button>
@@ -178,6 +201,7 @@
             <label class="tools switch"><input type="checkbox" id="domains-enabled" aria-label="Enable domain routing"></label>
           </div>
           <div id="domains-body">
+            <label class="tools switch"><input id="block-ads" type="checkbox">Block ads and trackers</label>
             <form id="domain-form" class="tools">
               <input id="domain" placeholder="example.com" aria-label="Domain" required>
               <select id="domain-action" aria-label="Rule"><option value="direct">Direct</option><option value="blocked">Block</option></select>
@@ -233,6 +257,16 @@
           <div class="segments tabs"><button data-theme-choice="system"><i data-icon="monitor"></i>System</button><button data-theme-choice="light"><i data-icon="sun"></i>Light</button><button data-theme-choice="dark"><i data-icon="moon"></i>Dark</button></div>
         </div>
         <div class="panel">
+          <h3><i data-icon="signal"></i>Data and automation</h3>
+          <label class="tools switch"><input type="checkbox" id="ultraLowUsage">Ultra Low Usage</label>
+          <p class="note">Pauses speed tracking, budgets, latency tests, failover and scheduled refresh. Changing this setting restarts an active connection.</p>
+          <label class="tools switch"><input type="checkbox" id="autoFailover">Switch servers if the connection drops</label>
+          <div class="tools"><label for="subAutoRefreshHours">Refresh subscriptions</label>
+            <select id="subAutoRefreshHours"><option value="0">Manually</option><option value="6">Every 6 hours</option><option value="12">Every 12 hours</option><option value="24">Daily</option></select>
+          </div>
+          <label class="tools switch"><input type="checkbox" id="systemProxy">Use Windows system proxy in local proxy mode</label>
+        </div>
+        <div class="panel">
           <h3><i data-icon="router"></i>Network</h3>
           <p>Listens on all interfaces (0.0.0.0 / LAN) in both TUN and local proxy modes. HTTP uses the next port after SOCKS5.</p>
           <form id="port-form">
@@ -254,6 +288,11 @@
           <div class="tools"><label for="timer">Disconnect timer</label><select id="timer"><option value="0">Off</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option></select></div>
           <p class="note">Starts on each connection or resume. Traffic can go directly after the timer ends.</p>
         </div>
+        <div class="panel">
+          <h3>Encrypted backup</h3>
+          <p>Move servers, subscriptions, routing rules, profiles and budgets between Windows and Android.</p>
+          <div class="tools"><button id="backup" class="secondary">Save backup</button><button id="restore" class="plain">Restore from file</button></div>
+        </div>
         <div class="panel about">
           <svg class="logo" viewBox="0 0 64 64" width="44" height="44" fill="none" aria-hidden="true">
             <rect class="logo-bg" x="2" y="2" width="60" height="60" rx="14" fill="#0B0B0E"/>
@@ -264,17 +303,24 @@
           <div>
             <h3>KasraNG for Windows 1.2.4</h3>
             <p>Profiles are encrypted with your Windows account. This client uses a local Xray executable.</p>
-            <p class="note">IP geolocation by DB-IP.com, CC BY 4.0. December 2026 data converted to CIDR ranges.</p>
+            <p class="note">IP geolocation by DB-IP.com, CC BY 4.0. December 2026 data converted to CIDR ranges. Flags by Twemoji contributors, CC BY 4.0.</p>
+            <button class="secondary" id="updates">Check for updates</button>
           </div>
         </div>
       </section>
       <section id="log" hidden>
+        <div class="segments tabs"><button data-activity="timeline">Timeline</button><button data-activity="health">Health</button><button data-activity="raw">Log</button></div>
         <div class="tools"><button id="refresh-log" class="secondary"><i data-icon="refresh"></i>Refresh</button><button id="clear-log" class="plain"><i data-icon="trash"></i>Clear</button></div>
-        <pre id="lines"></pre>
+        <div id="events"></div>
+        <pre id="lines" hidden></pre>
       </section>
     </div>
   </main>
 
+  <dialog id="sheet" aria-labelledby="sheet-title">
+    <div class="between"><h2 id="sheet-title"></h2><button class="bare" id="close-sheet" aria-label="Close"><i data-icon="close"></i></button></div>
+    <div id="sheet-body"></div><p role="alert" class="error" id="sheet-error"></p>
+  </dialog>
   <dialog id="import-dialog">
     <form id="import-form">
       <div class="dialog-head"><span class="medal"><i data-icon="import"></i></span><h2>Import servers</h2></div>

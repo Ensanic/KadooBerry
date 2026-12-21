@@ -89,6 +89,16 @@ class Settings(context: Context) {
         private set
     var verboseLog by mutableStateOf(prefs.getBoolean("verboseLog", false))
         private set
+    var ultraLowUsage by mutableStateOf(prefs.getBoolean("ultraLowUsage", false))
+        private set
+    var blockAds by mutableStateOf(prefs.getBoolean("blockAds", false))
+        private set
+    var autoFailover by mutableStateOf(prefs.getBoolean("autoFailover", false))
+        private set
+    var subAutoRefreshHours by mutableStateOf(prefs.getInt("subAutoRefreshHours", 0))
+        private set
+    var lastSubAutoRefreshMs by mutableStateOf(prefs.getLong("lastSubAutoRefreshMs", 0L))
+        private set
     private var selectedId by mutableStateOf(prefs.getString("selectedServer", null))
     var selectedServerId: String?
         get() = selectedId
@@ -130,4 +140,16 @@ class Settings(context: Context) {
     fun updateBlockQuic(v: Boolean) { blockQuic = v; prefs.edit().putBoolean("blockQuic", v).apply() }
     fun updateIpv6(v: Boolean) { ipv6 = v; prefs.edit().putBoolean("ipv6", v).apply() }
     fun updateVerboseLog(v: Boolean) { verboseLog = v; prefs.edit().putBoolean("verboseLog", v).apply() }
+    fun updateUltraLowUsage(v: Boolean) { ultraLowUsage = v; prefs.edit().putBoolean("ultraLowUsage", v).apply() }
+    fun updateBlockAds(v: Boolean) { blockAds = v; prefs.edit().putBoolean("blockAds", v).apply() }
+    fun updateAutoFailover(v: Boolean) { autoFailover = v; prefs.edit().putBoolean("autoFailover", v).apply() }
+    fun updateSubAutoRefreshHours(hours: Int) {
+        require(hours in listOf(0, 6, 12, 24)) { "Use 0, 6, 12, or 24 hours." }
+        subAutoRefreshHours = hours
+        prefs.edit().putInt("subAutoRefreshHours", hours).apply()
+    }
+    fun markSubAutoRefreshed(nowMs: Long = System.currentTimeMillis()) {
+        lastSubAutoRefreshMs = nowMs
+        prefs.edit().putLong("lastSubAutoRefreshMs", nowMs).apply()
+    }
 }

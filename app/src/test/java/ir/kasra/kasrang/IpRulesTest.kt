@@ -139,4 +139,120 @@ class IpRulesTest {
         s.updateSplitMode(ir.kasra.kasrang.data.SplitMode.ONLY_LISTED)
         assertEquals(setOf("com.only.app"), s.splitApps)
     }
+
+    @Test fun ultraLowUsageAdBlockAndServerTools() {
+        val app = RuntimeEnvironment.getApplication()
+        val s = Settings(app)
+        val srv = testServer("Alpha").copy(
+            outboundJson = """{"protocol":"socks","settings":{"servers":[{"address":"example.invalid","port":1080}]}}""",
+        )
+
+        // Ad blocking adds geosite:category-ads-all when enabled
+        s.updateBlockAds(true)
+        val adCfg = XrayConfig.build(srv, s, ConnMode.TUN)
+        assertTrue(adCfg.contains("geosite:category-ads-all"))
+        assertTrue(adCfg.contains("\"stats\""))
+
+        // Ultra Low Usage disables stats in Xray config and blocks traffic polling
+        s.updateUltraLowUsage(true)
+        val lowCfg = XrayConfig.build(srv, s, ConnMode.TUN)
+        assertFalse(lowCfg.contains("\"stats\""))
+        val traffic = ir.kasra.kasrang.core.CoreManager.queryTraffic(s)
+        assertFalse(traffic.enabled)
+        assertTrue(traffic.ultraLowUsage)
+
+        // Server edit, duplicate, share link export, and LAN info
+        val edited = ir.kasra.kasrang.core.ServerTools.editServer(
+            srv,
+            ir.kasra.kasrang.core.ServerEdit(
+                id = srv.id, name = "Renamed", notes = "Home node",
+                address = "198.51.100.10", port = 8443,
+            ),
+        )
+        assertEquals("Renamed", edited.name)
+        assertEquals("Home node", edited.notes)
+        assertEquals("198.51.100.10", edited.address)
+        assertEquals(8443, edited.port)
+        val link = ir.kasra.kasrang.core.ServerTools.exportShareLink(edited)
+        assertTrue(link.contains("198.51.100.10:8443"))
+        val copy = ir.kasra.kasrang.core.ServerTools.duplicateServer(edited)
+        assertNotEquals(edited.id, copy.id)
+        assertTrue(copy.name.endsWith("(Copy)"))
+        val lan = ir.kasra.kasrang.core.ServerTools.lanInfo(10808)
+        assertEquals(10808, lan.socksPort)
+        assertEquals(10809, lan.httpPort)
+        assertTrue(ir.kasra.kasrang.core.ServerTools.isNewer("1.2.5", "1.2.4"))
+        assertFalse(ir.kasra.kasrang.core.ServerTools.isNewer("1.2.4", "1.2.4"))
+    }
+
+    @Test fun profilesBudgetsSimulatorHealthTimelineAndPortableBackup() = kotlinx.coroutines.runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val state = ir.kasra.kasrang.core.AppState(app)
+        val s = state.settings
+        s.updateEncryptServers(false)
+        s.applyPreset(ir.kasra.kasrang.core.RoutePreset(setOf("DE"), setOf("198.51.100.0/24"), setOf("example.org"), setOf("ads.test")))
+
+        // Route simulator
+        assertEquals("block", ir.kasra.kasrang.core.RouteSimulator.simulate("sub.ads.test", s).action)
+        assertEquals("direct", ir.kasra.kasrang.core.RouteSimulator.simulate("example.org", s).action)
+        assertEquals("direct", ir.kasra.kasrang.core.RouteSimulator.simulate("198.51.100.5", s).action)
+        assertEquals("direct", ir.kasra.kasrang.core.RouteSimulator.simulate("192.168.1.5", s).action)
+        assertEquals("proxy", ir.kasra.kasrang.core.RouteSimulator.simulate("8.8.8.8", s).action)
+
+        // Data budgets (80% warn, 100% limit)
+        val budget = state.features.setBudget("srv-1", 100, true)
+        assertEquals(100L * 1024L * 1024L, budget.limitBytes)
+        assertEquals(ir.kasra.kasrang.core.BudgetEvent.NONE, state.features.recordBudgetDelta("srv-1", 50L * 1024L * 1024L))
+        assertEquals(ir.kasra.kasrang.core.BudgetEvent.WARN_80, state.features.recordBudgetDelta("srv-1", 35L * 1024L * 1024L))
+        assertEquals(ir.kasra.kasrang.core.BudgetEvent.LIMIT_100, state.features.recordBudgetDelta("srv-1", 20L * 1024L * 1024L))
+
+        // Connection profiles
+        state.applyConnectionProfile("preset-low-data")
+        assertTrue(state.settings.ultraLowUsage)
+        assertTrue(state.settings.blockAds)
+
+        // Health + timeline + traffic history
+        state.features.recordPing("srv-1", 40L)
+        state.features.recordPing("srv-1", 60L)
+        state.features.recordConnect("srv-1", true)
+        val srv = testServer("Alpha").copy(
+            id = "srv-1",
+            outboundJson = """{"protocol":"socks","settings":{"servers":[{"address":"example.invalid","port":1080}]}}""",
+        )
+        state.servers.add(srv)
+        val health = state.features.serverHealth(listOf(srv)).single()
+        assertEquals(50L, health.avgMs)
+        assertEquals(20L, health.jitterMs)
+        assertEquals(100, health.successRate)
+        state.features.timeline.record("connected", "srv-1", "Alpha", "ok")
+        assertEquals(1, state.features.timeline.list().size)
+
+        // Encrypted portable backup round-trip & wrong-password rejection
+        state.select(srv)
+        s.updateDirectCountries(setOf("DE"))
+        state.features.saveProfile(ir.kasra.kasrang.core.ConnectionProfile.fromCurrent("Example", "custom", s))
+        val backup = state.exportPortableBackup("pass1234")
+        val fixture = java.io.File("build/test-backups/android.json")
+        fixture.parentFile?.mkdirs()
+        fixture.writeText(backup)
+        assertTrue(backup.contains("kasrang-backup"))
+        assertThrows(IllegalArgumentException::class.java) {
+            ir.kasra.kasrang.core.PortableBackup.decrypt("wrongpass", backup)
+        }
+        state.servers.clear()
+        state.features.restore(emptyList(), emptyMap())
+        state.importPortableBackup("pass1234", backup)
+        assertEquals(setOf("DE"), state.features.customProfiles().single().directCountries)
+        assertEquals(105L * 1024 * 1024, state.features.budgets()["srv-1"]?.usedBytes)
+        assertTrue(state.features.budgets().getValue("srv-1").reached100)
+        System.getenv("KASRANG_WINDOWS_FIXTURE")?.let { path ->
+            state.importPortableBackup("pass1234", java.io.File(path).readText())
+            assertEquals("srv-1", state.selected()?.id)
+            assertEquals("Windows round trip", state.features.customProfiles().single().name)
+            assertEquals(setOf("DE"), state.features.customProfiles().single().directCountries)
+            assertEquals(105L * 1024 * 1024, state.features.budgets()["srv-1"]?.usedBytes)
+        }
+        assertEquals(1, state.servers.size)
+        assertEquals("Alpha", state.servers[0].name)
+    }
 }

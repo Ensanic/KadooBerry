@@ -35,6 +35,25 @@ class SessionServiceTest {
         assertEquals(phase, session.phase)
     }
 
+    @Test fun homeWidgetShowsLocalFlagAndSessionActions() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication() as KasraApp
+        val server = testServer("🇮🇷 Tehran")
+        app.state.servers.add(server)
+        app.state.select(server)
+        fun widget() = ir.kasra.kasrang.service.KasraWidgetProvider.buildViews(app)
+            .apply(app, android.widget.FrameLayout(app))
+        val idle = widget()
+        assertEquals("Tehran", idle.findViewById<android.widget.TextView>(R.id.widget_server).text)
+        assertNotNull(idle.findViewById<android.widget.ImageView>(R.id.widget_flag).drawable)
+        assertEquals(android.view.View.GONE, idle.findViewById<android.view.View>(R.id.widget_pause).visibility)
+        session = Session(Phase.Connected, server, ConnMode.TUN, System.currentTimeMillis())
+        val connected = widget()
+        assertEquals("Disconnect", connected.findViewById<android.widget.Button>(R.id.widget_toggle).text)
+        assertEquals("Pause 15 min", connected.findViewById<android.widget.Button>(R.id.widget_pause).text)
+        session = Session(Phase.Paused, server, ConnMode.TUN)
+        assertEquals("Resume", widget().findViewById<android.widget.Button>(R.id.widget_pause).text)
+    }
+
     @Test fun vpnNotificationControls() {
         exercise(Robolectric.buildService(KasraVpnService::class.java).create().get(), ConnMode.TUN)
     }

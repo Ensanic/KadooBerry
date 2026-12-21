@@ -4,7 +4,14 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val bundleFlags by tasks.registering(Sync::class) {
+    from(rootProject.file("windows/web/flags"))
+    into(layout.buildDirectory.dir("generated/flagAssets/flags"))
+}
+tasks.named("preBuild").configure { dependsOn(bundleFlags) }
+
 android {
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/flagAssets"))
     namespace = "ir.kasra.kasrang"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
@@ -64,6 +71,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("org.yaml:snakeyaml:2.2")
     // Xray-core via AndroidLibXrayLite (downloaded by scripts/download-core.sh, not committed)
     implementation(files("libs/libv2ray.aar"))

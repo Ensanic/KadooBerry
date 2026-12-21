@@ -120,8 +120,10 @@ internal fun DestinationRules(settings: Settings) {
                     }.padding(horizontal = 20.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(country.code, color = p.accent, modifier = Modifier.width(40.dp),
-                    style = KasraTypography.labelLarge)
+                Flag(country.code, Modifier.width(40.dp).height(30.dp)) {
+                    Text(country.code, color = p.accent, modifier = Modifier.width(40.dp), style = KasraTypography.labelLarge)
+                }
+                Spacer(Modifier.width(6.dp))
                 Column(Modifier.weight(1f)) {
                     Text(country.name, color = p.text, style = KasraTypography.titleMedium)
                     Text("%,d ranges".format(country.prefixes), color = p.muted,

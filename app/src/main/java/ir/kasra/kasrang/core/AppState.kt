@@ -15,6 +15,7 @@ import java.net.URL
 /** Single source of truth for servers/subscriptions; persists via Store. */
 class AppState(context: Context) {
     val settings = Settings(context)
+    val features = FeatureStore(context)
     private val store = Store(context)
     val servers = mutableStateListOf<ServerConfig>()
     val subscriptions = mutableStateListOf<Subscription>()
@@ -56,6 +57,160 @@ class AppState(context: Context) {
         servers.remove(server)
         settings.updateFavorites(settings.favorites - server.id)
         if (settings.selectedServerId == server.id) settings.selectedServerId = servers.firstOrNull()?.id
+        persist()
+    }
+
+    suspend fun updateServer(edit: ServerEdit) {
+        val idx = servers.indexOfFirst { it.id == edit.id }
+        require(idx >= 0) { "Unknown server." }
+        servers[idx] = ServerTools.editServer(servers[idx], edit)
+        persist()
+    }
+
+    suspend fun duplicateServer(server: ServerConfig): ServerConfig {
+        val copy = ServerTools.duplicateServer(server)
+        servers.add(copy)
+        persist()
+        return copy
+    }
+
+    /** Picks the next available server for auto-failover (returns null if disabled or Ultra Low Usage is on). */
+    fun nextFailoverServer(currentId: String?): ServerConfig? {
+        if (!settings.autoFailover || settings.ultraLowUsage || servers.size < 2) return null
+        val list = servers.toList()
+        val idx = list.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+        return list[(idx + 1) % list.size]
+    }
+
+    /** Refreshes all subscriptions if the configured interval has elapsed (skipped in Ultra Low Usage mode). */
+    suspend fun refreshDueSubscriptions(): Int {
+        val hours = settings.subAutoRefreshHours
+        if (hours <= 0 || settings.ultraLowUsage || subscriptions.isEmpty()) return 0
+        val dueMs = hours * 3_600_000L
+        val now = System.currentTimeMillis()
+        if (now - settings.lastSubAutoRefreshMs < dueMs) return 0
+        var updated = 0
+        for (sub in subscriptions.toList()) {
+            val (count, err) = refreshSubscription(sub)
+            if (err == null && count > 0) updated++
+        }
+        settings.markSubAutoRefreshed(now)
+        return updated
+    }
+
+    fun applyConnectionProfile(id: String) {
+        val p = features.findProfile(id) ?: throw IllegalArgumentException("Unknown profile.")
+        p.serverId?.let { sid -> servers.firstOrNull { it.id == sid }?.let { select(it) } }
+        settings.updateMode(if (p.tun) ir.kasra.kasrang.data.ConnMode.TUN else ir.kasra.kasrang.data.ConnMode.LOCAL_PROXY)
+        settings.updateUltraLowUsage(p.ultraLowUsage)
+        settings.updateBlockAds(p.blockAds)
+        settings.updateBlockQuic(p.blockQuic)
+        settings.updateIpv6(p.ipv6)
+        settings.updateDns(p.dns)
+        settings.updateTimer(p.timerMinutes)
+        settings.updateIpRulesEnabled(p.ipRulesEnabled)
+        settings.updateDomainRulesEnabled(p.domainRulesEnabled)
+        settings.applyPreset(RoutePreset(p.directCountries, p.directNetworks, p.directDomains, p.blockedDomains))
+    }
+
+    fun widgetSnapshot(): WidgetSnapshot {
+        val s = ConnectionController.session
+        val srv = s.server ?: selected()
+        val traffic = if (s.phase == Phase.Connected && !settings.ultraLowUsage)
+            features.trafficHistory.latest() else null
+        val elapsed = if (s.phase == Phase.Connected && s.since > 0L) (System.currentTimeMillis() - s.since) / 1000L else 0L
+        val budgetPct = srv?.id?.let { features.budgets()[it] }?.takeIf { it.enabled && it.limitBytes > 0L }?.percent
+        return WidgetSnapshot(
+            phase = s.phase,
+            serverName = srv?.name.orEmpty(),
+            elapsedSec = elapsed,
+            upBps = traffic?.upBps ?: 0L,
+            downBps = traffic?.downBps ?: 0L,
+            resumeAtMs = s.resumeAtMs,
+            ultraLowUsage = settings.ultraLowUsage,
+            budgetPercent = budgetPct,
+        )
+    }
+
+    fun exportPortableBackup(password: String): String = PortableBackup.export(password, this)
+
+    suspend fun importPortableBackup(password: String, envelopeJson: String) {
+        val root = withContext(Dispatchers.Default) { PortableBackup.decrypt(password, envelopeJson) }
+        require(root.getInt("version") == 1)
+        require(!ConnectionController.session.active) { "Disconnect before restoring." }
+        val prefs = root.getJSONObject("preferences")
+        require(prefs.optInt("port", 10808) in 1024..65534)
+        val newProfiles = root.optJSONArray("profiles")?.let { arr ->
+            List(arr.length()) { ConnectionProfile.fromJson(arr.getJSONObject(it)) }
+        }.orEmpty()
+        val budgets = root.optJSONObject("budgets")
+        val restored = budgets?.keys()?.asSequence()?.associateWith { key ->
+            DataBudget.fromJson(budgets.getJSONObject(key))
+        }.orEmpty()
+        val newServers = mutableListOf<ServerConfig>()
+        val favs = mutableSetOf<String>()
+        val sa = root.getJSONArray("servers")
+        if (sa.length() > 0) {
+            for (i in 0 until sa.length()) {
+                val o = sa.getJSONObject(i)
+                val ob = o.getJSONObject("outbound")
+                val id = o.optString("id", java.util.UUID.randomUUID().toString())
+                if (o.optBoolean("favorite", false)) favs += id
+                newServers += ServerConfig(
+                    id = id,
+                    name = o.optString("name", "Server"),
+                    protocol = ob.optString("protocol", "VLESS").uppercase(),
+                    address = o.optString("host", o.optString("address")),
+                    port = o.optInt("port", 443),
+                    summary = "",
+                    outboundJson = ob.toString(),
+                    group = o.optString("group"),
+                    notes = o.optString("notes"),
+                )
+            }
+        }
+        val newSubs = mutableListOf<Subscription>()
+        root.optJSONObject("subscriptions")?.let { subsObj ->
+            for (name in subsObj.keys()) {
+                newSubs += Subscription(name, subsObj.getString(name), System.currentTimeMillis())
+            }
+        }
+        servers.clear(); servers.addAll(newServers)
+        subscriptions.clear(); subscriptions.addAll(newSubs)
+        settings.updateFavorites(favs)
+        settings.selectedServerId = newServers.firstOrNull { it.id == root.optString("selected") }?.id ?: newServers.firstOrNull()?.id
+        root.optJSONObject("preferences")?.let { p ->
+            if (p.has("dns")) settings.updateDns(p.getString("dns"))
+            if (p.has("ipv6")) settings.updateIpv6(p.getBoolean("ipv6"))
+            if (p.has("blockQuic")) settings.updateBlockQuic(p.getBoolean("blockQuic"))
+            if (p.has("verbose")) settings.updateVerboseLog(p.getBoolean("verbose"))
+            if (p.has("autoConnect")) settings.updateConnectAutomatically(p.getBoolean("autoConnect"))
+            if (p.has("timer")) settings.updateTimer(p.getInt("timer"))
+            if (p.has("pingUrl")) settings.updatePingUrl(p.getString("pingUrl"))
+            if (p.has("tun")) settings.updateMode(if (p.getBoolean("tun")) ir.kasra.kasrang.data.ConnMode.TUN else ir.kasra.kasrang.data.ConnMode.LOCAL_PROXY)
+            if (p.has("port")) settings.updateProxyPort(p.getInt("port"))
+            if (p.has("ultraLowUsage")) settings.updateUltraLowUsage(p.getBoolean("ultraLowUsage"))
+            if (p.has("autoFailover")) settings.updateAutoFailover(p.getBoolean("autoFailover"))
+            if (p.has("subAutoRefreshHours")) {
+                val h = p.getInt("subAutoRefreshHours")
+                if (h in listOf(0, 6, 12, 24)) settings.updateSubAutoRefreshHours(h)
+            }
+            p.optJSONObject("rules")?.let { r ->
+                if (r.has("ipEnabled")) settings.updateIpRulesEnabled(r.getBoolean("ipEnabled"))
+                if (r.has("domainsEnabled")) settings.updateDomainRulesEnabled(r.getBoolean("domainsEnabled"))
+                if (r.has("blockAds")) settings.updateBlockAds(r.getBoolean("blockAds"))
+                fun arrSet(key: String) = r.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
+                if (r.has("androidSplitMode")) {
+                    settings.updateBypassApps(arrSet("androidBypassApps"))
+                    settings.updateOnlyApps(arrSet("androidOnlyApps"))
+                    settings.updateSplitMode(ir.kasra.kasrang.data.SplitMode.entries.firstOrNull {
+                        it.name == r.optString("androidSplitMode")
+                    } ?: ir.kasra.kasrang.data.SplitMode.OFF)
+                }
+                settings.applyPreset(RoutePreset(arrSet("countries"), arrSet("networks"), arrSet("direct"), arrSet("blocked")))
+            }
+        }
+        features.restore(newProfiles, restored)
         persist()
     }
 

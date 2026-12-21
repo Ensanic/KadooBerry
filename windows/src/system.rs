@@ -1,8 +1,11 @@
-use crate::{Request, Shared};
+use crate::{subscriptions, Request, Shared};
 use serde::Serialize;
+use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap},
+    net::UdpSocket,
     path::Path,
+    time::{Duration, Instant},
 };
 use tauri::{
     menu::{Menu, MenuItem},
@@ -13,6 +16,9 @@ use windows_sys::{
     core::BOOL,
     Win32::{
         Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, LPARAM},
+        Networking::WinInet::{
+            InternetSetOptionW, INTERNET_OPTION_REFRESH, INTERNET_OPTION_SETTINGS_CHANGED,
+        },
         System::Diagnostics::ToolHelp::{
             CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
             TH32CS_SNAPPROCESS,
@@ -144,6 +150,35 @@ pub fn running_apps() -> Result<Vec<RunningApp>, String> {
     Ok(apps)
 }
 
+pub fn save_backup_file(data: &str) -> Result<bool, String> {
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        CommDlgExtendedError, GetSaveFileNameW, OFN_OVERWRITEPROMPT,
+    };
+    let mut buffer = vec![0u16; 32768];
+    for (out, ch) in buffer.iter_mut().zip("KasraNG-backup.json".encode_utf16()) {
+        *out = ch;
+    }
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.lpstrFilter = windows_sys::w!("Encrypted backup (*.json)\0*.json\0");
+    ofn.lpstrDefExt = windows_sys::w!("json");
+    ofn.lpstrFile = buffer.as_mut_ptr();
+    ofn.nMaxFile = buffer.len() as u32;
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
+    if unsafe { GetSaveFileNameW(&mut ofn) } == 0 {
+        if unsafe { CommDlgExtendedError() } != 0 {
+            return Err("Could not open the save dialog.".into());
+        }
+        return Ok(false);
+    }
+    let end = buffer
+        .iter()
+        .position(|ch| *ch == 0)
+        .ok_or("Invalid file path.")?;
+    std::fs::write(String::from_utf16_lossy(&buffer[..end]), data).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
 pub fn browse_app() -> Result<Option<String>, String> {
     let filter: Vec<u16> = "Applications (*.exe)\0*.exe\0All Files (*.*)\0*.*\0\0"
         .encode_utf16()
@@ -266,6 +301,165 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+pub fn lan_info(port: u16) -> Value {
+    let ip = UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            s.connect("1.1.1.1:80")?;
+            s.local_addr()
+        })
+        .map(|addr| addr.ip().to_string())
+        .unwrap_or_else(|_| "127.0.0.1".to_owned());
+    let http_port = port.saturating_add(1);
+    json!({
+        "ip": ip,
+        "socksPort": port,
+        "httpPort": http_port,
+        "socksUrl": format!("socks5://{ip}:{port}"),
+        "httpUrl": format!("http://{ip}:{http_port}"),
+    })
+}
+
+// Only undo values we wrote, and leave later changes made in Windows Settings alone.
+pub struct SystemProxy {
+    key: RegKey,
+    changes: Vec<(&'static str, Option<winreg::RegValue>, winreg::RegValue)>,
+}
+
+impl SystemProxy {
+    pub fn enable(http_port: u16) -> std::io::Result<Self> {
+        use winreg::types::ToRegValue;
+        let key = RegKey::predef(HKEY_CURRENT_USER)
+            .create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")?
+            .0;
+        let mut proxy = Self {
+            key,
+            changes: Vec::new(),
+        };
+        for (name, value) in [
+            (
+                "ProxyServer",
+                format!("127.0.0.1:{http_port}").to_reg_value(),
+            ),
+            (
+                "ProxyOverride",
+                "localhost;127.*;10.*;172.16.*;192.168.*;<local>".to_reg_value(),
+            ),
+            ("ProxyEnable", 1u32.to_reg_value()),
+        ] {
+            let previous = match proxy.key.get_raw_value(name) {
+                Ok(value) => Some(value),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e),
+            };
+            proxy.key.set_raw_value(name, &value)?;
+            proxy.changes.push((name, previous, value));
+        }
+        notify_proxy_change();
+        Ok(proxy)
+    }
+}
+
+impl Drop for SystemProxy {
+    fn drop(&mut self) {
+        if let Some((name, _, server)) = self.changes.first() {
+            if self.key.get_raw_value(*name).as_ref().ok() != Some(server) {
+                return;
+            }
+        }
+        for (name, previous, ours) in self.changes.drain(..).rev() {
+            if self.key.get_raw_value(name).ok() == Some(ours) {
+                let _ = match previous {
+                    Some(value) => self.key.set_raw_value(name, &value),
+                    None => self.key.delete_value(name),
+                };
+            }
+        }
+        notify_proxy_change();
+    }
+}
+
+fn notify_proxy_change() {
+    unsafe {
+        InternetSetOptionW(
+            std::ptr::null_mut(),
+            INTERNET_OPTION_SETTINGS_CHANGED,
+            std::ptr::null_mut(),
+            0,
+        );
+        InternetSetOptionW(
+            std::ptr::null_mut(),
+            INTERNET_OPTION_REFRESH,
+            std::ptr::null_mut(),
+            0,
+        );
+    }
+}
+
+fn parse_semver(v: &str) -> (u32, u32, u32) {
+    let mut parts = v.trim().trim_start_matches('v').split('.');
+    let major = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    let minor = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    let patch = parts
+        .next()
+        .and_then(|p| p.split('-').next())
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(0);
+    (major, minor, patch)
+}
+
+pub fn check_update(current: &str) -> Result<Value, String> {
+    let client = reqwest::blocking::Client::builder()
+        .https_only(true)
+        .user_agent(format!("KasraNG/{current}"))
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|_| "TLS unavailable.")?;
+    let text = client
+        .get("https://api.github.com/repos/Kasra-Borjloo/KasraNG/releases/latest")
+        .send()
+        .and_then(|r| r.error_for_status())
+        .and_then(|r| r.text())
+        .map_err(|_| "Could not check for updates.")?;
+    let body: Value = serde_json::from_str(&text).map_err(|_| "Invalid release response.")?;
+    let tag = body["tag_name"].as_str().unwrap_or(current);
+    let latest = tag.trim_start_matches('v');
+    let available = parse_semver(latest) > parse_semver(current);
+    Ok(json!({
+        "currentVersion": current,
+        "latestVersion": latest,
+        "updateAvailable": available,
+        "releaseUrl": body["html_url"].as_str().unwrap_or("https://github.com/Kasra-Borjloo/KasraNG/releases"),
+        "notes": body["body"].as_str().unwrap_or(""),
+    }))
+}
+
+pub fn toggle_mini_window(app: &AppHandle, show: Option<bool>) -> Result<bool, String> {
+    if let Some(win) = app.get_webview_window("mini") {
+        let should_show = show.unwrap_or_else(|| !win.is_visible().unwrap_or(false));
+        if should_show {
+            let _ = win.show();
+            let _ = win.set_focus();
+        } else {
+            let _ = win.hide();
+        }
+        return Ok(should_show);
+    }
+    if show == Some(false) {
+        return Ok(false);
+    }
+    let url = tauri::WebviewUrl::App("mini.html".into());
+    tauri::WebviewWindowBuilder::new(app, "mini", url)
+        .title("KasraNG Mini")
+        .inner_size(310.0, 155.0)
+        .resizable(false)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
 pub fn monitor(state: Shared, startup: bool) {
     std::thread::spawn(move || {
         if startup {
@@ -277,11 +471,88 @@ pub fn monitor(state: Shared, startup: bool) {
                 }
             }
         }
+        let mut last_sub_refresh = Instant::now();
+        let mut was_connected = false;
+        let mut ticks: u64 = 0;
         loop {
-            std::thread::sleep(std::time::Duration::from_secs(1));
-            let Ok(mut client) = state.lock() else { break };
-            // Drive the timer and process checks even while the webview is hidden.
-            client.engine.status();
+            std::thread::sleep(Duration::from_secs(1));
+            ticks = ticks.wrapping_add(1);
+            let (failover_target, due_subs) = {
+                let Ok(mut client) = state.lock() else { break };
+                if client.engine.due_auto_resume() {
+                    client.record_timeline("resumed", "Temporary pause ended");
+                    if let Err(e) = client.start() {
+                        client.engine.record(e);
+                    }
+                }
+                // Drive the timer and process checks even while the webview is hidden.
+                let status = client.engine.status();
+                let phase = status["phase"].as_str().unwrap_or("");
+                if phase == "Connected" && ticks % 2 == 0 {
+                    let _ = client.sample_traffic_and_budget();
+                }
+                let prefs = &client.profile.preferences;
+                let mut failover = None;
+                if phase == "Connected" {
+                    was_connected = true;
+                } else if phase == "Connection failed"
+                    && was_connected
+                    && prefs.auto_failover
+                    && !prefs.ultra_low_usage
+                    && client.profile.servers.len() > 1
+                {
+                    was_connected = false;
+                    let current_id = client.profile.selected.as_deref();
+                    let idx = client
+                        .profile
+                        .servers
+                        .iter()
+                        .position(|s| Some(s.id.as_str()) == current_id)
+                        .unwrap_or(0);
+                    let next = &client.profile.servers[(idx + 1) % client.profile.servers.len()];
+                    failover = Some(next.id.clone());
+                } else if phase != "Connection failed" {
+                    was_connected = false;
+                }
+                let mut subs = Vec::new();
+                if prefs.sub_auto_refresh_hours > 0
+                    && !prefs.ultra_low_usage
+                    && !client.profile.subscriptions.is_empty()
+                    && last_sub_refresh.elapsed()
+                        >= Duration::from_secs(u64::from(prefs.sub_auto_refresh_hours) * 3600)
+                {
+                    last_sub_refresh = Instant::now();
+                    subs = client
+                        .profile
+                        .subscriptions
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect();
+                }
+                (failover, subs)
+            };
+            if let Some(next_id) = failover_target {
+                if let Ok(mut client) = state.lock() {
+                    client
+                        .engine
+                        .record("Auto-failover switching server".into());
+                    client.record_timeline("failover", "Switching to next server");
+                    let _ = client.execute(Request::Select { id: next_id });
+                    if !client.engine.running() {
+                        let _ = client.start();
+                    }
+                }
+            }
+            for (group, url) in due_subs {
+                if let Ok(import) = subscriptions::prepare(&url, &group) {
+                    if let Ok(mut client) = state.lock() {
+                        let _ = client.execute(Request::Prepared(import));
+                        client
+                            .engine
+                            .record(format!("Auto-refreshed subscription {group}"));
+                    }
+                }
+            }
         }
     });
 }

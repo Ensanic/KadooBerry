@@ -16,6 +16,59 @@ use uuid::Uuid;
 pub const COUNTRIES: &str = include_str!("../../app/src/main/assets/countries.json");
 pub const GEOIP: &[u8] = include_bytes!("../../app/src/main/assets/geoip.dat");
 
+pub const AD_BLOCK_DOMAINS: &[&str] = &[
+    "doubleclick.net",
+    "googlesyndication.com",
+    "googleadservices.com",
+    "adservice.google.com",
+    "pagead2.googlesyndication.com",
+    "ads.youtube.com",
+    "adnxs.com",
+    "adsrvr.org",
+    "taboola.com",
+    "outbrain.com",
+    "criteo.com",
+    "pubmatic.com",
+    "rubiconproject.com",
+    "openx.net",
+    "scorecardresearch.com",
+    "quantserve.com",
+    "hotjar.com",
+    "mixpanel.com",
+    "segment.io",
+    "amplitude.com",
+    "appsflyer.com",
+    "adjust.com",
+    "branch.io",
+    "applovin.com",
+    "unityads.unity3d.com",
+    "vungle.com",
+    "ironsrc.com",
+    "mopub.com",
+    "flurry.com",
+    "ads.twitter.com",
+    "ads.tiktok.com",
+    "analytics.tiktok.com",
+    "ads.facebook.com",
+    "pixel.facebook.com",
+    "an.facebook.com",
+    "ads.linkedin.com",
+    "ads.pinterest.com",
+    "ads.reddit.com",
+    "events.redditmedia.com",
+    "amazon-adsystem.com",
+    "advertising.com",
+    "smartadserver.com",
+    "yieldmo.com",
+    "casalemedia.com",
+    "indexww.com",
+    "sharethrough.com",
+    "triplelift.com",
+    "teads.tv",
+    "chartboost.com",
+    "inmobi.com",
+];
+
 fn yes() -> bool {
     true
 }
@@ -29,6 +82,8 @@ pub struct Rules {
     pub domains_enabled: bool,
     #[serde(default = "yes")]
     pub apps_enabled: bool,
+    #[serde(default)]
+    pub block_ads: bool,
     pub direct: BTreeSet<String>,
     pub blocked: BTreeSet<String>,
     pub countries: BTreeSet<String>,
@@ -46,6 +101,7 @@ impl Default for Rules {
             ip_enabled: true,
             domains_enabled: true,
             apps_enabled: true,
+            block_ads: false,
             direct: BTreeSet::new(),
             blocked: BTreeSet::new(),
             countries: BTreeSet::new(),
@@ -169,6 +225,10 @@ pub struct Preferences {
     pub tun: bool,
     pub port: u16,
     pub theme: String,
+    pub ultra_low_usage: bool,
+    pub system_proxy: bool,
+    pub auto_failover: bool,
+    pub sub_auto_refresh_hours: u16,
     pub rules: Rules,
 }
 
@@ -189,6 +249,10 @@ impl Default for Preferences {
             tun: false,
             port: 10808,
             theme: "system".into(),
+            ultra_low_usage: false,
+            system_proxy: false,
+            auto_failover: false,
+            sub_auto_refresh_hours: 0,
             rules: Rules::default(),
         }
     }
@@ -205,6 +269,243 @@ pub struct Server {
     pub group: String,
     #[serde(default)]
     pub favorite: bool,
+    #[serde(default)]
+    pub notes: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerEdit {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub notes: String,
+    pub host: String,
+    pub port: u16,
+    #[serde(default)]
+    pub sni: Option<String>,
+    #[serde(default)]
+    pub fingerprint: Option<String>,
+}
+
+impl Server {
+    pub fn sni(&self) -> String {
+        let ss = &self.outbound["streamSettings"];
+        ss["tlsSettings"]["serverName"]
+            .as_str()
+            .or_else(|| ss["realitySettings"]["serverName"].as_str())
+            .unwrap_or("")
+            .to_owned()
+    }
+
+    pub fn fingerprint(&self) -> String {
+        let ss = &self.outbound["streamSettings"];
+        ss["tlsSettings"]["fingerprint"]
+            .as_str()
+            .or_else(|| ss["realitySettings"]["fingerprint"].as_str())
+            .unwrap_or("")
+            .to_owned()
+    }
+
+    pub fn apply_edit(&mut self, edit: &ServerEdit) -> Result<(), String> {
+        let name = edit.name.trim();
+        let host = edit.host.trim();
+        if name.is_empty() || name.len() > 128 {
+            return Err("Server name must be 1 to 128 characters.".into());
+        }
+        if host.is_empty() || host.len() > 253 {
+            return Err("Enter a valid server host.".into());
+        }
+        if edit.port == 0 {
+            return Err("Port must be between 1 and 65535.".into());
+        }
+        if edit.notes.len() > 500 {
+            return Err("Notes must be under 500 characters.".into());
+        }
+        self.name = name.to_owned();
+        self.notes = edit.notes.trim().to_owned();
+        self.host = host.to_owned();
+        self.port = edit.port;
+        let proto = self.outbound["protocol"].as_str().unwrap_or("").to_owned();
+        if self.outbound["settings"]["port"].is_number()
+            && self.outbound["settings"]["address"].is_string()
+        {
+            self.outbound["settings"]["port"] = json!(self.port);
+            self.outbound["settings"]["address"] = json!(self.host);
+        }
+        match proto.as_str() {
+            "vless" | "vmess" => {
+                if let Some(entry) = self.outbound["settings"]["vnext"].get_mut(0) {
+                    entry["address"] = json!(self.host);
+                    entry["port"] = json!(self.port);
+                }
+            }
+            "trojan" | "shadowsocks" | "socks" | "http" | "hysteria" => {
+                if let Some(entry) = self.outbound["settings"]["servers"].get_mut(0) {
+                    entry["address"] = json!(self.host);
+                    entry["port"] = json!(self.port);
+                }
+            }
+            "wireguard" => {
+                if let Some(peer) = self.outbound["settings"]["peers"].get_mut(0) {
+                    let endpoint = if self.host.contains(':') {
+                        format!("[{}]:{}", self.host, self.port)
+                    } else {
+                        format!("{}:{}", self.host, self.port)
+                    };
+                    peer["endpoint"] = json!(endpoint);
+                }
+            }
+            _ => {}
+        }
+        if let Some(sni) = &edit.sni {
+            let sni = sni.trim();
+            if let Some(ss) = self.outbound.get_mut("streamSettings") {
+                if let Some(tls) = ss.get_mut("tlsSettings") {
+                    if sni.is_empty() {
+                        if let Some(obj) = tls.as_object_mut() {
+                            obj.remove("serverName");
+                        }
+                    } else {
+                        tls["serverName"] = json!(sni);
+                    }
+                }
+                if let Some(reality) = ss.get_mut("realitySettings") {
+                    if !sni.is_empty() {
+                        reality["serverName"] = json!(sni);
+                    }
+                }
+            }
+        }
+        if let Some(fp) = &edit.fingerprint {
+            let fp = fp.trim();
+            if let Some(ss) = self.outbound.get_mut("streamSettings") {
+                for key in ["tlsSettings", "realitySettings"] {
+                    if let Some(obj) = ss.get_mut(key).and_then(Value::as_object_mut) {
+                        if fp.is_empty() {
+                            obj.remove("fingerprint");
+                        } else {
+                            obj.insert("fingerprint".into(), json!(fp));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn export_share_link(&self) -> String {
+        let proto = self.outbound["protocol"].as_str().unwrap_or("");
+        let fallback = || {
+            let mut out = self.outbound.clone();
+            out["tag"] = json!(self.name);
+            out.to_string()
+        };
+        let settings = &self.outbound["settings"];
+        let ss = &self.outbound["streamSettings"];
+        if !matches!(ss["network"].as_str(), None | Some("tcp" | "raw"))
+            || ss["tlsSettings"]["alpn"].is_array()
+            || settings["port"].is_number()
+            || (proto == "socks" && settings["servers"][0]["users"].is_array())
+            || (proto == "trojan"
+                && (ss["security"] == "reality" || !self.fingerprint().is_empty()))
+            || (proto == "vless"
+                && settings["vnext"][0]["users"][0]["encryption"]
+                    .as_str()
+                    .unwrap_or("none")
+                    != "none")
+        {
+            return fallback();
+        }
+        let host_fmt = if self.host.contains(':') {
+            format!("[{}]", self.host)
+        } else {
+            self.host.clone()
+        };
+        let label =
+            percent_encoding::utf8_percent_encode(&self.name, percent_encoding::NON_ALPHANUMERIC)
+                .to_string();
+        match proto {
+            "vless" => {
+                let id = self.outbound["settings"]["vnext"][0]["users"][0]["id"]
+                    .as_str()
+                    .unwrap_or("");
+                let flow = self.outbound["settings"]["vnext"][0]["users"][0]["flow"]
+                    .as_str()
+                    .unwrap_or("");
+                let ss = &self.outbound["streamSettings"];
+                let net = ss["network"].as_str().unwrap_or("tcp");
+                let sec = ss["security"].as_str().unwrap_or("none");
+                let mut params = vec![
+                    format!("type={net}"),
+                    format!("security={sec}"),
+                    "encryption=none".to_owned(),
+                ];
+                if !flow.is_empty() {
+                    params.push(format!("flow={flow}"));
+                }
+                let sni = self.sni();
+                if !sni.is_empty() {
+                    params.push(format!("sni={sni}"));
+                }
+                let fp = self.fingerprint();
+                if !fp.is_empty() {
+                    params.push(format!("fp={fp}"));
+                }
+                if let Some(pbk) = ss["realitySettings"]["publicKey"].as_str() {
+                    params.push(format!("pbk={pbk}"));
+                }
+                if let Some(sid) = ss["realitySettings"]["shortId"].as_str() {
+                    if !sid.is_empty() {
+                        params.push(format!("sid={sid}"));
+                    }
+                }
+                if let Some(path) = ss["wsSettings"]["path"].as_str() {
+                    params.push(format!(
+                        "path={}",
+                        percent_encoding::utf8_percent_encode(
+                            path,
+                            percent_encoding::NON_ALPHANUMERIC
+                        )
+                    ));
+                }
+                format!(
+                    "vless://{id}@{host_fmt}:{}?{}#{label}",
+                    self.port,
+                    params.join("&")
+                )
+            }
+            "trojan" => {
+                let pw = self.outbound["settings"]["servers"][0]["password"]
+                    .as_str()
+                    .unwrap_or("");
+                let ss = &self.outbound["streamSettings"];
+                let net = ss["network"].as_str().unwrap_or("tcp");
+                let sec = ss["security"].as_str().unwrap_or("tls");
+                let mut params = vec![format!("type={net}"), format!("security={sec}")];
+                let sni = self.sni();
+                if !sni.is_empty() {
+                    params.push(format!("sni={sni}"));
+                }
+                let pw =
+                    percent_encoding::utf8_percent_encode(pw, percent_encoding::NON_ALPHANUMERIC);
+                format!(
+                    "trojan://{pw}@{host_fmt}:{}?{}#{label}",
+                    self.port,
+                    params.join("&")
+                )
+            }
+            "shadowsocks" => {
+                let s = &self.outbound["settings"]["servers"][0];
+                let method = s["method"].as_str().unwrap_or("aes-256-gcm");
+                let pw = s["password"].as_str().unwrap_or("");
+                let creds = URL_SAFE_NO_PAD.encode(format!("{method}:{pw}"));
+                format!("ss://{creds}@{host_fmt}:{}#{label}", self.port)
+            }
+            "socks" => format!("socks5://{host_fmt}:{}#{label}", self.port),
+            _ => fallback(),
+        }
+    }
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -214,6 +515,9 @@ pub struct Profile {
     pub servers: Vec<Server>,
     pub selected: Option<String>,
     pub preferences: Preferences,
+    pub profiles: Vec<crate::features::ConnectionProfile>,
+    pub budgets: BTreeMap<String, crate::features::DataBudget>,
+    pub health: BTreeMap<String, crate::features::ServerHealth>,
 }
 
 impl Profile {
@@ -286,6 +590,7 @@ fn outbound(mut raw: Value, label: &str) -> Result<Server, String> {
         outbound: raw,
         group: String::new(),
         favorite: false,
+        notes: String::new(),
     })
 }
 

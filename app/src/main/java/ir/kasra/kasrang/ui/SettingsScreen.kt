@@ -125,6 +125,8 @@ fun SettingsScreen(
                 }
             }
         }
+        item { DataControls(state, onMessage) }
+        item { BackupControls(state, onMessage) }
         item {
             SectionLabel(t("ping_method"))
             Card {

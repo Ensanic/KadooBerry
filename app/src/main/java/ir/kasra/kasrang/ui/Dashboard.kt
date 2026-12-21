@@ -1,0 +1,231 @@
+package ir.kasra.kasrang.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import ir.kasra.kasrang.core.*
+import ir.kasra.kasrang.data.*
+import kotlinx.coroutines.delay
+import java.util.Locale
+
+@Composable
+internal fun ToolDialog(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val p = LocalPalette.current
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(16.dp)
+            .background(p.card, RoundedCornerShape(24.dp))
+            .padding(horizontal = 20.dp, vertical = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), color = p.text, style = KasraTypography.titleLarge,
+                    overflow = TextOverflow.Ellipsis, maxLines = 2)
+                ToolbarButton(Icons.Rounded.Close, "Close", onClick = close)
+            }
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        }
+    }
+}
+
+@Composable
+internal fun Hint(text: String, color: Color = LocalPalette.current.muted) {
+    Text(text, color = color, style = KasraTypography.bodyMedium)
+}
+
+internal fun formatBytes(bytes: Long): String {
+    var n = bytes.toDouble()
+    val units = listOf("B", "KB", "MB", "GB", "TB")
+    var index = 0
+    while (n >= 1024 && index < units.lastIndex) { n /= 1024; index++ }
+    return if (index == 0) "$bytes B" else String.format(Locale.US, "%.1f %s", n, units[index])
+}
+
+@Composable
+internal fun PauseOptions(close: () -> Unit) {
+    val context = LocalContext.current
+    ToolDialog("Pause connection", close) {
+        Hint("Traffic can go directly while paused. Choose when to resume.")
+        for (minutes in listOf(5, 15, 30)) {
+            ActionButton("$minutes minutes", Modifier.fillMaxWidth()) {
+                ConnectionController.pauseFor(context, minutes)
+                close()
+            }
+        }
+        ActionButton("Until I resume", Modifier.fillMaxWidth()) {
+            ConnectionController.control(context, ConnectionController.PAUSE)
+            close()
+        }
+    }
+}
+
+@Composable
+internal fun Countdown(until: Long) {
+    var left by remember(until) { mutableLongStateOf(0L) }
+    LaunchedEffect(until) {
+        while (true) {
+            left = ((until - System.currentTimeMillis() + 999) / 1000).coerceAtLeast(0)
+            if (left == 0L) break
+            delay(1000)
+        }
+    }
+    Hint("Resuming in %d:%02d".format(left / 60, left % 60), LocalPalette.current.accent)
+}
+
+@Composable
+internal fun ProfilesDialog(state: AppState, close: () -> Unit) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    var name by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf(state.features.customProfiles()) }
+    var pending by remember { mutableStateOf<ConnectionProfile?>(null) }
+    val session = ConnectionController.session
+    ToolDialog("Connection profiles", close) {
+        val profile = pending
+        if (profile != null) {
+            val sameMode = profile.tun == (session.mode == ConnMode.TUN)
+            val canApply = !session.active || (session.phase == Phase.Connected && sameMode)
+            Text(profile.name, color = p.text, style = KasraTypography.titleMedium)
+            Hint("Replaces network settings and destination rules. " + when {
+                !canApply -> "Disconnect before changing modes or applying a profile while paused."
+                session.active -> "Your session will reconnect."
+                else -> "Changes apply to your next connection."
+            })
+            ActionButton("Apply profile", Modifier.fillMaxWidth(), primary = true, enabled = canApply) {
+                state.applyConnectionProfile(profile.id)
+                if (session.active) state.selected()?.let { ConnectionController.connect(context, it, state.settings.mode) }
+                close()
+            }
+            ActionButton("Back to profiles", Modifier.fillMaxWidth()) { pending = null }
+        } else {
+            InputField(name, { name = it.take(64) }, "Profile name")
+            ActionButton("Save current setup", Modifier.fillMaxWidth(), primary = true, enabled = name.isNotBlank()) {
+                state.features.saveProfile(ConnectionProfile.fromCurrent(name.trim(), "custom", state.settings))
+                saved = state.features.customProfiles()
+                name = ""
+            }
+            for (item in saved + state.features.presetProfiles()) {
+                Hairline()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable { pending = item }.padding(vertical = 5.dp)) {
+                        Text(item.name, color = p.text, style = KasraTypography.titleMedium)
+                        Hint(listOfNotNull(state.servers.firstOrNull { it.id == item.serverId }?.name,
+                            if (item.tun) "TUN" else "Local proxy", if (item.ultraLowUsage) "Low usage" else null,
+                            if (item.blockAds) "Ad blocking" else null, item.dns).joinToString(" · "))
+                    }
+                    if (item in saved) ToolbarButton(Icons.Outlined.Delete, "Delete ${item.name}") {
+                        state.features.deleteProfile(item.id)
+                        saved = state.features.customProfiles()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BudgetBar(b: DataBudget) {
+    val p = LocalPalette.current
+    val color = if (b.percent >= 80) p.danger else p.accent
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("${formatBytes(b.usedBytes)} of ${formatBytes(b.limitBytes)} · ${b.percent.toInt()}%",
+            color = color, style = KasraTypography.labelLarge)
+        Box(Modifier.fillMaxWidth().height(6.dp).background(p.fieldFill, RoundedCornerShape(6.dp))) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth((b.percent / 100).toFloat().coerceIn(0f,1f))
+                .background(color, RoundedCornerShape(6.dp)))
+        }
+    }
+}
+
+@Composable
+internal fun Dashboard(state: AppState, server: ServerConfig?, running: Boolean) {
+    val p = LocalPalette.current
+    if (state.settings.ultraLowUsage) {
+        Hint("Ultra Low Usage · Tests and data budgets are paused", p.accent)
+        Spacer(Modifier.height(18.dp))
+        return
+    }
+    val ranges = listOf("1m", "5m", "session")
+    var range by remember { mutableIntStateOf(0) }
+    var editing by remember { mutableStateOf(false) }
+    var budget by remember(server?.id, running) { mutableStateOf(state.features.budgets()[server?.id]?.copy()) }
+    var graph by remember(server?.id, running, range) { mutableStateOf(state.features.trafficHistory.query(ranges[range], false)) }
+    LaunchedEffect(server?.id, running, range, editing) {
+        do {
+            budget = state.features.budgets()[server?.id]?.copy()
+            if (running) {
+                graph = state.features.trafficHistory.query(ranges[range], false)
+                delay(2000)
+            }
+        } while (running)
+    }
+    if (running) {
+        Column(Modifier.fillMaxWidth().panel(p, RoundedCornerShape(20.dp)).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val last = graph.points.lastOrNull()
+            Row {
+                Rate(Modifier.weight(1f), "↓ Download", last?.downBps, p.success)
+                Rate(Modifier.weight(1f), "↑ Upload", last?.upBps, p.accent)
+            }
+            Canvas(Modifier.fillMaxWidth().height(82.dp)) {
+                val h = size.height - 4.dp.toPx()
+                repeat(4) {
+                    val y = 2.dp.toPx() + h * it / 3
+                    drawLine(p.hairline, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                }
+                val end = last?.tsMs ?: return@Canvas
+                val span = when (range) { 0 -> 60000L; 1 -> 300000L; else -> maxOf(2000L, end - graph.points.first().tsMs) }
+                val max = maxOf(1L, graph.peakDownBps, graph.peakUpBps)
+                fun series(color: Color, read: (TrafficPoint) -> Long) {
+                    val path = Path()
+                    var first = 0f
+                    graph.points.forEachIndexed { index, point ->
+                        val x = size.width * (1f - (end - point.tsMs).toFloat() / span)
+                        val y = 2.dp.toPx() + h * (1f - read(point).toFloat() / max)
+                        if (index == 0) { first = x; path.moveTo(x, y) } else path.lineTo(x, y)
+                    }
+                    drawPath(path, color, style = Stroke(width = 2.dp.toPx()))
+                    path.lineTo(size.width, size.height); path.lineTo(first, size.height); path.close()
+                    drawPath(path, color.copy(alpha = .09f))
+                }
+                series(p.success) { it.downBps }
+                series(p.accent) { it.upBps }
+            }
+            Text(if (last == null) "Waiting for traffic" else
+                "Session  ↓ ${formatBytes(last.downBytes)}   ↑ ${formatBytes(last.upBytes)}\nPeak  ↓ ${formatBytes(graph.peakDownBps)}/s   ↑ ${formatBytes(graph.peakUpBps)}/s",
+                style = KasraTypography.bodySmall, color = p.muted)
+            SegmentedControl(listOf("1 min", "5 min", "Session"), range) { range = it }
+        }
+        Spacer(Modifier.height(18.dp))
+    }
+    budget?.takeIf { it.enabled && server != null }?.let {
+        Box(Modifier.fillMaxWidth().clickable { editing = true }.padding(bottom = 16.dp)) { BudgetBar(it) }
+    }
+    if (editing && server != null) BudgetDialog(state, server) { editing = false }
+}
+
+@Composable
+private fun Rate(modifier: Modifier, title: String, rate: Long?, color: Color) {
+    Column(modifier) {
+        Text(title, color = color, style = KasraTypography.labelLarge)
+        Text(rate?.let { formatBytes(it) + "/s" } ?: "—", color = LocalPalette.current.text, style = KasraTypography.titleLarge)
+    }
+}
