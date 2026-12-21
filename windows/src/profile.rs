@@ -192,13 +192,23 @@ impl Rules {
         self.networks = networks;
         for list in [&self.bypass_apps, &self.only_apps] {
             if list.iter().any(|a| {
-                a.len() <= 4
-                    || !a.is_char_boundary(a.len() - 4)
-                    || !a[a.len() - 4..].eq_ignore_ascii_case(".exe")
+                let bad_chars = a.is_empty()
+                    || a.len() > 255
                     || a.chars()
-                        .any(|c| c.is_control() || r#"\/:*?"<>|"#.contains(c))
+                        .any(|c| c.is_control() || r#"\/:*?"<>|"#.contains(c));
+                #[cfg(target_os = "windows")]
+                let bad_ext = a.len() <= 4
+                    || !a.is_char_boundary(a.len() - 4)
+                    || !a[a.len() - 4..].eq_ignore_ascii_case(".exe");
+                #[cfg(not(target_os = "windows"))]
+                let bad_ext = false;
+                bad_chars || bad_ext
             }) {
-                return Err("Enter an executable name such as example.exe.".into());
+                return Err(if cfg!(target_os = "windows") {
+                    "Enter an executable name such as example.exe.".into()
+                } else {
+                    "Enter a valid application process name.".into()
+                });
             }
         }
         if self.apps_enabled && self.only_listed && self.only_apps.is_empty() {

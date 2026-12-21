@@ -2,9 +2,7 @@ use crate::{subscriptions, Request, Shared};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, HashMap},
     net::UdpSocket,
-    path::Path,
     time::{Duration, Instant},
 };
 use tauri::{
@@ -12,31 +10,6 @@ use tauri::{
     tray::TrayIconBuilder,
     AppHandle, Manager,
 };
-use windows_sys::{
-    core::BOOL,
-    Win32::{
-        Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, LPARAM},
-        Networking::WinInet::{
-            InternetSetOptionW, INTERNET_OPTION_REFRESH, INTERNET_OPTION_SETTINGS_CHANGED,
-        },
-        System::Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
-            TH32CS_SNAPPROCESS,
-        },
-        UI::{
-            Controls::Dialogs::{
-                GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
-                OPENFILENAMEW,
-            },
-            Shell::{IsUserAnAdmin, ShellExecuteW},
-            WindowsAndMessaging::{
-                EnumWindows, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-                IsWindowVisible,
-            },
-        },
-    },
-};
-use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
 #[derive(Serialize)]
 pub struct RunningApp {
@@ -45,216 +18,506 @@ pub struct RunningApp {
     pub windowed: bool,
 }
 
-unsafe extern "system" fn collect_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    if IsWindowVisible(hwnd) == 0 {
-        return 1;
-    }
-    let len = GetWindowTextLengthW(hwnd);
-    if len <= 0 {
-        return 1;
-    }
-    let mut pid = 0u32;
-    GetWindowThreadProcessId(hwnd, &mut pid);
-    if pid == 0 {
-        return 1;
-    }
-    let mut buf = vec![0u16; (len as usize) + 1];
-    let copied = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
-    if copied > 0 {
-        let title = String::from_utf16_lossy(&buf[..copied as usize])
-            .trim()
-            .to_owned();
-        if !title.is_empty() {
-            let map = &mut *(lparam as *mut HashMap<u32, String>);
-            map.entry(pid).or_insert(title);
-        }
-    }
-    1
-}
+#[cfg(target_os = "windows")]
+mod os {
+    use super::RunningApp;
+    use std::{
+        collections::{BTreeMap, HashMap},
+        path::Path,
+    };
+    use windows_sys::{
+        core::BOOL,
+        Win32::{
+            Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, LPARAM},
+            Networking::WinInet::{
+                InternetSetOptionW, INTERNET_OPTION_REFRESH, INTERNET_OPTION_SETTINGS_CHANGED,
+            },
+            System::Diagnostics::ToolHelp::{
+                CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+                TH32CS_SNAPPROCESS,
+            },
+            UI::{
+                Controls::Dialogs::{
+                    CommDlgExtendedError, GetOpenFileNameW, GetSaveFileNameW, OFN_FILEMUSTEXIST,
+                    OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+                },
+                Shell::{IsUserAnAdmin, ShellExecuteW},
+                WindowsAndMessaging::{
+                    EnumWindows, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+                    IsWindowVisible,
+                },
+            },
+        },
+    };
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
-pub fn running_apps() -> Result<Vec<RunningApp>, String> {
-    let mut titles: HashMap<u32, String> = HashMap::new();
-    unsafe {
-        EnumWindows(
-            Some(collect_window),
-            (&mut titles as *mut HashMap<u32, String>) as LPARAM,
-        );
-    }
-    let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
-    if snap == INVALID_HANDLE_VALUE {
-        return Err("Could not list running applications.".into());
-    }
-    let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
-    entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-    let mut by_exe: BTreeMap<String, RunningApp> = BTreeMap::new();
-    unsafe {
-        if Process32FirstW(snap, &mut entry) != 0 {
-            loop {
-                let end = entry
-                    .szExeFile
-                    .iter()
-                    .position(|&c| c == 0)
-                    .unwrap_or(entry.szExeFile.len());
-                let exe = String::from_utf16_lossy(&entry.szExeFile[..end]);
-                let lower = exe.to_ascii_lowercase();
-                if lower.len() > 4
-                    && lower.ends_with(".exe")
-                    && lower != "kasrang.exe"
-                    && lower != "xray.exe"
-                    && !exe
-                        .chars()
-                        .any(|c| c.is_control() || r#"\/:*?"<>|"#.contains(c))
-                {
-                    let title = titles.get(&entry.th32ProcessID).cloned();
-                    match by_exe.get_mut(&lower) {
-                        Some(existing) => {
-                            if !existing.windowed {
-                                if let Some(t) = title {
-                                    existing.title = t;
-                                    existing.windowed = true;
-                                }
-                            }
-                        }
-                        None => {
-                            let windowed = title.is_some();
-                            let display = title.unwrap_or_else(|| exe[..exe.len() - 4].to_owned());
-                            by_exe.insert(
-                                lower,
-                                RunningApp {
-                                    exe,
-                                    title: display,
-                                    windowed,
-                                },
-                            );
-                        }
-                    }
-                }
-                if Process32NextW(snap, &mut entry) == 0 {
-                    break;
-                }
+    unsafe extern "system" fn collect_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        if IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let len = GetWindowTextLengthW(hwnd);
+        if len <= 0 {
+            return 1;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 {
+            return 1;
+        }
+        let mut buf = vec![0u16; (len as usize) + 1];
+        let copied = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        if copied > 0 {
+            let title = String::from_utf16_lossy(&buf[..copied as usize])
+                .trim()
+                .to_owned();
+            if !title.is_empty() {
+                let map = &mut *(lparam as *mut HashMap<u32, String>);
+                map.entry(pid).or_insert(title);
             }
         }
-        CloseHandle(snap);
+        1
     }
-    let mut apps: Vec<_> = by_exe.into_values().collect();
-    apps.sort_by(|a, b| {
-        b.windowed
-            .cmp(&a.windowed)
-            .then_with(|| {
-                a.title
-                    .to_ascii_lowercase()
-                    .cmp(&b.title.to_ascii_lowercase())
-            })
-            .then_with(|| a.exe.to_ascii_lowercase().cmp(&b.exe.to_ascii_lowercase()))
-    });
-    Ok(apps)
-}
 
-pub fn save_backup_file(data: &str) -> Result<bool, String> {
-    use windows_sys::Win32::UI::Controls::Dialogs::{
-        CommDlgExtendedError, GetSaveFileNameW, OFN_OVERWRITEPROMPT,
-    };
-    let mut buffer = vec![0u16; 32768];
-    for (out, ch) in buffer.iter_mut().zip("KasraNG-backup.json".encode_utf16()) {
-        *out = ch;
-    }
-    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
-    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
-    ofn.lpstrFilter = windows_sys::w!("Encrypted backup (*.json)\0*.json\0");
-    ofn.lpstrDefExt = windows_sys::w!("json");
-    ofn.lpstrFile = buffer.as_mut_ptr();
-    ofn.nMaxFile = buffer.len() as u32;
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
-    if unsafe { GetSaveFileNameW(&mut ofn) } == 0 {
-        if unsafe { CommDlgExtendedError() } != 0 {
-            return Err("Could not open the save dialog.".into());
+    pub fn running_apps() -> Result<Vec<RunningApp>, String> {
+        let mut titles: HashMap<u32, String> = HashMap::new();
+        unsafe {
+            EnumWindows(
+                Some(collect_window),
+                (&mut titles as *mut HashMap<u32, String>) as LPARAM,
+            );
         }
-        return Ok(false);
+        let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+        if snap == INVALID_HANDLE_VALUE {
+            return Err("Could not list running applications.".into());
+        }
+        let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut by_exe: BTreeMap<String, RunningApp> = BTreeMap::new();
+        unsafe {
+            if Process32FirstW(snap, &mut entry) != 0 {
+                loop {
+                    let end = entry
+                        .szExeFile
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(entry.szExeFile.len());
+                    let exe = String::from_utf16_lossy(&entry.szExeFile[..end]);
+                    let lower = exe.to_ascii_lowercase();
+                    if lower.len() > 4
+                        && lower.ends_with(".exe")
+                        && lower != "kasrang.exe"
+                        && lower != "xray.exe"
+                        && !exe
+                            .chars()
+                            .any(|c| c.is_control() || r#"\/:*?"<>|"#.contains(c))
+                    {
+                        let title = titles.get(&entry.th32ProcessID).cloned();
+                        match by_exe.get_mut(&lower) {
+                            Some(existing) => {
+                                if !existing.windowed {
+                                    if let Some(t) = title {
+                                        existing.title = t;
+                                        existing.windowed = true;
+                                    }
+                                }
+                            }
+                            None => {
+                                let windowed = title.is_some();
+                                let display =
+                                    title.unwrap_or_else(|| exe[..exe.len() - 4].to_owned());
+                                by_exe.insert(
+                                    lower,
+                                    RunningApp {
+                                        exe,
+                                        title: display,
+                                        windowed,
+                                    },
+                                );
+                            }
+                        }
+                    }
+                    if Process32NextW(snap, &mut entry) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snap);
+        }
+        let mut apps: Vec<_> = by_exe.into_values().collect();
+        apps.sort_by(|a, b| {
+            b.windowed
+                .cmp(&a.windowed)
+                .then_with(|| {
+                    a.title
+                        .to_ascii_lowercase()
+                        .cmp(&b.title.to_ascii_lowercase())
+                })
+                .then_with(|| a.exe.to_ascii_lowercase().cmp(&b.exe.to_ascii_lowercase()))
+        });
+        Ok(apps)
     }
-    let end = buffer
-        .iter()
-        .position(|ch| *ch == 0)
-        .ok_or("Invalid file path.")?;
-    std::fs::write(String::from_utf16_lossy(&buffer[..end]), data).map_err(|e| e.to_string())?;
-    Ok(true)
-}
 
-pub fn browse_app() -> Result<Option<String>, String> {
-    let filter: Vec<u16> = "Applications (*.exe)\0*.exe\0All Files (*.*)\0*.*\0\0"
-        .encode_utf16()
-        .collect();
-    let title: Vec<u16> = "Select application\0".encode_utf16().collect();
-    let mut file_buf = vec![0u16; 4096];
-    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
-    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
-    ofn.lpstrFilter = filter.as_ptr();
-    ofn.lpstrFile = file_buf.as_mut_ptr();
-    ofn.nMaxFile = file_buf.len() as u32;
-    ofn.lpstrTitle = title.as_ptr();
-    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
-    if ok == 0 {
-        return Ok(None);
-    }
-    let end = file_buf
-        .iter()
-        .position(|&c| c == 0)
-        .unwrap_or(file_buf.len());
-    let path = String::from_utf16_lossy(&file_buf[..end]);
-    let name = Path::new(&path)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or("Could not read executable name.")?
-        .to_owned();
-    if name.len() <= 4 || !name[name.len() - 4..].eq_ignore_ascii_case(".exe") {
-        return Err("Select an .exe application file.".into());
-    }
-    Ok(Some(name))
-}
-
-pub fn startup(enabled: bool) -> Result<(), String> {
-    let key = RegKey::predef(HKEY_CURRENT_USER)
-        .create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run")
-        .map_err(|e| e.to_string())?
-        .0;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    if enabled {
-        key.set_value("KasraNG", &format!("\"{}\" --login", exe.display()))
+    pub fn save_backup_file(data: &str) -> Result<bool, String> {
+        let mut buffer = vec![0u16; 32768];
+        for (out, ch) in buffer.iter_mut().zip("KasraNG-backup.json".encode_utf16()) {
+            *out = ch;
+        }
+        let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+        ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+        ofn.lpstrFilter = windows_sys::w!("Encrypted backup (*.json)\0*.json\0");
+        ofn.lpstrDefExt = windows_sys::w!("json");
+        ofn.lpstrFile = buffer.as_mut_ptr();
+        ofn.nMaxFile = buffer.len() as u32;
+        ofn.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
+        if unsafe { GetSaveFileNameW(&mut ofn) } == 0 {
+            if unsafe { CommDlgExtendedError() } != 0 {
+                return Err("Could not open the save dialog.".into());
+            }
+            return Ok(false);
+        }
+        let end = buffer
+            .iter()
+            .position(|ch| *ch == 0)
+            .ok_or("Invalid file path.")?;
+        std::fs::write(String::from_utf16_lossy(&buffer[..end]), data)
             .map_err(|e| e.to_string())?;
-    } else if let Err(e) = key.delete_value("KasraNG") {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            return Err(e.to_string());
-        }
+        Ok(true)
     }
-    Ok(())
-}
 
-pub fn admin() -> bool {
-    unsafe { IsUserAnAdmin() != 0 }
-}
+    pub fn browse_app() -> Result<Option<String>, String> {
+        let filter: Vec<u16> = "Applications (*.exe)\0*.exe\0All Files (*.*)\0*.*\0\0"
+            .encode_utf16()
+            .collect();
+        let title: Vec<u16> = "Select application\0".encode_utf16().collect();
+        let mut file_buf = vec![0u16; 4096];
+        let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+        ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+        ofn.lpstrFilter = filter.as_ptr();
+        ofn.lpstrFile = file_buf.as_mut_ptr();
+        ofn.nMaxFile = file_buf.len() as u32;
+        ofn.lpstrTitle = title.as_ptr();
+        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+        let ok = unsafe { GetOpenFileNameW(&mut ofn) };
+        if ok == 0 {
+            return Ok(None);
+        }
+        let end = file_buf
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(file_buf.len());
+        let path = String::from_utf16_lossy(&file_buf[..end]);
+        let name = Path::new(&path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("Could not read executable name.")?
+            .to_owned();
+        if name.len() <= 4 || !name[name.len() - 4..].eq_ignore_ascii_case(".exe") {
+            return Err("Select an .exe application file.".into());
+        }
+        Ok(Some(name))
+    }
 
-// Only request elevation when starting device-wide routing. No user-supplied
-// command, URL or configuration is passed on the command line.
-pub fn elevated_start() -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let path = exe.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
-    let result = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            windows_sys::w!("runas"),
-            path.as_ptr(),
-            windows_sys::w!("--connect"),
-            std::ptr::null(),
-            1,
-        )
-    };
-    if result as isize <= 32 {
-        Err("TUN requires administrator approval. Connection cancelled.".into())
-    } else {
+    pub fn startup(enabled: bool) -> Result<(), String> {
+        let key = RegKey::predef(HKEY_CURRENT_USER)
+            .create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run")
+            .map_err(|e| e.to_string())?
+            .0;
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        if enabled {
+            key.set_value("KasraNG", &format!("\"{}\" --login", exe.display()))
+                .map_err(|e| e.to_string())?;
+        } else if let Err(e) = key.delete_value("KasraNG") {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                return Err(e.to_string());
+            }
+        }
         Ok(())
     }
+
+    pub fn admin() -> bool {
+        unsafe { IsUserAnAdmin() != 0 }
+    }
+
+    pub fn elevated_start() -> Result<(), String> {
+        use std::os::windows::ffi::OsStrExt;
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let path = exe.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+        let result = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                windows_sys::w!("runas"),
+                path.as_ptr(),
+                windows_sys::w!("--connect"),
+                std::ptr::null(),
+                1,
+            )
+        };
+        if result as isize <= 32 {
+            Err("TUN requires administrator approval. Connection cancelled.".into())
+        } else {
+            Ok(())
+        }
+    }
+
+    pub struct SystemProxy {
+        key: RegKey,
+        changes: Vec<(&'static str, Option<winreg::RegValue>, winreg::RegValue)>,
+    }
+
+    impl SystemProxy {
+        pub fn enable(http_port: u16) -> std::io::Result<Self> {
+            use winreg::types::ToRegValue;
+            let key = RegKey::predef(HKEY_CURRENT_USER)
+                .create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")?
+                .0;
+            let mut proxy = Self {
+                key,
+                changes: Vec::new(),
+            };
+            for (name, value) in [
+                (
+                    "ProxyServer",
+                    format!("127.0.0.1:{http_port}").to_reg_value(),
+                ),
+                (
+                    "ProxyOverride",
+                    "localhost;127.*;10.*;172.16.*;192.168.*;<local>".to_reg_value(),
+                ),
+                ("ProxyEnable", 1u32.to_reg_value()),
+            ] {
+                let previous = match proxy.key.get_raw_value(name) {
+                    Ok(value) => Some(value),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(e) => return Err(e),
+                };
+                proxy.key.set_raw_value(name, &value)?;
+                proxy.changes.push((name, previous, value));
+            }
+            notify_proxy_change();
+            Ok(proxy)
+        }
+    }
+
+    impl Drop for SystemProxy {
+        fn drop(&mut self) {
+            if let Some((name, _, server)) = self.changes.first() {
+                if self.key.get_raw_value(*name).as_ref().ok() != Some(server) {
+                    return;
+                }
+            }
+            for (name, previous, ours) in self.changes.drain(..).rev() {
+                if self.key.get_raw_value(name).ok() == Some(ours) {
+                    let _ = match previous {
+                        Some(value) => self.key.set_raw_value(name, &value),
+                        None => self.key.delete_value(name),
+                    };
+                }
+            }
+            notify_proxy_change();
+        }
+    }
+
+    fn notify_proxy_change() {
+        unsafe {
+            InternetSetOptionW(
+                std::ptr::null_mut(),
+                INTERNET_OPTION_SETTINGS_CHANGED,
+                std::ptr::null_mut(),
+                0,
+            );
+            InternetSetOptionW(
+                std::ptr::null_mut(),
+                INTERNET_OPTION_REFRESH,
+                std::ptr::null_mut(),
+                0,
+            );
+        }
+    }
 }
+
+#[cfg(not(target_os = "windows"))]
+mod os {
+    use super::RunningApp;
+    use std::{collections::BTreeMap, fs, path::Path, process::Command};
+
+    pub fn running_apps() -> Result<Vec<RunningApp>, String> {
+        let mut by_name: BTreeMap<String, RunningApp> = BTreeMap::new();
+        let entries = fs::read_dir("/proc").map_err(|e| e.to_string())?;
+        for entry in entries.flatten() {
+            let fname = entry.file_name();
+            if !fname.to_string_lossy().chars().all(|c| c.is_ascii_digit()) {
+                continue;
+            }
+            let Ok(comm) = fs::read_to_string(entry.path().join("comm")) else {
+                continue;
+            };
+            let exe = comm.trim().to_owned();
+            let lower = exe.to_ascii_lowercase();
+            if exe.is_empty()
+                || lower == "kasrang"
+                || lower == "xray"
+                || exe.starts_with("kworker")
+                || exe.starts_with("ksoftirqd")
+                || exe.starts_with("migration")
+            {
+                continue;
+            }
+            by_name.entry(lower).or_insert_with(|| RunningApp {
+                title: exe.clone(),
+                exe,
+                windowed: false,
+            });
+        }
+        Ok(by_name.into_values().collect())
+    }
+
+    fn run_dialog(args_zenity: &[&str], args_kdialog: &[&str]) -> Result<Option<String>, String> {
+        if let Ok(out) = Command::new("zenity").args(args_zenity).output() {
+            if out.status.success() {
+                let path = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+                return Ok((!path.is_empty()).then_some(path));
+            }
+            return Ok(None);
+        }
+        if let Ok(out) = Command::new("kdialog").args(args_kdialog).output() {
+            if out.status.success() {
+                let path = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+                return Ok((!path.is_empty()).then_some(path));
+            }
+            return Ok(None);
+        }
+        Err("Install zenity or kdialog to use file dialogs.".into())
+    }
+
+    pub fn save_backup_file(data: &str) -> Result<bool, String> {
+        let Some(path) = run_dialog(
+            &[
+                "--file-selection",
+                "--save",
+                "--confirm-overwrite",
+                "--filename=KasraNG-backup.json",
+            ],
+            &["--getsavefilename", "KasraNG-backup.json", "*.json"],
+        )?
+        else {
+            return Ok(false);
+        };
+        fs::write(path, data).map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    pub fn browse_app() -> Result<Option<String>, String> {
+        let Some(path) = run_dialog(
+            &["--file-selection", "--title=Select application"],
+            &["--getopenfilename", "/usr/bin"],
+        )?
+        else {
+            return Ok(None);
+        };
+        let name = Path::new(&path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("Could not read executable name.")?
+            .to_owned();
+        Ok(Some(name))
+    }
+
+    pub fn startup(enabled: bool) -> Result<(), String> {
+        let home = std::env::var("HOME").map_err(|_| "HOME not set.")?;
+        let dir = Path::new(&home).join(".config/autostart");
+        let file = dir.join("kasrang.desktop");
+        if enabled {
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let content = format!(
+                "[Desktop Entry]\nType=Application\nName=KasraNG\nExec=\"{}\" --login\nX-GNOME-Autostart-enabled=true\n",
+                exe.display()
+            );
+            fs::write(file, content).map_err(|e| e.to_string())?;
+        } else if file.exists() {
+            let _ = fs::remove_file(file);
+        }
+        Ok(())
+    }
+
+    pub fn admin() -> bool {
+        fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|s| {
+                s.lines()
+                    .find(|l| l.starts_with("Uid:"))
+                    .and_then(|l| l.split_whitespace().nth(2))
+                    .map(|euid| euid == "0")
+            })
+            .unwrap_or(false)
+    }
+
+    pub fn elevated_start() -> Result<(), String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let mut cmd = Command::new("pkexec");
+        cmd.arg("env");
+        for var in [
+            "DISPLAY",
+            "WAYLAND_DISPLAY",
+            "XAUTHORITY",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "XDG_RUNTIME_DIR",
+        ] {
+            if let Ok(val) = std::env::var(var) {
+                cmd.arg(format!("{var}={val}"));
+            }
+        }
+        cmd.arg(exe).arg("--connect");
+        cmd.spawn()
+            .map_err(|_| "TUN requires root privileges (pkexec).".to_owned())?;
+        Ok(())
+    }
+
+    pub struct SystemProxy {
+        previous_mode: Option<String>,
+    }
+
+    impl SystemProxy {
+        pub fn enable(http_port: u16) -> std::io::Result<Self> {
+            let prev = Command::new("gsettings")
+                .args(["get", "org.gnome.system.proxy", "mode"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
+            let _ = Command::new("gsettings")
+                .args(["set", "org.gnome.system.proxy.http", "host", "'127.0.0.1'"])
+                .status();
+            let _ = Command::new("gsettings")
+                .args([
+                    "set",
+                    "org.gnome.system.proxy.http",
+                    "port",
+                    &http_port.to_string(),
+                ])
+                .status();
+            let _ = Command::new("gsettings")
+                .args(["set", "org.gnome.system.proxy", "mode", "'manual'"])
+                .status();
+            Ok(Self {
+                previous_mode: prev,
+            })
+        }
+    }
+
+    impl Drop for SystemProxy {
+        fn drop(&mut self) {
+            let mode = self.previous_mode.as_deref().unwrap_or("'none'");
+            let _ = Command::new("gsettings")
+                .args(["set", "org.gnome.system.proxy", "mode", mode])
+                .status();
+        }
+    }
+}
+
+pub use os::{
+    admin, browse_app, elevated_start, running_apps, save_backup_file, startup, SystemProxy,
+};
 
 pub fn open(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -320,81 +583,6 @@ pub fn lan_info(port: u16) -> Value {
 }
 
 // Only undo values we wrote, and leave later changes made in Windows Settings alone.
-pub struct SystemProxy {
-    key: RegKey,
-    changes: Vec<(&'static str, Option<winreg::RegValue>, winreg::RegValue)>,
-}
-
-impl SystemProxy {
-    pub fn enable(http_port: u16) -> std::io::Result<Self> {
-        use winreg::types::ToRegValue;
-        let key = RegKey::predef(HKEY_CURRENT_USER)
-            .create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")?
-            .0;
-        let mut proxy = Self {
-            key,
-            changes: Vec::new(),
-        };
-        for (name, value) in [
-            (
-                "ProxyServer",
-                format!("127.0.0.1:{http_port}").to_reg_value(),
-            ),
-            (
-                "ProxyOverride",
-                "localhost;127.*;10.*;172.16.*;192.168.*;<local>".to_reg_value(),
-            ),
-            ("ProxyEnable", 1u32.to_reg_value()),
-        ] {
-            let previous = match proxy.key.get_raw_value(name) {
-                Ok(value) => Some(value),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                Err(e) => return Err(e),
-            };
-            proxy.key.set_raw_value(name, &value)?;
-            proxy.changes.push((name, previous, value));
-        }
-        notify_proxy_change();
-        Ok(proxy)
-    }
-}
-
-impl Drop for SystemProxy {
-    fn drop(&mut self) {
-        if let Some((name, _, server)) = self.changes.first() {
-            if self.key.get_raw_value(*name).as_ref().ok() != Some(server) {
-                return;
-            }
-        }
-        for (name, previous, ours) in self.changes.drain(..).rev() {
-            if self.key.get_raw_value(name).ok() == Some(ours) {
-                let _ = match previous {
-                    Some(value) => self.key.set_raw_value(name, &value),
-                    None => self.key.delete_value(name),
-                };
-            }
-        }
-        notify_proxy_change();
-    }
-}
-
-fn notify_proxy_change() {
-    unsafe {
-        InternetSetOptionW(
-            std::ptr::null_mut(),
-            INTERNET_OPTION_SETTINGS_CHANGED,
-            std::ptr::null_mut(),
-            0,
-        );
-        InternetSetOptionW(
-            std::ptr::null_mut(),
-            INTERNET_OPTION_REFRESH,
-            std::ptr::null_mut(),
-            0,
-        );
-    }
-}
-
 fn parse_semver(v: &str) -> (u32, u32, u32) {
     let mut parts = v.trim().trim_start_matches('v').split('.');
     let major = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);

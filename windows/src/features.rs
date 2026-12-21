@@ -3,13 +3,15 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+#[cfg(target_os = "windows")]
+use std::ptr;
 use std::{
     collections::{BTreeMap, VecDeque},
     net::IpAddr,
-    ptr,
     time::{SystemTime, UNIX_EPOCH},
 };
 use uuid::Uuid;
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::Security::Cryptography::{
     BCryptCloseAlgorithmProvider, BCryptDecrypt, BCryptDeriveKeyPBKDF2, BCryptDestroyKey,
     BCryptEncrypt, BCryptGenRandom, BCryptGenerateSymmetricKey, BCryptOpenAlgorithmProvider,
@@ -508,6 +510,7 @@ impl ServerHealth {
 
 const BACKUP_ITERATIONS: u64 = 100_000;
 
+#[cfg(target_os = "windows")]
 fn random_bytes(len: usize) -> Result<Vec<u8>, String> {
     let mut buf = vec![0u8; len];
     let status = unsafe {
@@ -524,6 +527,7 @@ fn random_bytes(len: usize) -> Result<Vec<u8>, String> {
     Ok(buf)
 }
 
+#[cfg(target_os = "windows")]
 fn derive_key(password: &str, salt: &[u8], iterations: u64) -> Result<[u8; 32], String> {
     let mut alg = ptr::null_mut();
     let status = unsafe {
@@ -558,6 +562,7 @@ fn derive_key(password: &str, salt: &[u8], iterations: u64) -> Result<[u8; 32], 
     Ok(key)
 }
 
+#[cfg(target_os = "windows")]
 fn aes_gcm_crypt(
     encrypt: bool,
     key: &[u8; 32],
@@ -658,6 +663,53 @@ fn aes_gcm_crypt(
     }
     output.truncate(written as usize);
     Ok(output)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn random_bytes(len: usize) -> Result<Vec<u8>, String> {
+    let mut buf = vec![0u8; len];
+    getrandom::getrandom(&mut buf).map_err(|_| "Random number generation failed.")?;
+    Ok(buf)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn derive_key(password: &str, salt: &[u8], iterations: u64) -> Result<[u8; 32], String> {
+    let mut key = [0u8; 32];
+    pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password.as_bytes(), salt, iterations as u32, &mut key);
+    Ok(key)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn aes_gcm_crypt(
+    encrypt: bool,
+    key: &[u8; 32],
+    nonce: &[u8],
+    input: &[u8],
+    tag: &mut [u8; 16],
+) -> Result<Vec<u8>, String> {
+    use aes_gcm::{
+        aead::{AeadInPlace, KeyInit},
+        Aes256Gcm, Nonce, Tag,
+    };
+    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| "AES init failed.")?;
+    let mut buf = input.to_vec();
+    if encrypt {
+        let out_tag = cipher
+            .encrypt_in_place_detached(Nonce::from_slice(nonce), b"", &mut buf)
+            .map_err(|_| "Backup encryption failed.")?;
+        tag.copy_from_slice(out_tag.as_slice());
+        Ok(buf)
+    } else {
+        cipher
+            .decrypt_in_place_detached(
+                Nonce::from_slice(nonce),
+                b"",
+                &mut buf,
+                Tag::from_slice(tag),
+            )
+            .map_err(|_| "Wrong password or corrupted backup.")?;
+        Ok(buf)
+    }
 }
 
 #[derive(Serialize, Deserialize)]

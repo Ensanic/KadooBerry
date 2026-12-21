@@ -4,22 +4,44 @@ use crate::{
     system,
 };
 use serde_json::{json, Value};
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
 use std::{
     collections::VecDeque,
     fs,
     io::{BufRead, BufReader, Write},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::System::{
     Console::{AttachConsole, FreeConsole, GenerateConsoleCtrlEvent, CTRL_BREAK_EVENT},
     Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW},
 };
+
+#[cfg(target_os = "windows")]
+const XRAY_BIN: &str = "xray.exe";
+#[cfg(not(target_os = "windows"))]
+const XRAY_BIN: &str = "xray";
+
+fn configure_hidden(cmd: &mut Command, new_group: bool) -> &mut Command {
+    #[cfg(target_os = "windows")]
+    {
+        let flags = if new_group {
+            CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+        } else {
+            CREATE_NO_WINDOW
+        };
+        cmd.creation_flags(flags);
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = new_group;
+    cmd
+}
 
 fn config(server: &Server, prefs: &Preferences, lan: bool, stats_port: Option<u16>) -> Value {
     let p = prefs.port;
@@ -35,9 +57,16 @@ fn config(server: &Server, prefs: &Preferences, lan: bool, stats_port: Option<u1
         }));
     }
     if prefs.tun {
+        #[cfg(target_os = "windows")]
         inbounds.push(json!({"tag":"tun","protocol":"tun","settings":{
             "name":"KasraNG", "mtu":1500, "gateway":["172.19.0.1/30","fd00:ac13::1/126"],
             "dns":[prefs.dns],"autoSystemRoutingTable":["0.0.0.0/0","::/0"], "autoSystemWfpBlockLeak":["dns"],
+            "autoOutboundsInterface":"auto"
+        }}));
+        #[cfg(not(target_os = "windows"))]
+        inbounds.push(json!({"tag":"tun","protocol":"tun","settings":{
+            "name":"kasrang0", "mtu":1500, "gateway":["172.19.0.1/30","fd00:ac13::1/126"],
+            "dns":[prefs.dns],"autoSystemRoutingTable":["0.0.0.0/0","::/0"],
             "autoOutboundsInterface":"auto"
         }}));
     }
@@ -103,9 +132,18 @@ fn config(server: &Server, prefs: &Preferences, lan: bool, stats_port: Option<u1
     routes.push(json!({"type":"field","ip":["geoip:private"],"outboundTag":"direct"}));
     let active_apps = rules.active_apps();
     if prefs.tun && rules.apps_enabled && !active_apps.is_empty() {
-        let apps: Vec<_> = active_apps
+        let apps: Vec<&str> = active_apps
             .iter()
-            .map(|name| &name[..name.len() - 4])
+            .map(|name| {
+                #[cfg(target_os = "windows")]
+                {
+                    &name[..name.len() - 4]
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    name.as_str()
+                }
+            })
             .collect();
         let matched = if rules.only_listed { "proxy" } else { "direct" };
         routes.push(
@@ -264,17 +302,16 @@ impl Engine {
                 0,
             );
         };
-        let output = Command::new(exe)
-            .args([
-                "api",
-                "statsquery",
-                "--server",
-                &format!("127.0.0.1:{port}"),
-                "-pattern",
-                "outbound>>>proxy>>>traffic>>>",
-            ])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output();
+        let mut cmd = Command::new(exe);
+        cmd.args([
+            "api",
+            "statsquery",
+            "--server",
+            &format!("127.0.0.1:{port}"),
+            "-pattern",
+            "outbound>>>proxy>>>traffic>>>",
+        ]);
+        let output = configure_hidden(&mut cmd, false).output();
         let mut up_bytes = 0u64;
         let mut down_bytes = 0u64;
         if let Ok(out) = output {
@@ -349,7 +386,7 @@ impl Engine {
     ) -> Result<(), String> {
         let exe = std::env::current_exe()
             .map_err(|e| e.to_string())?
-            .with_file_name("xray.exe");
+            .with_file_name(XRAY_BIN);
         #[cfg(test)]
         let exe = std::env::var_os("KASRANG_TEST_XRAY")
             .map(std::path::PathBuf::from)
@@ -392,14 +429,14 @@ impl Engine {
         drop((guard_socks, guard_http));
         let bytes = serde_json::to_vec(&config(server, prefs, lan, stats_port))
             .map_err(|e| e.to_string())?;
-        let mut child = Command::new(&exe)
-            .current_dir(exe.parent().unwrap())
+        let mut cmd = Command::new(&exe);
+        cmd.current_dir(exe.parent().unwrap())
             .env("XRAY_LOCATION_ASSET", &assets)
             .args(["run", "-format", "json", "-c", "stdin:"])
-            .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = configure_hidden(&mut cmd, true)
             .spawn()
             .map_err(|e| format!("Xray could not start. {e}"))?;
         read_log(child.stdout.take().unwrap(), self.logs.clone());
@@ -488,11 +525,18 @@ fn terminate(child: &mut Child) {
         return;
     }
     // Ask only our private process group to release the TUN interface before exiting.
+    #[cfg(target_os = "windows")]
     unsafe {
         if AttachConsole(child.id()) != 0 {
             GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.id());
             FreeConsole();
         }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = Command::new("kill")
+            .args(["-TERM", &child.id().to_string()])
+            .status();
     }
     for _ in 0..40 {
         if matches!(child.try_wait(), Ok(Some(_))) {
