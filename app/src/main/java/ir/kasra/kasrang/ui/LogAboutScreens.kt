@@ -181,7 +181,7 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit) {
                 Text("KasraNG", color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
             }
             Spacer(Modifier.height(14.dp))
-            Text("Version 1.1", color = p.muted, fontSize = 14.sp)
+            Text("Version ${ir.kasra.kasrang.BuildConfig.VERSION_NAME}", color = p.muted, fontSize = 14.sp)
             Spacer(Modifier.height(6.dp))
             Text("Core: $coreVersion", color = p.muted, fontSize = 14.sp)
             Spacer(Modifier.height(14.dp))
@@ -201,14 +201,14 @@ private fun checkForUpdate(): String {
         conn.connectTimeout = 10000
         conn.readTimeout = 10000
         conn.setRequestProperty("Accept", "application/vnd.github+json")
-        conn.setRequestProperty("User-Agent", "KasraNG/1.1")
+        conn.setRequestProperty("User-Agent", "KasraNG/${ir.kasra.kasrang.BuildConfig.VERSION_NAME}")
         when (conn.responseCode) {
             200 -> {
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 val tag = JSONObject(body).optString("tag_name", "")
                 val latest = tag.trimStart('v')
-                if (latest.isNotEmpty() && latest != "1.1") "Update available: $tag"
-                else "KasraNG is up to date (1.1)"
+                if (latest.isNotEmpty() && latest != "${ir.kasra.kasrang.BuildConfig.VERSION_NAME}") "Update available: $tag"
+                else "KasraNG is up to date (${ir.kasra.kasrang.BuildConfig.VERSION_NAME})"
             }
             404 -> "No releases published yet"
             else -> "Update check failed (${conn.responseCode})"

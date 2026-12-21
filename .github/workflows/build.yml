@@ -1,0 +1,116 @@
+name: Build installers
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Fetch verified core and test Android
+        run: |
+          bash scripts/download-core.sh
+          bash gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-apk
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+  sign:
+    needs: android
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-apk
+      - name: Sign and verify APK
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASS: ${{ secrets.ANDROID_STORE_PASSWORD }}
+        run: |
+          set -eu
+          umask 077
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          key="$RUNNER_TEMP/kasrang.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KS" | base64 --decode > "$key"
+          unset KS
+          "$tools/zipalign" -c -P 16 4 app-release-unsigned.apk
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias kasrang --ks-pass env:PASS --out KasraNG-Android.apk app-release-unsigned.apk
+          "$tools/apksigner" verify --verbose --print-certs KasraNG-Android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: KasraNG-Android.apk
+          compression-level: 0
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            windows/target
+          key: kasrang-${{ runner.os }}-${{ hashFiles('windows/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: kasrang-${{ runner.os }}-${{ hashFiles('windows/Cargo.lock') }}-
+      - name: Compile Rust, run tests and build offline installer
+        shell: pwsh
+        run: ./windows/package.ps1
+      - name: Test silent installation
+        shell: pwsh
+        run: |
+          $setup = Start-Process ./build/dist/KasraNG-Windows-x64-Setup.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait -WindowStyle Hidden
+          if ($setup.ExitCode) { throw "Setup failed $($setup.ExitCode)" }
+          foreach ($file in 'kasrang.exe','xray.exe','wintun.dll') {
+            if (!(Test-Path "$env:ProgramFiles/KasraNG/$file")) { throw "Missing $file" }
+          }
+          & "$env:ProgramFiles/KasraNG/xray.exe" version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: build/dist/*.exe
+          compression-level: 0
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{android,windows}'
+          merge-multiple: true
+      - name: Publish verified builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum KasraNG-Android.apk KasraNG-Windows-x64-Setup.exe > SHA256SUMS.txt
+          flags=()
+          [[ "$GITHUB_REF_NAME" != *-* ]] || flags+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --generate-notes KasraNG-Android.apk KasraNG-Windows-x64-Setup.exe SHA256SUMS.txt

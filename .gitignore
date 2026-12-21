@@ -13,3 +13,9 @@ captures/
 
 /windows/target/
 /windows/gen/
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.idsig

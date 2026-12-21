@@ -8,7 +8,10 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon", "custom-protocol"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls"] }
+serde_yaml_ng = "0.10"
+winreg = "0.55"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
@@ -25,4 +28,4 @@ windows-sys = { version = "0.61", features = [
 
 [profile.release]
 strip = true
-lto = "thin"
+lto = false

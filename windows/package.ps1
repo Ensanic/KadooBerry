@@ -1,0 +1,24 @@
+param([string]$Compiler = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')
+$ErrorActionPreference = 'Stop'
+Set-Location "$PSScriptRoot\.."
+New-Item build -ItemType Directory -Force | Out-Null
+function Fetch-VerifiedBinary($Url, $File, $Hash) {
+    if (!(Test-Path $File) -or (Get-FileHash $File).Hash -ne $Hash) {
+        curl.exe -fsSL --retry 4 --output $File $Url
+        if ($LASTEXITCODE -ne 0 -or (Get-FileHash $File).Hash -ne $Hash) { throw "Verification failed for $File" }
+    }
+}
+Fetch-VerifiedBinary 'https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip' 'build/xray.zip' '1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d'
+Expand-Archive build/xray.zip build/xray -Force
+Fetch-VerifiedBinary 'https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/d12b912b-206f-4527-a4ae-0133f69b69e6/MicrosoftEdgeWebView2RuntimeInstallerX64.exe' 'build/WebView2-x64.exe' '6cc7c2c8b4b220aac1d593aa80b1bec425933cfc5c57f2a0156409fc13580e01'
+$signature = Get-AuthenticodeSignature 'build/WebView2-x64.exe'
+if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') { throw 'Invalid WebView2 runtime signature' }
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
+$env:KASRANG_TEST_XRAY = (Resolve-Path build/xray/xray.exe).Path
+cargo test --locked --release --manifest-path windows/Cargo.toml
+if ($LASTEXITCODE -ne 0) { throw "Rust tests failed" }
+cargo build --locked --release --manifest-path windows/Cargo.toml
+if ($LASTEXITCODE -ne 0) { throw "Rust build failed" }
+if (!(Test-Path $Compiler)) { $Compiler = (Get-Command ISCC.exe).Source }
+& $Compiler windows/setup.iss
+if ($LASTEXITCODE -ne 0) { throw "Packaging failed" }
