@@ -1,0 +1,129 @@
+package ir.kasra.kasrang.core
+
+import ir.kasra.kasrang.data.ConnMode
+import ir.kasra.kasrang.data.ServerConfig
+import ir.kasra.kasrang.data.Settings
+import org.json.JSONArray
+import org.json.JSONObject
+
+object XrayConfig {
+
+    fun build(server: ServerConfig, settings: Settings, mode: ConnMode, forPing: Boolean = false): String {
+        val socksPort = if (forPing) 0 else settings.proxyPort
+        val inbounds = JSONArray()
+
+        if (mode == ConnMode.TUN && !forPing) {
+            inbounds.put(JSONObject().apply {
+                put("tag", "tun")
+                put("protocol", "tun")
+                put("settings", JSONObject().apply {
+                    put("name", "kasrang0")
+                    put("mtu", 1500)
+                    put("gateway", JSONArray(listOf("172.19.0.1/30")))
+                    put("dns", JSONArray(listOf(settings.dnsServer)))
+                    put("autoSystemRoutingTable", JSONArray(listOf("0.0.0.0/0")))
+                })
+                put("sniffing", sniffing())
+            })
+        }
+        inbounds.put(JSONObject().apply {
+            put("tag", "socks-in")
+            put("listen", "127.0.0.1")
+            put("port", socksPort)
+            put("protocol", "socks")
+            put("settings", JSONObject().put("udp", true).put("auth", "noauth"))
+            put("sniffing", sniffing())
+        })
+        if (!forPing) {
+            inbounds.put(JSONObject().apply {
+                put("tag", "http-in")
+                put("listen", "127.0.0.1")
+                put("port", settings.proxyPort + 1)
+                put("protocol", "http")
+                put("settings", JSONObject())
+                put("sniffing", sniffing())
+            })
+        }
+
+        val proxyOut = JSONObject(server.outboundJson).put("tag", "proxy")
+        val outbounds = JSONArray()
+            .put(proxyOut)
+            .put(JSONObject().put("tag", "direct").put("protocol", "freedom")
+                .put("settings", JSONObject().put("domainStrategy", "UseIP")))
+            .put(JSONObject().put("tag", "block").put("protocol", "blackhole")
+                .put("settings", JSONObject().put("response", JSONObject().put("type", "http"))))
+            .put(JSONObject().put("tag", "dns-out").put("protocol", "dns")
+                .put("settings", JSONObject()))
+
+        val rules = JSONArray()
+        // DNS queries go to the DNS outbound (answered via the tunnel resolver)
+        rules.put(JSONObject().apply {
+            put("type", "field"); put("port", 53); put("outboundTag", "dns-out")
+        })
+        if (settings.blockQuic) {
+            rules.put(JSONObject().apply {
+                put("type", "field"); put("network", "udp"); put("port", 443)
+                put("outboundTag", "block")
+            })
+        }
+        rules.put(JSONObject().apply {
+            put("type", "field")
+            put("ip", JSONArray(listOf("geoip:private")))
+            put("outboundTag", "direct")
+        })
+        rules.put(JSONObject().apply {
+            put("type", "field"); put("network", "tcp,udp"); put("outboundTag", "proxy")
+        })
+
+        val root = JSONObject().apply {
+            put("log", JSONObject().apply {
+                put("loglevel", if (settings.verboseLog) "debug" else "warning")
+                put("access", "none")
+            })
+            put("dns", JSONObject().apply {
+                put("servers", JSONArray(listOf(settings.dnsServer)))
+                put("queryStrategy", if (settings.ipv6) "UseIP" else "UseIPv4")
+                put("tag", "dns-in")
+            })
+            put("inbounds", inbounds)
+            put("outbounds", outbounds)
+            put("routing", JSONObject().apply {
+                put("domainStrategy", "IPIfNonMatch")
+                put("rules", rules)
+            })
+            put("policy", JSONObject().put("levels", JSONObject().put("0", JSONObject().apply {
+                put("connIdle", 300)
+                put("uplinkOnly", 1)
+                put("downlinkOnly", 1)
+            })))
+        }
+        return root.toString()
+    }
+
+    private fun sniffing() = JSONObject().apply {
+        put("enabled", true)
+        put("destOverride", JSONArray(listOf("http", "tls", "quic")))
+        put("routeOnly", false)
+    }
+
+    /** Human security description for the Home card. */
+    fun securityText(server: ServerConfig?): Pair<String, String> {
+        if (server == null) return "No server selected" to "Import a server or a subscription to get started."
+        val ob = runCatching { JSONObject(server.outboundJson) }.getOrNull()
+        val sec = ob?.optJSONObject("streamSettings")?.optString("security", "") ?: ""
+        return when {
+            sec == "reality" -> "Looks secure" to
+                "Reality: encrypted and disguised as a visit to a real website."
+            sec == "tls" -> "Looks secure" to
+                "TLS: encrypted, looks like normal HTTPS traffic."
+            server.protocol == "WIREGUARD" -> "Looks secure" to
+                "WireGuard: modern encrypted tunnel over UDP."
+            server.protocol == "HYSTERIA2" -> "Looks secure" to
+                "Hysteria2: encrypted QUIC-based tunnel, fast on lossy networks."
+            server.protocol == "SS" -> "Encrypted" to
+                "Shadowsocks (${server.summary}): encrypted, but no TLS camouflage."
+            else -> "Not camouflaged" to
+                "This server has no TLS/Reality layer; traffic is proxied but easier to fingerprint."
+        }
+    }
+}

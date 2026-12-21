@@ -1,0 +1,92 @@
+package ir.kasra.kasrang.data
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * Persists servers + subscriptions as JSON. When encryption is on, the file is
+ * AES-256-GCM encrypted with a key that never leaves the Android Keystore,
+ * so server addresses/passwords are not readable as plain text.
+ */
+class Store(private val context: Context) {
+    private val plainFile = File(context.filesDir, "servers.json")
+    private val encFile = File(context.filesDir, "servers.enc")
+
+    fun load(): Pair<List<ServerConfig>, List<Subscription>> {
+        val text = when {
+            encFile.exists() -> runCatching { decrypt(encFile.readBytes()) }.getOrNull()
+            plainFile.exists() -> plainFile.readText()
+            else -> null
+        } ?: return emptyList<ServerConfig>() to emptyList()
+        return runCatching {
+            val root = JSONObject(text)
+            val servers = mutableListOf<ServerConfig>()
+            val sa = root.optJSONArray("servers") ?: JSONArray()
+            for (i in 0 until sa.length()) servers += ServerConfig.fromJson(sa.getJSONObject(i))
+            val subs = mutableListOf<Subscription>()
+            val ua = root.optJSONArray("subscriptions") ?: JSONArray()
+            for (i in 0 until ua.length()) subs += Subscription.fromJson(ua.getJSONObject(i))
+            servers to subs
+        }.getOrDefault(emptyList<ServerConfig>() to emptyList())
+    }
+
+    fun save(servers: List<ServerConfig>, subs: List<Subscription>, encrypt: Boolean) {
+        val root = JSONObject().apply {
+            put("servers", JSONArray().also { a -> servers.forEach { a.put(it.toJson()) } })
+            put("subscriptions", JSONArray().also { a -> subs.forEach { a.put(it.toJson()) } })
+        }
+        val text = root.toString()
+        if (encrypt) {
+            encFile.writeBytes(encrypt(text))
+            if (plainFile.exists()) plainFile.delete()
+        } else {
+            plainFile.writeText(text)
+            if (encFile.exists()) encFile.delete()
+        }
+    }
+
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        )
+        return gen.generateKey()
+    }
+
+    private fun encrypt(plain: String): ByteArray {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val iv = cipher.iv
+        val body = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+        // format: base64(iv):base64(body)
+        return (Base64.encodeToString(iv, Base64.NO_WRAP) + ":" +
+            Base64.encodeToString(body, Base64.NO_WRAP)).toByteArray()
+    }
+
+    private fun decrypt(data: ByteArray): String {
+        val parts = String(data).split(":", limit = 2)
+        val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+        val body = Base64.decode(parts[1], Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(body), Charsets.UTF_8)
+    }
+
+    companion object { private const val ALIAS = "kasrang_servers_key" }
+}
