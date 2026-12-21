@@ -214,11 +214,11 @@ object ServerTools {
         force: Boolean = false,
     ): UpdateInfo = withContext(Dispatchers.IO) {
         check(!ultraLowUsage || force) { "Update check disabled in Ultra Low Usage mode." }
-        val conn = URL("https://api.github.com/repos/Kasra-Borjloo/KasraNG/releases/latest")
+        val conn = URL("https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases/latest")
             .openConnection() as HttpURLConnection
         conn.connectTimeout = 10000
         conn.readTimeout = 10000
-        conn.setRequestProperty("User-Agent", "KasraNG/$currentVersion (Android)")
+        conn.setRequestProperty("User-Agent", "KadooBerry/$currentVersion (Android)")
         try {
             val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val root = JSONObject(body)
@@ -227,7 +227,7 @@ object ServerTools {
                 currentVersion = currentVersion,
                 latestVersion = latest,
                 updateAvailable = isNewer(latest, currentVersion),
-                releaseUrl = root.optString("html_url", "https://github.com/Kasra-Borjloo/KasraNG/releases"),
+                releaseUrl = root.optString("html_url", "https://github.com/Kasra-Borjloo/KadooBerry/releases"),
                 notes = root.optString("body", ""),
             )
         } finally {

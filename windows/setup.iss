@@ -1,25 +1,30 @@
 [Setup]
 AppId=ir.kasra.kasrang
-AppName=KasraNG
+AppName=KadooBerry
 AppVersion=1.3.1
 AppPublisher=Kasra-Borjloo
-DefaultDirName={autopf}\KasraNG
+DefaultDirName={autopf}\KadooBerry
 DisableProgramGroupPage=yes
 MinVersion=10.0.17763
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\build\dist
-OutputBaseFilename=KasraNG-Windows-x64-Setup
+OutputBaseFilename=KadooBerry-Windows-x64-Setup
 SetupIconFile=icons\icon.ico
-UninstallDisplayIcon={app}\kasrang.exe
+UninstallDisplayIcon={app}\kadooberry.exe
 WizardStyle=modern
 Compression=lzma2/fast
 PrivilegesRequired=admin
 CloseApplications=yes
 
+[InstallDelete]
+Type: files; Name: "{autoprograms}\KasraNG.lnk"
+Type: files; Name: "{app}\kasrang.exe"
+
 [Files]
+Source: "..\LICENSE"; DestDir: "{app}\licenses"; DestName: "KadooBerry-GPL.txt"
 Source: "..\build\WebView2-x64.exe"; Flags: dontcopy nocompression
-Source: "target\release\kasrang.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "target\release\kadooberry.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "target\release\WebView2Loader.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\build\xray\xray.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\xray\wintun.dll"; DestDir: "{app}"; Flags: ignoreversion
@@ -27,10 +32,10 @@ Source: "..\build\xray\LICENSE*"; DestDir: "{app}\licenses"
 Source: "..\IP-DATA.md"; DestDir: "{app}\licenses"
 
 [Icons]
-Name: "{autoprograms}\KasraNG"; Filename: "{app}\kasrang.exe"
+Name: "{autoprograms}\KadooBerry"; Filename: "{app}\kadooberry.exe"
 
 [Run]
-Filename: "{app}\kasrang.exe"; Description: "Open KasraNG"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\kadooberry.exe"; Description: "Open KadooBerry"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
 function HasRuntime: Boolean;

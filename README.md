@@ -1,39 +1,96 @@
-# KasraNG
+<p align="center">
+  <a href="https://kasra-borjloo.github.io/KadooBerry/"><img src="docs/og.png" width="780" alt="KadooBerry — open-source VPN client for Android, Windows and Linux"></a>
+</p>
 
-KasraNG is an Android VPN client in Kotlin and Jetpack Compose with a companion [Rust desktop client for Windows](windows/README.md). Both use Xray-core and the same [offline country database](IP-DATA.md).
+<p align="center">
+  <a href="https://github.com/Kasra-Borjloo/KadooBerry/releases/latest"><strong>Latest release</strong></a> ·
+  <a href="https://kasra-borjloo.github.io/KadooBerry/#install">Installation guide</a> ·
+  <a href="https://github.com/Kasra-Borjloo/KadooBerry/actions/workflows/build.yml">Builds</a> ·
+  <a href="LICENSE">GPL-3.0-or-later</a>
+</p>
 
-## Android
+# KadooBerry · کدوبری
 
-The Material 3 interface follows the system theme or uses an explicit light or dark theme. Accent colors are configurable. Inter and JetBrains Mono are bundled with their licenses.
+KadooBerry is an [Xray-core](https://github.com/XTLS/Xray-core) client for people who want to choose which traffic uses their VPN. Connect to your own servers, keep selected apps or destinations on your regular connection, and test a routing rule before you rely on it.
 
-- **Home** shows session changes, server, elapsed time, latency and connection mode. Select the server row to change servers.
-- **Servers** supports import, search, group filters, selection, individual tests, batch testing and subscription management. Selecting a different server while connected restarts the session with that server.
-- **Split** has independent Apps and IP ranges tabs. App inclusion and exclusion apply in TUN mode. IP destinations apply to traffic handled by the core in both modes.
-- **Settings** includes appearance, network preferences, connection behavior and permissions. Log and About are available from the toolbar.
-- The connection notification offers **Pause**, **Resume** and **Disconnect**. Allow notifications and enable the Connection channel for controls in the notification shade. Pinning a shortcut while disconnected is optional. The Quick Settings tile reflects session state.
+**Bring a server link, subscription URL, or configuration file.** KadooBerry includes no VPN service or server list. You can use it without a KadooBerry account.
 
-Pause stops the connection. Traffic can go directly until you resume. Switching servers also interrupts the connection. The app reports core startup and failure separately from the server latency check.
+## Install
 
-### Destination examples
+Open the [latest GitHub release](https://github.com/Kasra-Borjloo/KadooBerry/releases/latest) and choose an asset for your device. Versions through **v1.3.1** were published as **KasraNG**. The project has kept its release history, Android application ID, desktop profile location and portable backup format.
 
-Open **Split → IP ranges** and search for Germany or DE. Select Germany and reconnect. Destination addresses in the local DE group now use the direct outbound. Alternatively enter an IPv4 or IPv6 address or a CIDR range. Uncheck a country or remove a range to reverse the exception. Android saves changes immediately and applies them on the next connection.
+| Platform | Download | First launch |
+| --- | --- | --- |
+| Android 8 or later | `.apk` | Install the APK and approve the VPN prompt when connecting. Allow notifications for pause and disconnect controls. |
+| Windows 10 or 11, x64 | `Setup.exe` | Run the installer. It includes Xray, Wintun and the offline WebView2 installer. TUN mode requires administrator access. |
+| Linux, x86-64 | `.deb`, `.rpm`, `.AppImage` or `.tar.gz` | Use your package manager, make the AppImage executable, or extract the archive. The desktop UI uses GTK 3 and WebKitGTK 4.1. |
 
-Direct destinations can see your regular IP address. Resolver traffic has its own routing rules. A country's IP allocations are an approximation of location. The offline snapshot comes from [DB-IP](https://db-ip.com/db/download/ip-to-country-lite) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [provenance and verification](IP-DATA.md).
+Each release includes `SHA256SUMS.txt`. Compare the hash of your download with its entry using `Get-FileHash` in PowerShell or `sha256sum` on Linux.
 
-### Android development
+## Make your first connection
 
-Use JDK 17, Android SDK 35 and build-tools 35.0.0. Set `ANDROID_HOME` or specify `sdk.dir` in your local `local.properties`. The app uses [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite) and package `ir.kasra.kasrang`.
+1. Open **Import**. Paste a link or subscription, or open a local configuration file.
+2. Select a server in **Servers**. Test latency there to compare endpoints.
+3. Choose **TUN** to route device traffic, or **Local proxy** for apps you configure to use the HTTP or SOCKS proxy.
+4. Select **Connect**. The dashboard shows the active server, session time and traffic. Pause stops the tunnel, so traffic can go directly until you resume.
+
+Supported imports include VLESS, VMess, Trojan, Shadowsocks, SOCKS, Hysteria 2 and WireGuard links, plus supported entries in Clash YAML, Xray JSON and sing-box JSON.
+
+## Choose what goes through the tunnel
+
+For example, to reach German IP ranges directly, open **Split → IP ranges**, select **Germany (DE)** for bypass, save if prompted and reconnect. The rest of your traffic follows your other rules. Use **Test route** to check a destination.
+
+- **Direct** sends traffic over your normal connection. The destination can see your regular IP address.
+- **VPN** sends traffic through the selected server.
+- **Blocked** stops matching requests.
+
+You can also select apps in TUN mode, enter IPv4 or IPv6 ranges, and set domain rules. Country matching uses a [bundled DB-IP snapshot](IP-DATA.md) with 250 countries and territories. It needs no GPS or remote lookup. A server’s IP location may differ from the location of the site’s owner.
+
+<p align="center">
+  <img src="docs/assets/routing.png" width="63%" alt="Desktop country and IP routing rules">
+  <img src="docs/assets/android.png" width="22%" alt="Android session dashboard">
+</p>
+
+## Daily use
+
+- Save connection profiles, refresh subscriptions and enable automatic failover.
+- Track traffic and set server budgets. Ultra Low Usage mode pauses background checks and traffic tracking.
+- Control a session from Android’s notification, Quick Settings tile or widget, or use the desktop tray and mini dashboard.
+- Export an encrypted backup to move profiles and routing rules between devices. Keep the backup password somewhere safe.
+
+## Build from source
+
+Run commands from the repository root. The [build workflow](.github/workflows/build.yml) lists the tools and checks used to package each platform. The [download site](docs/) is served directly from this repository.
+
+### Android
+
+Use JDK 17, Android SDK 35 and Build Tools 35.0.0. Set `ANDROID_HOME` or put `sdk.dir` in an untracked `local.properties`.
 
 ```sh
 bash scripts/download-core.sh
-./gradlew testDebugUnitTest lintDebug
-./gradlew assembleDebug
+./gradlew testDebugUnitTest lintDebug assembleDebug
 ```
 
-On Windows use `gradlew.bat`. The core AAR is an external dependency, excluded from source control. The local GeoIP files are part of the repository.
+On Windows use Git Bash for the download script and `gradlew.bat` for Gradle. The APK is written to `app/build/outputs/apk/debug/`.
 
-Robolectric tests cover screen state and notification commands with a simulated core. Live TUN traffic, platform permissions and physical-device performance still require device verification.
+### Windows and Linux
 
-## Windows
+Both platforms share the [Rust and Tauri desktop client](windows/). Use stable Rust and the platform dependencies listed in CI. For Windows, install the MSVC build tools and Inno Setup 6.
 
-The [Windows project](windows/) uses Tauri 2, Rust and a local WebView2 interface. It supports server import, session controls, app and destination rules, local proxy and TUN modes. The [runtime notes](windows/README.md) describe the separate Xray executable and platform requirements. No build products are included.
+```sh
+cargo test --locked --manifest-path windows/Cargo.toml
+```
+
+Run `./windows/package.ps1` in Windows PowerShell or `bash linux/package.sh` on Linux to fetch the core, run the integration tests and generate packages in `build/dist/`.
+
+## Contributing
+
+Include your OS, app version and steps to reproduce when [reporting a bug](https://github.com/Kasra-Borjloo/KadooBerry/issues). Remove subscription URLs, credentials and private server details from logs and screenshots. For changes to routing, include a sample destination and the expected route.
+
+## License and credits
+
+KadooBerry’s original code is licensed under the [GNU GPL version 3 or later](LICENSE). Third-party code, fonts and data retain their own licenses.
+
+- [Xray-core](https://github.com/XTLS/Xray-core) and [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite) power the network engine.
+- [DB-IP](https://db-ip.com/) provides the [country data](IP-DATA.md). [Twemoji contributors](windows/web/flags/CREDITS.txt) provide the flag artwork. Both use [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The Lion and Sun variant for Iran is credited separately in the flag notes.
+- [Inter](FONT-LICENSE-Inter.txt) and [JetBrains Mono](FONT-LICENSE-JetBrainsMono.txt) are bundled under the SIL Open Font License.

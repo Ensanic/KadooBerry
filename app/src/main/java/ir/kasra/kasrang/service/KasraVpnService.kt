@@ -20,7 +20,7 @@ class KasraVpnService : VpnService() {
     private fun startTunnel(server: ServerConfig) {
         val settings = (application as KasraApp).state.settings
         val builder = Builder()
-            .setSession("KasraNG")
+            .setSession("KadooBerry")
             .setMtu(1500)
             .addAddress("172.19.0.1", 30)
             .addRoute("0.0.0.0", 0)

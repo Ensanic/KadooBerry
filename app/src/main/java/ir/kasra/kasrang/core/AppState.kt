@@ -308,7 +308,7 @@ class AppState(context: Context) {
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 15000
             conn.readTimeout = 20000
-            conn.setRequestProperty("User-Agent", "KasraNG/1.0 (Android)")
+            conn.setRequestProperty("User-Agent", "KadooBerry/1.0 (Android)")
             conn.instanceFollowRedirects = true
             try {
                 return conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->

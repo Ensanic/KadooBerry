@@ -164,7 +164,7 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.ic_logo), null, modifier = Modifier.size(36.dp))
                 Spacer(Modifier.size(12.dp))
-                Text("KasraNG", color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
+                Text("KadooBerry", color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
             }
             Spacer(Modifier.height(14.dp))
             Text("Version ${ir.kasra.kasrang.BuildConfig.VERSION_NAME}", color = p.muted, fontSize = 14.sp)
@@ -172,7 +172,7 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit) {
             Text("Core: $coreVersion", color = p.muted, fontSize = 14.sp)
             Spacer(Modifier.height(14.dp))
             Text(
-                "KasraNG runs Xray-core (MPL 2.0) through AndroidLibXrayLite. Flags by Twemoji contributors, CC BY 4.0.",
+                "KadooBerry (GPL v3 or later) runs Xray-core (MPL 2.0) through AndroidLibXrayLite. Flags by Twemoji contributors, CC BY 4.0.",
                 color = p.muted, fontSize = 13.5.sp, lineHeight = 20.sp
             )
         }

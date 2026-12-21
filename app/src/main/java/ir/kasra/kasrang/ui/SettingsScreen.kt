@@ -81,7 +81,7 @@ fun SettingsScreen(
             ScreenTitle(t("settings")) {
                 ToolbarButton(Icons.Outlined.Terminal, "Open log", onClick = onLog)
                 Spacer(Modifier.width(10.dp))
-                ToolbarButton(Icons.Outlined.Info, "About KasraNG", onClick = onAbout)
+                ToolbarButton(Icons.Outlined.Info, "About KadooBerry", onClick = onAbout)
             }
         }
 
@@ -336,12 +336,12 @@ private fun requestAddTile(context: Context, onMessage: (String) -> Unit) {
         val sbm = context.getSystemService(StatusBarManager::class.java)
         sbm.requestAddTileService(
             ComponentName(context, KasraTileService::class.java),
-            "KasraNG",
+            "KadooBerry",
             android.graphics.drawable.Icon.createWithResource(context, ir.kasra.kasrang.R.drawable.ic_tile),
             { it.run() },
             { result -> onMessage(if (result == 0) "Tile added" else "Tile request finished ($result)") }
         )
     } else {
-        onMessage("Add the KasraNG tile from the Quick Settings edit screen")
+        onMessage("Add the KadooBerry tile from the Quick Settings edit screen")
     }
 }

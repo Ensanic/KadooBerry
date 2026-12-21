@@ -52,12 +52,12 @@ jobs:
           printf '%s' "$KS" | base64 --decode > "$key"
           unset KS
           "$tools/zipalign" -c -P 16 4 app-release-unsigned.apk
-          "$tools/apksigner" sign --ks "$key" --ks-key-alias kasrang --ks-pass env:PASS --out KasraNG-Android.apk app-release-unsigned.apk
-          "$tools/apksigner" verify --verbose --print-certs KasraNG-Android.apk
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias kasrang --ks-pass env:PASS --out KadooBerry-Android.apk app-release-unsigned.apk
+          "$tools/apksigner" verify --verbose --print-certs KadooBerry-Android.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android
-          path: KasraNG-Android.apk
+          path: KadooBerry-Android.apk
           compression-level: 0
 
   windows:
@@ -81,12 +81,12 @@ jobs:
       - name: Test silent installation
         shell: pwsh
         run: |
-          $setup = Start-Process ./build/dist/KasraNG-Windows-x64-Setup.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait -WindowStyle Hidden
+          $setup = Start-Process ./build/dist/KadooBerry-Windows-x64-Setup.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait -WindowStyle Hidden
           if ($setup.ExitCode) { throw "Setup failed $($setup.ExitCode)" }
-          foreach ($file in 'kasrang.exe','xray.exe','wintun.dll') {
-            if (!(Test-Path "$env:ProgramFiles/KasraNG/$file")) { throw "Missing $file" }
+          foreach ($file in 'kadooberry.exe','xray.exe','wintun.dll') {
+            if (!(Test-Path "$env:ProgramFiles/KadooBerry/$file")) { throw "Missing $file" }
           }
-          & "$env:ProgramFiles/KasraNG/xray.exe" version
+          & "$env:ProgramFiles/KadooBerry/xray.exe" version
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows
@@ -117,16 +117,16 @@ jobs:
         run: bash linux/package.sh
       - name: Verify Debian package metadata and binary
         run: |
-          dpkg-deb --info build/dist/KasraNG-Linux-amd64.deb
+          dpkg-deb --info build/dist/KadooBerry-Linux-amd64.deb
           ./build/xray-linux/xray version
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
           path: |
-            build/dist/KasraNG-Linux-amd64.deb
-            build/dist/KasraNG-Linux-x86_64.rpm
-            build/dist/KasraNG-Linux-x86_64.AppImage
-            build/dist/KasraNG-Linux-x86_64.tar.gz
+            build/dist/KadooBerry-Linux-amd64.deb
+            build/dist/KadooBerry-Linux-x86_64.rpm
+            build/dist/KadooBerry-Linux-x86_64.AppImage
+            build/dist/KadooBerry-Linux-x86_64.tar.gz
           compression-level: 0
           if-no-files-found: error
 
@@ -146,7 +146,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          sha256sum KasraNG-Android.apk KasraNG-Windows-x64-Setup.exe KasraNG-Linux-amd64.deb KasraNG-Linux-x86_64.rpm KasraNG-Linux-x86_64.AppImage KasraNG-Linux-x86_64.tar.gz > SHA256SUMS.txt
+          sha256sum KadooBerry-Android.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz > SHA256SUMS.txt
           flags=()
           [[ "$GITHUB_REF_NAME" != *-* ]] || flags+=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --generate-notes KasraNG-Android.apk KasraNG-Windows-x64-Setup.exe KasraNG-Linux-amd64.deb KasraNG-Linux-x86_64.rpm KasraNG-Linux-x86_64.AppImage KasraNG-Linux-x86_64.tar.gz SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --generate-notes KadooBerry-Android.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz SHA256SUMS.txt

@@ -786,6 +786,10 @@ fn main() {
         .setup(|app| {
             let folder = app.path().app_local_data_dir()?;
             let profile = storage::load(&folder).map_err(std::io::Error::other)?;
+            // Refresh saved login commands after an executable rename or move.
+            if profile.preferences.login {
+                let _ = system::startup(true);
+            }
             let startup =
                 profile.preferences.auto_connect || std::env::args().any(|a| a == "--connect");
             let client = Arc::new(Mutex::new(Desktop {
@@ -843,7 +847,7 @@ fn main() {
             check_update
         ])
         .build(tauri::generate_context!())
-        .expect("KasraNG could not load its profile")
+        .expect("KadooBerry could not load its profile")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 let state = app.state::<Shared>();

@@ -47,7 +47,7 @@ class KasraTileService : TileService() {
             session.phase == Phase.Connected -> Tile.STATE_ACTIVE
             else -> Tile.STATE_INACTIVE
         }
-        tile.label = "KasraNG"
+        tile.label = "KadooBerry"
         if (Build.VERSION.SDK_INT >= 29) {
             tile.subtitle = if (session.phase == Phase.Connected)
                 session.server?.name else session.phase.title

@@ -62,7 +62,7 @@ internal fun DataControls(state: AppState, message: (String) -> Unit) {
             Spacer(Modifier.height(8.dp))
             ActionButton("Add home screen widget", Modifier.fillMaxWidth()) {
                 if (!manager.requestPinAppWidget(ComponentName(context, KasraWidgetProvider::class.java), null, null))
-                    message("Add KasraNG from the home screen widget picker")
+                    message("Add KadooBerry from the home screen widget picker")
             }
         }
     }
@@ -156,7 +156,7 @@ internal fun BackupControls(state: AppState, message: (String) -> Unit) {
                 else -> ""
             }
             if (error.isEmpty()) {
-                if (restore) open.launch(arrayOf("*/*")) else create.launch("KasraNG-backup.json")
+                if (restore) open.launch(arrayOf("*/*")) else create.launch("KadooBerry-backup.json")
             }
         }
     }

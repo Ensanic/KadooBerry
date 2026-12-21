@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "KasraNG"
+rootProject.name = "KadooBerry"
 include(":app")

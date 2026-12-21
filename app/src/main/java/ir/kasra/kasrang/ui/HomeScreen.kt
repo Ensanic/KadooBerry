@@ -93,8 +93,12 @@ fun HomeScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             BrandMark()
             Spacer(Modifier.width(10.dp))
-            Text("KasraNG", color = p.text, style = KasraTypography.headlineMedium,
-                fontSize = if (LocalConfiguration.current.screenWidthDp < 360) 19.sp else KasraTypography.headlineMedium.fontSize,
+            Text("KadooBerry", color = p.text, style = KasraTypography.headlineMedium,
+                fontSize = when {
+                    LocalConfiguration.current.screenWidthDp < 360 -> 16.sp
+                    LocalConfiguration.current.screenWidthDp < 400 -> 20.sp
+                    else -> KasraTypography.headlineMedium.fontSize
+                },
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             ToolbarButton(Icons.Outlined.Layers, "Connection profiles") { profiles = true }
             ToolbarButton(Icons.Outlined.Terminal, "Open log", onClick = onLog)

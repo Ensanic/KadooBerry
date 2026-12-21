@@ -16,7 +16,7 @@ async function run(kind){
     $("clock").textContent=paused&&!s.resumeAtMs?"":[Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(n=>String(n).padStart(2,"0")).join(":");
     if(lastName!==s.serverName){
       lastName=s.serverName;
-      $("name").textContent=lastName?cleanLabel(lastName):"Choose a server in KasraNG";
+      $("name").textContent=lastName?cleanLabel(lastName):"Choose a server in KadooBerry";
       const flag=serverFlag(lastName||"");
       if(flag)$("name").prepend(flag);
     }

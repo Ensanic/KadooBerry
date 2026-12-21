@@ -24,9 +24,9 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="KasraNG"
+        android:label="KadooBerry"
         android:supportsRtl="true"
-        android:theme="@style/Theme.KasraNG"
+        android:theme="@style/Theme.KadooBerry"
         tools:targetApi="35">
 
         <activity
@@ -39,7 +39,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- Import links: vless://, vmess://, trojan://, ss://, socks://, hysteria2://, wireguard:// -->
-            <intent-filter android:label="Import to KasraNG">
+            <intent-filter android:label="Import to KadooBerry">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
@@ -80,7 +80,7 @@
             android:name=".service.KasraTileService"
             android:exported="true"
             android:icon="@drawable/ic_tile"
-            android:label="KasraNG"
+            android:label="KadooBerry"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -102,7 +102,7 @@
         <receiver
             android:name=".service.KasraWidgetProvider"
             android:exported="false"
-            android:label="KasraNG">
+            android:label="KadooBerry">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

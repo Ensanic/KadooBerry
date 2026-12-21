@@ -21,100 +21,105 @@ export KASRANG_TEST_XRAY="$(realpath build/xray-linux/xray)"
 cargo test --locked --release --manifest-path windows/Cargo.toml
 cargo build --locked --release --manifest-path windows/Cargo.toml
 
-BIN="windows/target/release/kasrang"
+BIN="windows/target/release/kadooberry"
 XRAY="build/xray-linux/xray"
 ICON="windows/icons/icon.png"
 
 DESKTOP_ENTRY="[Desktop Entry]
 Type=Application
-Name=KasraNG
+Name=KadooBerry
 Comment=Xray-core VPN client
-Exec=/usr/lib/kasrang/kasrang %u
-Icon=kasrang
+Exec=/usr/lib/kadooberry/kadooberry %u
+Icon=kadooberry
 Terminal=false
 Categories=Network;Utility;
-StartupWMClass=kasrang
+StartupWMClass=kadooberry
 "
 
 # 3. Package Debian / Ubuntu (.deb)
 DEB_ROOT="build/pkg-deb"
 rm -rf "$DEB_ROOT"
-mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/usr/lib/kasrang/licenses" \
+mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/usr/lib/kadooberry/licenses" \
   "$DEB_ROOT/usr/bin" "$DEB_ROOT/usr/share/applications" \
   "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps"
-install -m755 "$BIN" "$DEB_ROOT/usr/lib/kasrang/kasrang"
-install -m755 "$XRAY" "$DEB_ROOT/usr/lib/kasrang/xray"
-cp -f build/xray-linux/LICENSE* IP-DATA.md "$DEB_ROOT/usr/lib/kasrang/licenses/" 2>/dev/null || true
-ln -sf /usr/lib/kasrang/kasrang "$DEB_ROOT/usr/bin/kasrang"
-printf '%s' "$DESKTOP_ENTRY" > "$DEB_ROOT/usr/share/applications/kasrang.desktop"
-install -m644 "$ICON" "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/kasrang.png"
+install -m755 "$BIN" "$DEB_ROOT/usr/lib/kadooberry/kadooberry"
+install -m755 "$XRAY" "$DEB_ROOT/usr/lib/kadooberry/xray"
+cp -f build/xray-linux/LICENSE* IP-DATA.md "$DEB_ROOT/usr/lib/kadooberry/licenses/" 2>/dev/null || true
+install -m644 LICENSE "$DEB_ROOT/usr/lib/kadooberry/licenses/KadooBerry-GPL.txt"
+ln -sf /usr/lib/kadooberry/kadooberry "$DEB_ROOT/usr/bin/kadooberry"
+printf '%s' "$DESKTOP_ENTRY" > "$DEB_ROOT/usr/share/applications/kadooberry.desktop"
+install -m644 "$ICON" "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/kadooberry.png"
 cat > "$DEB_ROOT/DEBIAN/control" <<EOF
-Package: kasrang
+Package: kadooberry
+Replaces: kasrang
+Conflicts: kasrang
 Version: ${VERSION}
 Section: net
 Priority: optional
 Architecture: amd64
 Depends: libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37, libgtk-3-0, libayatana-appindicator3-1 | libappindicator3-1
 Maintainer: Kasra-Borjloo <kasraborjloo2009@gmail.com>
-Description: KasraNG Xray-core VPN client for Linux
+Description: KadooBerry Xray-core VPN client for Linux
  Offline country routing, TUN and LAN proxy sharing, split tunneling, and encrypted portable backups.
 EOF
-dpkg-deb --build --root-owner-group "$DEB_ROOT" "build/dist/KasraNG-Linux-amd64.deb"
+dpkg-deb --build --root-owner-group "$DEB_ROOT" "build/dist/KadooBerry-Linux-amd64.deb"
 
 # 4. Package Portable Tarball (Arch / Manjaro / Fedora / openSUSE / any Linux)
-TAR_ROOT="build/pkg-tar/KasraNG-${VERSION}-linux-x86_64"
+TAR_ROOT="build/pkg-tar/KadooBerry-${VERSION}-linux-x86_64"
 rm -rf "build/pkg-tar"
 mkdir -p "$TAR_ROOT/licenses"
-install -m755 "$BIN" "$TAR_ROOT/kasrang"
+install -m755 "$BIN" "$TAR_ROOT/kadooberry"
 install -m755 "$XRAY" "$TAR_ROOT/xray"
-install -m644 "$ICON" "$TAR_ROOT/kasrang.png"
+install -m644 "$ICON" "$TAR_ROOT/kadooberry.png"
 cp -f build/xray-linux/LICENSE* IP-DATA.md "$TAR_ROOT/licenses/" 2>/dev/null || true
+install -m644 LICENSE "$TAR_ROOT/licenses/KadooBerry-GPL.txt"
 cat > "$TAR_ROOT/install.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
-sudo install -d /opt/kasrang/licenses /usr/local/bin /usr/share/applications /usr/share/icons/hicolor/256x256/apps
-sudo install -m755 "$DIR/kasrang" /opt/kasrang/kasrang
-sudo install -m755 "$DIR/xray" /opt/kasrang/xray
-sudo cp -f "$DIR/licenses/"* /opt/kasrang/licenses/ 2>/dev/null || true
-sudo ln -sf /opt/kasrang/kasrang /usr/local/bin/kasrang
-sudo install -m644 "$DIR/kasrang.png" /usr/share/icons/hicolor/256x256/apps/kasrang.png
-sudo tee /usr/share/applications/kasrang.desktop >/dev/null <<'DESK'
+sudo install -d /opt/kadooberry/licenses /usr/local/bin /usr/share/applications /usr/share/icons/hicolor/256x256/apps
+sudo install -m755 "$DIR/kadooberry" /opt/kadooberry/kadooberry
+sudo install -m755 "$DIR/xray" /opt/kadooberry/xray
+sudo cp -f "$DIR/licenses/"* /opt/kadooberry/licenses/ 2>/dev/null || true
+sudo ln -sf /opt/kadooberry/kadooberry /usr/local/bin/kadooberry
+sudo install -m644 "$DIR/kadooberry.png" /usr/share/icons/hicolor/256x256/apps/kadooberry.png
+sudo tee /usr/share/applications/kadooberry.desktop >/dev/null <<'DESK'
 [Desktop Entry]
 Type=Application
-Name=KasraNG
+Name=KadooBerry
 Comment=Xray-core VPN client
-Exec=/opt/kasrang/kasrang %u
-Icon=kasrang
+Exec=/opt/kadooberry/kadooberry %u
+Icon=kadooberry
 Terminal=false
 Categories=Network;Utility;
-StartupWMClass=kasrang
+StartupWMClass=kadooberry
 DESK
-echo "Installed KasraNG to /opt/kasrang. Launch from your app menu or run: kasrang"
+echo "Installed KadooBerry to /opt/kadooberry. Launch from your app menu or run: kadooberry"
 EOF
 chmod +x "$TAR_ROOT/install.sh"
-tar -C build/pkg-tar -czf "build/dist/KasraNG-Linux-x86_64.tar.gz" "KasraNG-${VERSION}-linux-x86_64"
+tar -C build/pkg-tar -czf "build/dist/KadooBerry-Linux-x86_64.tar.gz" "KadooBerry-${VERSION}-linux-x86_64"
 
 # 5. Package Universal AppImage (runs directly on Arch, Ubuntu, Debian, Fedora, openSUSE, etc.)
-APPDIR="build/KasraNG.AppDir"
+APPDIR="build/KadooBerry.AppDir"
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
-install -m755 "$BIN" "$APPDIR/usr/bin/kasrang"
+install -Dm644 LICENSE "$APPDIR/usr/share/licenses/kadooberry/LICENSE"
+install -m755 "$BIN" "$APPDIR/usr/bin/kadooberry"
 install -m755 "$XRAY" "$APPDIR/usr/bin/xray"
-install -m644 "$ICON" "$APPDIR/kasrang.png"
-install -m644 "$ICON" "$APPDIR/usr/share/icons/hicolor/256x256/apps/kasrang.png"
-cat > "$APPDIR/kasrang.desktop" <<'EOF'
+install -m644 "$ICON" "$APPDIR/kadooberry.png"
+install -m644 "$ICON" "$APPDIR/usr/share/icons/hicolor/256x256/apps/kadooberry.png"
+cat > "$APPDIR/kadooberry.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=KasraNG
-Exec=kasrang
-Icon=kasrang
+Name=KadooBerry
+Exec=kadooberry
+Icon=kadooberry
 Categories=Network;
 EOF
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/usr/bin/env bash
 HERE="$(dirname "$(readlink -f "${0}")")"
-exec "$HERE/usr/bin/kasrang" "$@"
+exec "$HERE/usr/bin/kadooberry" "$@"
 EOF
 chmod +x "$APPDIR/AppRun"
 
@@ -124,52 +129,54 @@ if [ ! -f "$APPIMAGETOOL" ]; then
     "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
   chmod +x "$APPIMAGETOOL"
 fi
-ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" --no-appstream "$APPDIR" "build/dist/KasraNG-Linux-x86_64.AppImage"
-chmod +x "build/dist/KasraNG-Linux-x86_64.AppImage"
+ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" --no-appstream "$APPDIR" "build/dist/KadooBerry-Linux-x86_64.AppImage"
+chmod +x "build/dist/KadooBerry-Linux-x86_64.AppImage"
 
 # 6. Package RPM (Fedora / RHEL / openSUSE) if rpmbuild is available
 if command -v rpmbuild >/dev/null 2>&1; then
   RPM_TOP="$(realpath build/rpmbuild)"
   rm -rf "$RPM_TOP"
   mkdir -p "$RPM_TOP"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-  cat > "$RPM_TOP/SPECS/kasrang.spec" <<EOF
-Name: kasrang
+  cat > "$RPM_TOP/SPECS/kadooberry.spec" <<EOF
+Name: kadooberry
+Obsoletes: kasrang < $VERSION-1
 Version: ${VERSION}
 Release: 1
-Summary: KasraNG Xray-core VPN client
+Summary: KadooBerry Xray-core VPN client
 License: GPL-3.0-or-later
 Requires: webkit2gtk4.1, gtk3
 %define _build_id_links none
 
 %description
-KasraNG Xray-core VPN client for Linux.
+KadooBerry Xray-core VPN client for Linux.
 
 %install
-mkdir -p %{buildroot}/usr/lib/kasrang/licenses %{buildroot}/usr/bin %{buildroot}/usr/share/applications %{buildroot}/usr/share/icons/hicolor/256x256/apps
-install -m755 $(realpath "$BIN") %{buildroot}/usr/lib/kasrang/kasrang
-install -m755 $(realpath "$XRAY") %{buildroot}/usr/lib/kasrang/xray
-ln -sf /usr/lib/kasrang/kasrang %{buildroot}/usr/bin/kasrang
-install -m644 $(realpath "$ICON") %{buildroot}/usr/share/icons/hicolor/256x256/apps/kasrang.png
-cat > %{buildroot}/usr/share/applications/kasrang.desktop <<'DESK'
+mkdir -p %{buildroot}/usr/lib/kadooberry/licenses %{buildroot}/usr/bin %{buildroot}/usr/share/applications %{buildroot}/usr/share/icons/hicolor/256x256/apps
+install -m644 $(realpath LICENSE) %{buildroot}/usr/lib/kadooberry/licenses/KadooBerry-GPL.txt
+install -m755 $(realpath "$BIN") %{buildroot}/usr/lib/kadooberry/kadooberry
+install -m755 $(realpath "$XRAY") %{buildroot}/usr/lib/kadooberry/xray
+ln -sf /usr/lib/kadooberry/kadooberry %{buildroot}/usr/bin/kadooberry
+install -m644 $(realpath "$ICON") %{buildroot}/usr/share/icons/hicolor/256x256/apps/kadooberry.png
+cat > %{buildroot}/usr/share/applications/kadooberry.desktop <<'DESK'
 [Desktop Entry]
 Type=Application
-Name=KasraNG
+Name=KadooBerry
 Comment=Xray-core VPN client
-Exec=/usr/lib/kasrang/kasrang %u
-Icon=kasrang
+Exec=/usr/lib/kadooberry/kadooberry %u
+Icon=kadooberry
 Terminal=false
 Categories=Network;Utility;
-StartupWMClass=kasrang
+StartupWMClass=kadooberry
 DESK
 
 %files
-/usr/lib/kasrang
-/usr/bin/kasrang
-/usr/share/applications/kasrang.desktop
-/usr/share/icons/hicolor/256x256/apps/kasrang.png
+/usr/lib/kadooberry
+/usr/bin/kadooberry
+/usr/share/applications/kadooberry.desktop
+/usr/share/icons/hicolor/256x256/apps/kadooberry.png
 EOF
-  rpmbuild --define "_topdir $RPM_TOP" -bb "$RPM_TOP/SPECS/kasrang.spec"
-  cp "$RPM_TOP"/RPMS/x86_64/kasrang-*.rpm "build/dist/KasraNG-Linux-x86_64.rpm"
+  rpmbuild --define "_topdir $RPM_TOP" -bb "$RPM_TOP/SPECS/kadooberry.spec"
+  cp "$RPM_TOP"/RPMS/x86_64/kadooberry-*.rpm "build/dist/KadooBerry-Linux-x86_64.rpm"
 fi
 
 ls -lh build/dist/

@@ -2,7 +2,7 @@
 
 IP geolocation by [DB-IP.com](https://db-ip.com/). The December 2026 [IP to Country Lite](https://db-ip.com/db/download/ip-to-country-lite) snapshot is licensed under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
 
-KasraNG converted the published IPv4 and IPv6 intervals to CIDR prefixes, skipped the unknown location code ZZ, added a separate PRIVATE group for local and reserved networks, and encoded the result as an Xray GeoIPList. The searchable English names come from Unicode CLDR via Babel. The catalog contains 250 countries and territories and 1,393,599 country prefixes. Germany accounts for 56,159.
+KadooBerry converted the published IPv4 and IPv6 intervals to CIDR prefixes, skipped the unknown location code ZZ, added a separate PRIVATE group for local and reserved networks, and encoded the result as an Xray GeoIPList. The searchable English names come from Unicode CLDR via Babel. The catalog contains 250 countries and territories and 1,393,599 country prefixes. Germany accounts for 56,159.
 
 Both clients use the same local files. Android ships the application assets in preference to the library's default GeoIP data. Rust embeds those assets and writes the binary to the local app data directory for Xray. Country matching has no CDN, online geolocation lookup, or scheduled download. DNS resolution can still be needed to obtain an IP for a hostname. A destination address can belong to a hosting provider far from its website's operator. Locations are approximate and assignments change over time.
 

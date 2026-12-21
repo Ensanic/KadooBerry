@@ -59,7 +59,7 @@ fn config(server: &Server, prefs: &Preferences, lan: bool, stats_port: Option<u1
     if prefs.tun {
         #[cfg(target_os = "windows")]
         inbounds.push(json!({"tag":"tun","protocol":"tun","settings":{
-            "name":"KasraNG", "mtu":1500, "gateway":["172.19.0.1/30","fd00:ac13::1/126"],
+            "name":"KadooBerry", "mtu":1500, "gateway":["172.19.0.1/30","fd00:ac13::1/126"],
             "dns":[prefs.dns],"autoSystemRoutingTable":["0.0.0.0/0","::/0"], "autoSystemWfpBlockLeak":["dns"],
             "autoOutboundsInterface":"auto"
         }}));
@@ -392,7 +392,7 @@ impl Engine {
             .map(std::path::PathBuf::from)
             .unwrap_or(exe);
         if !exe.is_file() {
-            return Err("Xray is missing. Reinstall KasraNG to restore it.".into());
+            return Err("Xray is missing. Reinstall KadooBerry to restore it.".into());
         }
         let snapshot = include_str!("../../app/src/main/assets/geoip.version");
         let assets = folder.join(format!(

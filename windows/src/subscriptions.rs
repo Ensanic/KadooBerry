@@ -25,7 +25,7 @@ pub fn prepare(source: &str, group: &str) -> Result<Import, String> {
         }
         let response = reqwest::blocking::Client::builder()
             .https_only(true)
-            .user_agent("KasraNG/1.3.1")
+            .user_agent("KadooBerry/1.3.1")
             .timeout(Duration::from_secs(25))
             .build()
             .map_err(|_| "TLS unavailable.")?

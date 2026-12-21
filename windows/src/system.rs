@@ -105,7 +105,7 @@ mod os {
                     let lower = exe.to_ascii_lowercase();
                     if lower.len() > 4
                         && lower.ends_with(".exe")
-                        && lower != "kasrang.exe"
+                        && lower != "kadooberry.exe"
                         && lower != "xray.exe"
                         && !exe
                             .chars()
@@ -159,7 +159,7 @@ mod os {
 
     pub fn save_backup_file(data: &str) -> Result<bool, String> {
         let mut buffer = vec![0u16; 32768];
-        for (out, ch) in buffer.iter_mut().zip("KasraNG-backup.json".encode_utf16()) {
+        for (out, ch) in buffer.iter_mut().zip("KadooBerry-backup.json".encode_utf16()) {
             *out = ch;
         }
         let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
@@ -354,7 +354,7 @@ mod os {
             let exe = comm.trim().to_owned();
             let lower = exe.to_ascii_lowercase();
             if exe.is_empty()
-                || lower == "kasrang"
+                || lower == "kadooberry"
                 || lower == "xray"
                 || exe.starts_with("kworker")
                 || exe.starts_with("ksoftirqd")
@@ -395,9 +395,9 @@ mod os {
                 "--file-selection",
                 "--save",
                 "--confirm-overwrite",
-                "--filename=KasraNG-backup.json",
+                "--filename=KadooBerry-backup.json",
             ],
-            &["--getsavefilename", "KasraNG-backup.json", "*.json"],
+            &["--getsavefilename", "KadooBerry-backup.json", "*.json"],
         )?
         else {
             return Ok(false);
@@ -430,7 +430,7 @@ mod os {
             fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             let content = format!(
-                "[Desktop Entry]\nType=Application\nName=KasraNG\nExec=\"{}\" --login\nX-GNOME-Autostart-enabled=true\n",
+                "[Desktop Entry]\nType=Application\nName=KadooBerry\nExec=\"{}\" --login\nX-GNOME-Autostart-enabled=true\n",
                 exe.display()
             );
             fs::write(file, content).map_err(|e| e.to_string())?;
@@ -528,15 +528,15 @@ pub fn open(app: &AppHandle) {
 }
 
 pub fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "show", "Open KasraNG", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "Open KadooBerry", true, None::<&str>)?;
     let connect = MenuItem::with_id(app, "connect", "Connect / Resume", true, None::<&str>)?;
     let pause = MenuItem::with_id(app, "pause", "Pause", true, None::<&str>)?;
     let stop = MenuItem::with_id(app, "stop", "Disconnect", true, None::<&str>)?;
-    let exit = MenuItem::with_id(app, "exit", "Quit KasraNG", true, None::<&str>)?;
+    let exit = MenuItem::with_id(app, "exit", "Quit KadooBerry", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &connect, &pause, &stop, &exit])?;
     TrayIconBuilder::new()
         .icon(app.default_window_icon().unwrap().clone())
-        .tooltip("KasraNG")
+        .tooltip("KadooBerry")
         .menu(&menu)
         .on_menu_event(|app, event| {
             let req = match event.id.as_ref() {
@@ -598,12 +598,12 @@ fn parse_semver(v: &str) -> (u32, u32, u32) {
 pub fn check_update(current: &str) -> Result<Value, String> {
     let client = reqwest::blocking::Client::builder()
         .https_only(true)
-        .user_agent(format!("KasraNG/{current}"))
+        .user_agent(format!("KadooBerry/{current}"))
         .timeout(Duration::from_secs(10))
         .build()
         .map_err(|_| "TLS unavailable.")?;
     let text = client
-        .get("https://api.github.com/repos/Kasra-Borjloo/KasraNG/releases/latest")
+        .get("https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases/latest")
         .send()
         .and_then(|r| r.error_for_status())
         .and_then(|r| r.text())
@@ -616,7 +616,7 @@ pub fn check_update(current: &str) -> Result<Value, String> {
         "currentVersion": current,
         "latestVersion": latest,
         "updateAvailable": available,
-        "releaseUrl": body["html_url"].as_str().unwrap_or("https://github.com/Kasra-Borjloo/KasraNG/releases"),
+        "releaseUrl": body["html_url"].as_str().unwrap_or("https://github.com/Kasra-Borjloo/KadooBerry/releases"),
         "notes": body["body"].as_str().unwrap_or(""),
     }))
 }
@@ -637,7 +637,7 @@ pub fn toggle_mini_window(app: &AppHandle, show: Option<bool>) -> Result<bool, S
     }
     let url = tauri::WebviewUrl::App("mini.html".into());
     tauri::WebviewWindowBuilder::new(app, "mini", url)
-        .title("KasraNG Mini")
+        .title("KadooBerry Mini")
         .inner_size(310.0, 155.0)
         .resizable(false)
         .decorations(false)

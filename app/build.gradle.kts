@@ -5,8 +5,9 @@ plugins {
 }
 
 val bundleFlags by tasks.registering(Sync::class) {
-    from(rootProject.file("windows/web/flags"))
-    into(layout.buildDirectory.dir("generated/flagAssets/flags"))
+    from(rootProject.file("windows/web/flags")) { into("flags") }
+    from(rootProject.file("LICENSE"))
+    into(layout.buildDirectory.dir("generated/flagAssets"))
 }
 tasks.named("preBuild").configure { dependsOn(bundleFlags) }
 
