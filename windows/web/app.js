@@ -3,25 +3,44 @@
 const $ = id => document.getElementById(id);
 const invoke = window.__TAURI__.core.invoke;
 const call = (kind, data = {}) => invoke("dispatch", {request: {kind, ...data}});
+// Each icon is a list of strokes; "cls@d" tags a stroke so CSS can animate that part on hover.
 const paths = {
-  home: "M3 10 12 3 21 10V21H15V14H9V21H3Z",
-  servers: "M3 4H21V10H3ZM3 14H21V20H3ZM6 7H7M6 17H7",
-  route: "M6 18V11Q6 8 9 8H18M14 4 18 8 14 12M6 12Q6 17 10 17H20M17 14 20 17 17 20M8 20A2 2 0 1 1 4 20A2 2 0 1 1 8 20",
-  settings: "M3 7H7M13 7H21M3 17H12M18 17H21M13 7A3 3 0 1 1 7 7A3 3 0 1 1 13 7M18 17A3 3 0 1 1 12 17A3 3 0 1 1 18 17",
-  apps: "M4 4H10V10H4ZM14 4H20V10H14ZM4 14H10V20H4ZM14 14H20V20H14Z",
-  log: "M2 4H22V20H2ZM6 9 9 12 6 15M12 15H17",
-  star: "M12 2 15 9 22 9 16.5 14 18 21 12 17 6 21 7.5 14 2 9 9 9Z",
-  plus: "M12 4V20M4 12H20", close: "M6 6 18 18M6 18 18 6",
-  shield: "M12 2 21 6V12C21 18 12 22 12 22S3 18 3 12V6Z",
-  router: "M2 14H22V21H2ZM6 17.5H7M10 17.5H11M17 14V9M13 7Q17 3 21 7M10 4Q17 -2 23 4",
-  power: "M12 2V12M6 5A9 9 0 1 0 18 5",
-  pause: "M8 5V19M16 5V19", play:"M6 4 19 12 6 20Z",
-  clock: "M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12ZM12 6V12L16 14",
-  signal: "M4 20V17M9 20V13M14 20V9M19 20V4",
-  refresh: "M20 10A8.3 8.3 0 0 0 5 7L3 10M3 4V10H9M4 14A8.3 8.3 0 0 0 19 17L21 14M21 20V14H15",
-  globe: "M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12ZM2 12H22M12 2C6 6 6 18 12 22C18 18 18 6 12 2Z",
-  arrow: "M9 6 15 12 9 18", check: "M4 12 10 18 20 6",
-  trash: "M3 6H21M9 6V3H15V6M5 6 6 21H18L19 6M10 10V17M14 10V17"
+  home: ["M3.5 10.8 12 3.8l8.5 7", "M5.5 9.2V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.2", "door@M10 20v-5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"],
+  servers: ["M5 3.8h14a2 2 0 0 1 2 2v2.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5.8a2 2 0 0 1 2-2Z",
+    "M5 13.8h14a2 2 0 0 1 2 2v2.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2.4a2 2 0 0 1 2-2Z",
+    "led@M7 7h.01", "led@M7 17h.01", "M11 7h6", "M11 17h6"],
+  route: ["M5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z", "M5 17V9.5A4.5 4.5 0 0 1 9.5 5H19", "a1@M16 2l3 3-3 3",
+    "M5 12.5A4.5 4.5 0 0 0 9.5 17H19", "a2@M16 14l3 3-3 3"],
+  settings: ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
+    "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"],
+  apps: ["M5.5 4h3A1.5 1.5 0 0 1 10 5.5v3A1.5 1.5 0 0 1 8.5 10h-3A1.5 1.5 0 0 1 4 8.5v-3A1.5 1.5 0 0 1 5.5 4Z",
+    "t2@M15.5 4h3A1.5 1.5 0 0 1 20 5.5v3a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 14 8.5v-3A1.5 1.5 0 0 1 15.5 4Z",
+    "M5.5 14h3a1.5 1.5 0 0 1 1.5 1.5v3A1.5 1.5 0 0 1 8.5 20h-3A1.5 1.5 0 0 1 4 18.5v-3A1.5 1.5 0 0 1 5.5 14Z",
+    "M15.5 14h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-3a1.5 1.5 0 0 1-1.5-1.5v-3a1.5 1.5 0 0 1 1.5-1.5Z"],
+  log: ["M4.5 4h15A2.5 2.5 0 0 1 22 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 17.5v-11A2.5 2.5 0 0 1 4.5 4Z",
+    "M6.5 9.5 9.5 12l-3 2.5", "cursor@M12.5 15h5"],
+  star: ["M12 3.2l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.6l-5.2 2.8 1-5.9-4.3-4.1 5.9-.8Z"],
+  plus: ["M12 5v14", "M5 12h14"], close: ["M6.5 6.5l11 11", "M17.5 6.5l-11 11"],
+  shield: ["M12 3 19.5 6v5.6c0 4.5-3.2 8.1-7.5 9.4-4.3-1.3-7.5-4.9-7.5-9.4V6Z", "tick@M8.8 12.2l2.2 2.2 4.4-4.6"],
+  router: ["M9 7.5V3", "M15 7.5V3", "M6 7.5h12v3.5a6 6 0 0 1-12 0Z", "M12 17v4"],
+  power: ["bar@M12 3v8", "M7.1 6.3a8 8 0 1 0 9.8 0"],
+  pause: ["M9 5.5v13", "M15 5.5v13"], play: ["M7.5 5.2v13.6a1 1 0 0 0 1.53.85l10.6-6.8a1 1 0 0 0 0-1.7L9.03 4.35A1 1 0 0 0 7.5 5.2Z"],
+  clock: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z", "hand@M12 7v5l3.2 2"],
+  signal: ["M5 19v-2", "M10 19v-5", "M15 19v-8", "M20 19V5"],
+  refresh: ["M20 11a8 8 0 0 0-14.7-4.2", "M4.5 3v4h4", "M4 13a8 8 0 0 0 14.7 4.2", "M19.5 21v-4h-4"],
+  globe: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z", "M3 12h18", "meridian@M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9c2.5-2.6 3.8-5.6 3.8-9S14.5 5.6 12 3Z"],
+  arrow: ["M9 6l6 6-6 6"], check: ["M5 12.5l4.5 4.5L19 7.5"],
+  trash: ["lid@M4 6.5h16", "lid@M9.5 6.5V4.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2", "M6 6.5l.9 12.6a1.5 1.5 0 0 0 1.5 1.4h7.2a1.5 1.5 0 0 0 1.5-1.4L18 6.5", "M10 10.5v6", "M14 10.5v6"],
+  bolt: ["M13 2.5 4.5 13.5H11l-1 8 8.5-11H12Z"],
+  search: ["M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z", "M20 20l-4-4"],
+  copy: ["front@M10 9h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z", "M5.5 15H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v.5"],
+  paste: ["M15.5 5H17a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h1.5", "clip@M9.5 3h5a1 1 0 0 1 1 1v1.5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"],
+  file: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z", "fold@M14 3v5h5"],
+  import: ["arrow@M12 3.5v11", "arrow@M7.5 10l4.5 4.5 4.5-4.5", "M4 17v1.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V17"],
+  sun: ["M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z", "M12 2.5v2", "M12 19.5v2", "M4.9 4.9l1.4 1.4", "M17.7 17.7l1.4 1.4", "M2.5 12h2", "M19.5 12h2", "M4.9 19.1l1.4-1.4", "M17.7 6.3l1.4-1.4"],
+  moon: ["M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z"],
+  monitor: ["M5 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M8.5 20h7", "M12 16v4"],
+  palette: ["M12 21a9 9 0 1 1 9-9c0 2.5-2 3.5-4 3.5h-1.8a1.7 1.7 0 0 0-1.2 2.9c.6.6.4 2.6-2 2.6Z", "M7.5 11.5h.01", "M10 7.5h.01", "M14.5 7.5h.01"]
 };
 
 function node(tag, cls, text) {
@@ -31,15 +50,20 @@ function node(tag, cls, text) {
   return el;
 }
 function icon(name) {
-  const wrapper = node("i");
+  const wrapper = node("i", "ic ic-"+name);
   wrapper.setAttribute("aria-hidden", "true");
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   for (const [k,v] of Object.entries({viewBox:"0 0 24 24", fill:"none", stroke:"currentColor",
-      "stroke-width":"1.9","stroke-linecap":"round","stroke-linejoin":"round"})) svg.setAttribute(k,v);
-  const path = document.createElementNS(ns, "path");
-  path.setAttribute("d", paths[name]);
-  svg.append(path);
+      "stroke-width":"1.85","stroke-linecap":"round","stroke-linejoin":"round"})) svg.setAttribute(k,v);
+  for (const stroke of paths[name]) {
+    const [cls, d] = stroke.includes("@") ? stroke.split("@") : ["", stroke];
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    path.setAttribute("pathLength", "1");
+    if (cls) path.setAttribute("class", cls);
+    svg.append(path);
+  }
   wrapper.append(svg);
   return wrapper;
 }
@@ -71,6 +95,7 @@ const dirty = () => JSON.stringify(draft) !== JSON.stringify(model.preferences.r
 function notice(text) {
   $("notice").textContent = text;
   $("notice").hidden = false;
+  replay($("notice"), "show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(()=> { $("notice").hidden=true; },4500);
 }
@@ -82,7 +107,8 @@ async function change(kind, args = {}) {
     disconnect:"Disconnecting",pause:"Pausing",configure:"Applying changes"};
   if (phase[kind] && (kind!=="select" || isLive())) {
     $("side-status").textContent = phase[kind]+"…";
-    $("phase").textContent = phase[kind]+"…";
+    setPhase(phase[kind]+"…");
+    document.body.dataset.busy = "";
   }
   $("power").disabled = $("alternate").disabled = true;
   $("save-rules").disabled = true;
@@ -97,6 +123,7 @@ async function change(kind, args = {}) {
     return false;
   } finally {
     locked = false;
+    delete document.body.dataset.busy;
     render();
   }
 }
@@ -110,12 +137,13 @@ function renderStatus() {
   const {phase,elapsed} = model.status;
   const live = isLive(), paused = phase === "Paused", server = current();
   document.body.dataset.phase = phase;
-  $("side-status").textContent = $("phase").textContent = phase;
+  $("side-status").textContent = phase;
+  setPhase(phase);
   $("subtitle").textContent = paused ? "Traffic can now go directly." :
     phase === "Connection failed" ? "Open the activity log for details." :
     live ? server?.name : server ? "Ready to connect" : "Add your first server to get started.";
   $("elapsed").textContent = clockText(elapsed);
-  $("latency").textContent = delays.get(model.selected) || "— ms";
+  showLatency($("latency"), delays.get(model.selected) || "— ms");
   $("test-one").disabled = !server || pending.has(model.selected);
   $("alternate").hidden = !paused && !live;
   if (live) {
@@ -136,6 +164,7 @@ function theme() {
 osDark.onchange = theme;
 function pressed(selector,key,value) {
   document.querySelectorAll(selector).forEach(b=>b.setAttribute("aria-pressed",String(b.dataset[key] === value)));
+  syncThumbs();
 }
 function render() {
   theme();
@@ -177,6 +206,13 @@ function go(next) {
   for (const key of Object.keys(titles)) $(key).hidden = page!==key;
   document.querySelector("main").scrollTop = 0;
   render();
+  const entered = $(page);
+  replay(entered, "enter");
+  clearTimeout(entered.leave);
+  entered.leave = setTimeout(()=>entered.classList.remove("enter"), 900);
+  replay($("page-title"), "title-swap");
+  moveIndicator();
+  syncThumbs();
 }
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go));
 
@@ -219,11 +255,14 @@ function listServers() {
   $("server-count").textContent = visible.length+" server"+(visible.length===1?"":"s");
   const fragment = document.createDocumentFragment();
   if (!visible.length) {
-    const empty = node("div","empty",model.servers.length ? "No matching servers" : "No servers yet");
+    const empty = node("div","empty");
+    const medal = node("span","medal");
+    medal.append(icon(model.servers.length ? "search" : "servers"));
+    empty.append(medal, node("span","",model.servers.length ? "No matching servers" : "No servers yet"));
     if (!model.servers.length) {
       const add = button("primary","plus","Import servers",openImport);
       add.append("Import servers");
-      empty.append(node("br"),add);
+      empty.append(add);
     }
     fragment.append(empty);
   }
@@ -233,10 +272,12 @@ function listServers() {
     const select = button("select-server",null,"Select "+name,()=>change("select",{id}));
     select.setAttribute("aria-pressed",String(active));
     const badge = node("span","badge");
-    badge.append(icon(active?"check":"servers"));
+    if (active) badge.append(icon("check"));
+    else badge.textContent = protocolMark(server.protocol);
     select.append(badge,info(name,detail(server)));
-    const ms = node("span","note",pending.has(id)?"Testing…":delays.get(id)||"");
+    const ms = node("span","pill");
     ms.id = "ping-"+id;
+    showLatency(ms, pending.has(id)?"Testing…":delays.get(id)||"");
     const star=button("bare"+(server.favorite?" starred":""),"star",
       (server.favorite?"Unfavorite ":"Favorite ")+name,()=>change("favorite",{id}));
     star.setAttribute("aria-pressed",String(Boolean(server.favorite)));
@@ -264,8 +305,8 @@ async function ping(id) {
   pending.add(id);
   const update = text=>{
     const cell = $("ping-"+id);
-    if(cell) cell.textContent=text;
-    if(id===model.selected) $("latency").textContent=text;
+    if(cell) showLatency(cell,text);
+    if(id===model.selected) showLatency($("latency"),text);
   };
   update("Testing…");
   try { const ms=await invoke("ping",{id}); delays.set(id,ms+" ms"); return ms; }
@@ -317,6 +358,7 @@ function showTab(next) {
   $("destinations").hidden=next!=="destinations";
   $("apps").hidden=next!=="apps";
   $("domains").hidden=next!=="domains";
+  syncThumbs();
 }
 showTab("destinations");
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
@@ -360,17 +402,20 @@ function renderSplit() {
         renderSplit();
       });
       tag.append(item);
+      if (item === freshTag) tag.classList.add("fresh");
       return tag;
     }));
   }
+  freshTag = null;
   renderCountries();
   renderHint();
 }
+let freshTag = null;
 for(const [id,key] of [["network","networks"],["app","apps"]]) {
   $(id+"-form").onsubmit=e=>{
     e.preventDefault();
     const item=$(id).value.trim();
-    if(item && !draft[key].includes(item)) draft[key].push(item);
+    if(item && !draft[key].includes(item)) { draft[key].push(item); freshTag = item; }
     $(id).value="";
     renderSplit();
   };
@@ -382,7 +427,7 @@ $("domain-form").onsubmit=e=>{
   if(!name.includes(".")||name.length>253||!/[a-z]/.test(name.split(".").at(-1))||
      name.split(".").some(l=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l)))return notice("Enter a domain such as example.com");
   draft[other]=draft[other].filter(x=>x!==name);
-  if(!draft[key].includes(name))draft[key].push(name);
+  if(!draft[key].includes(name)){ draft[key].push(name); freshTag = name; }
   $("domain").value="";renderSplit();
 };
 $("copy-rules").onclick=async()=>{
@@ -439,6 +484,83 @@ async function watch() {
     } catch(e) {notice(String(e));}
   }
   setTimeout(watch,1000);
+}
+// Presentation helpers: these only animate, they never change state.
+function replay(el, cls) {
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+}
+function setPhase(text) {
+  if ($("phase").textContent === text) return;
+  $("phase").textContent = text;
+  replay($("phase"), "phase-swap");
+}
+function showLatency(el, text) {
+  el.textContent = text;
+  const ms = parseInt(text, 10);
+  el.classList.toggle("testing", text === "Testing…");
+  el.classList.toggle("lat-good", ms < 200);
+  el.classList.toggle("lat-ok", ms >= 200 && ms < 500);
+  el.classList.toggle("lat-bad", ms >= 500 || text === "Timeout");
+}
+function protocolMark(protocol = "") {
+  const marks = {vless:"VL",vmess:"VM",trojan:"TR",shadowsocks:"SS",ss:"SS",socks:"S5",hysteria2:"HY",hysteria:"HY",wireguard:"WG",http:"HT"};
+  return marks[protocol.toLowerCase()] || protocol.slice(0,2).toUpperCase() || "··";
+}
+function moveIndicator() {
+  const target = document.querySelector("aside [aria-current=page]"), bar = document.querySelector(".indicator");
+  if (!target || !bar) return;
+  bar.style.transform = "translateY("+target.offsetTop+"px)";
+  bar.style.height = target.offsetHeight+"px";
+  requestAnimationFrame(()=>bar.classList.add("ready"));
+}
+function syncThumbs() {
+  document.querySelectorAll(".segments").forEach(group=>{
+    let thumb = group.querySelector(":scope > .thumb");
+    if (!thumb) {
+      thumb = node("span","thumb");
+      thumb.setAttribute("aria-hidden","true");
+      group.prepend(thumb);
+      group.classList.add("has-thumb");
+    }
+    const active = group.querySelector(":scope > [aria-pressed=true]");
+    if (!active || !active.offsetWidth) return;
+    thumb.hidden = false;
+    thumb.style.width = active.offsetWidth+"px";
+    thumb.style.height = active.offsetHeight+"px";
+    thumb.style.transform = "translate("+active.offsetLeft+"px,"+active.offsetTop+"px)";
+    if (!thumb.classList.contains("ready")) requestAnimationFrame(()=>requestAnimationFrame(()=>thumb.classList.add("ready")));
+  });
+}
+addEventListener("resize", ()=>{ moveIndicator(); syncThumbs(); });
+document.addEventListener("pointerdown", e=>{
+  const btn = e.target.closest("button");
+  if (!btn || btn.disabled || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const box = btn.getBoundingClientRect(), size = Math.hypot(box.width, box.height)*2;
+  const wave = node("span","ripple");
+  wave.style.width = wave.style.height = size+"px";
+  wave.style.left = (e.clientX-box.left-size/2)+"px";
+  wave.style.top = (e.clientY-box.top-size/2)+"px";
+  btn.append(wave);
+  wave.addEventListener("animationend", ()=>wave.remove());
+});
+{
+  const scene = document.querySelector(".scene");
+  let frame;
+  scene.addEventListener("pointermove", e=>{
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(()=>{
+      const box = scene.getBoundingClientRect();
+      scene.style.setProperty("--px", ((e.clientX-box.left)/box.width-.5)*-2);
+      scene.style.setProperty("--py", ((e.clientY-box.top)/box.height-.5)*-2);
+    });
+  });
+  scene.addEventListener("pointerleave", ()=>{
+    cancelAnimationFrame(frame);
+    scene.style.setProperty("--px", 0);
+    scene.style.setProperty("--py", 0);
+  });
 }
 Promise.all([call("load"),invoke("countries")]).then(([initial,countries])=>{
   model=initial;catalog=countries;go("home");watch();
