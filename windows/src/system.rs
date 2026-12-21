@@ -754,8 +754,12 @@ mod tests {
         let apps = running_apps().unwrap();
         assert!(!apps.is_empty());
         for app in &apps {
-            assert!(app.exe.len() > 4);
-            assert!(app.exe[app.exe.len() - 4..].eq_ignore_ascii_case(".exe"));
+            assert!(!app.exe.is_empty());
+            #[cfg(target_os = "windows")]
+            {
+                assert!(app.exe.len() > 4);
+                assert!(app.exe[app.exe.len() - 4..].eq_ignore_ascii_case(".exe"));
+            }
             assert!(!app.title.is_empty());
         }
     }
