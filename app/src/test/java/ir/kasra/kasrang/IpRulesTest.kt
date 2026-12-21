@@ -85,4 +85,35 @@ class IpRulesTest {
         val test = XrayConfig.build(testServer("Offline"), settings, ConnMode.TUN, forPing = true)
         assertFalse(test.contains("geoip:de"))
     }
+
+    @Test fun tunAvoidsNetlinkAndExposesLanProxiesInAllModes() {
+        val app = RuntimeEnvironment.getApplication()
+        val settings = Settings(app)
+        for (mode in ConnMode.entries) {
+            val config = JSONObject(XrayConfig.build(testServer("Home"), settings, mode))
+            val inbounds = config.getJSONArray("inbounds")
+            val byTag = (0 until inbounds.length()).associate {
+                val obj = inbounds.getJSONObject(it)
+                obj.getString("tag") to obj
+            }
+            val socks = requireNotNull(byTag["socks-in"])
+            val http = requireNotNull(byTag["http-in"])
+            assertEquals("0.0.0.0", socks.getString("listen"))
+            assertEquals(settings.proxyPort, socks.getInt("port"))
+            assertEquals("0.0.0.0", http.getString("listen"))
+            assertEquals(settings.proxyPort + 1, http.getInt("port"))
+            if (mode == ConnMode.TUN) {
+                val tunSettings = requireNotNull(byTag["tun"]).getJSONObject("settings")
+                assertEquals("kasrang0", tunSettings.getString("name"))
+                assertFalse(tunSettings.has("autoSystemRoutingTable"))
+                assertFalse(tunSettings.has("gateway"))
+                assertFalse(tunSettings.has("dns"))
+            } else {
+                assertNull(byTag["tun"])
+            }
+        }
+        val pingConfig = JSONObject(XrayConfig.build(testServer("Home"), settings, ConnMode.TUN, forPing = true))
+        val pingInbound = pingConfig.getJSONArray("inbounds").getJSONObject(0)
+        assertEquals("127.0.0.1", pingInbound.getString("listen"))
+    }
 }

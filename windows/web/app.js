@@ -176,8 +176,8 @@ function render() {
   pressed("[data-mode]","mode",prefs.tun?"tun":"proxy");
   pressed("[data-theme-choice]","themeChoice",prefs.theme);
   $("mode-help").textContent = prefs.tun ?
-    "TUN routes device traffic and requires administrator access." :
-    "Local proxy only. SOCKS5 on 127.0.0.1:"+prefs.port+" and HTTP on port "+(prefs.port+1)+".";
+    "TUN routes device traffic (requires admin). LAN proxy active: SOCKS5 on 0.0.0.0:"+prefs.port+" and HTTP on port "+(prefs.port+1)+"." :
+    "LAN proxy active. SOCKS5 on 0.0.0.0:"+prefs.port+" and HTTP on port "+(prefs.port+1)+".";
   $("port").value = prefs.port;
   $("dns").value = prefs.dns;
   $("method").value=prefs.urlTest?"url":"tcp";

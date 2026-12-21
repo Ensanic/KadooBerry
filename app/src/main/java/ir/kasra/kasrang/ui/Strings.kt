@@ -27,7 +27,7 @@ private val STRINGS: Map<String, String> = mapOf(
         "save" to "Save", "accent_color" to "Accent color",
         "accent_desc" to "Used for controls and selections.",
         "local_proxy_port" to "Local proxy port",
-        "port_desc" to "The local SOCKS5 proxy uses this port on 127.0.0.1. HTTP uses the next port.",
+        "port_desc" to "SOCKS5 proxy runs on this port over LAN (0.0.0.0) and HTTP on the next port, even in TUN mode.",
         "dns_server" to "DNS server",
         "dns_desc" to "Used inside the tunnel. Enter an IP address, for example 1.1.1.1.",
         "connect_auto" to "Connect automatically",

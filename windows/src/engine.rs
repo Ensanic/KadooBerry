@@ -17,11 +17,12 @@ use windows_sys::Win32::System::{
     Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW},
 };
 
-fn config(server: &Server, prefs: &Preferences) -> Value {
+fn config(server: &Server, prefs: &Preferences, lan: bool) -> Value {
     let p = prefs.port;
+    let listen = if lan { "0.0.0.0" } else { "127.0.0.1" };
     let mut inbounds = vec![
-        json!({"tag":"socks","listen":"127.0.0.1","port":p,"protocol":"socks","settings":{"udp":true}}),
-        json!({"tag":"http","listen":"127.0.0.1","port":p+1,"protocol":"http","settings":{}}),
+        json!({"tag":"socks","listen":listen,"port":p,"protocol":"socks","settings":{"udp":true}}),
+        json!({"tag":"http","listen":listen,"port":p+1,"protocol":"http","settings":{}}),
     ];
     if prefs.tun {
         inbounds.push(json!({"tag":"tun","protocol":"tun","settings":{
@@ -153,6 +154,16 @@ impl Engine {
         server: &Server,
         prefs: &Preferences,
     ) -> Result<(), String> {
+        self.start_with_listen(folder, server, prefs, true)
+    }
+
+    fn start_with_listen(
+        &mut self,
+        folder: &Path,
+        server: &Server,
+        prefs: &Preferences,
+        lan: bool,
+    ) -> Result<(), String> {
         let exe = std::env::current_exe()
             .map_err(|e| e.to_string())?
             .with_file_name("xray.exe");
@@ -175,12 +186,17 @@ impl Engine {
             fs::write(&temp, GEOIP).map_err(|e| e.to_string())?;
             fs::rename(temp, path).map_err(|e| e.to_string())?;
         }
-        let bytes = serde_json::to_vec(&config(server, prefs)).map_err(|e| e.to_string())?;
+        let bytes = serde_json::to_vec(&config(server, prefs, lan)).map_err(|e| e.to_string())?;
         self.stop(false);
         self.failed = true;
+        let bind_ip = if lan {
+            Ipv4Addr::UNSPECIFIED
+        } else {
+            Ipv4Addr::LOCALHOST
+        };
         let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, prefs.port));
         for port in [prefs.port, prefs.port + 1] {
-            TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+            TcpListener::bind((bind_ip, port))
                 .map_err(|_| format!("Port {port} is already in use."))?;
         }
         let mut child = Command::new(&exe)
@@ -292,7 +308,19 @@ mod tests {
         let mut prefs = Preferences::default();
         prefs.rules.countries.insert("DE".into());
         prefs.rules.networks.insert("2001:db8::/32".into());
-        let cfg = config(&server, &prefs);
+        let cfg = config(&server, &prefs, true);
+        let inbounds = cfg["inbounds"].as_array().unwrap();
+        assert_eq!(inbounds[0]["listen"], "0.0.0.0");
+        assert_eq!(inbounds[1]["listen"], "0.0.0.0");
+        let mut tun_prefs = prefs.clone();
+        tun_prefs.tun = true;
+        let tun_cfg = config(&server, &tun_prefs, true);
+        let tun_inbounds = tun_cfg["inbounds"].as_array().unwrap();
+        assert_eq!(tun_inbounds[0]["tag"], "socks");
+        assert_eq!(tun_inbounds[0]["listen"], "0.0.0.0");
+        assert_eq!(tun_inbounds[1]["tag"], "http");
+        assert_eq!(tun_inbounds[1]["listen"], "0.0.0.0");
+        assert_eq!(tun_inbounds[2]["tag"], "tun");
         let rules = cfg["routing"]["rules"].as_array().unwrap();
         assert_eq!(cfg["routing"]["domainStrategy"], "IPOnDemand");
         assert_eq!(rules[2]["ip"], json!(["geoip:de", "2001:db8::/32"]));
@@ -310,7 +338,7 @@ pub fn delay(folder: &Path, server: &Server, prefs: &Preferences) -> Result<u64,
         ipv6: prefs.ipv6,
         ..Default::default()
     };
-    engine.start(folder, server, &test)?;
+    engine.start_with_listen(folder, server, &test, false)?;
     let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{}", port + 1))
         .map_err(|_| "Invalid proxy port.")?;
     let client = reqwest::blocking::Client::builder()

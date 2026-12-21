@@ -24,22 +24,24 @@ object XrayConfig {
         }
 
         if (mode == ConnMode.TUN && !forPing) {
+            // Android's VpnService.Builder already configures the TUN address,
+            // routes, and DNS. Setting autoSystemRoutingTable/gateway/dns here
+            // makes Xray call netlinkrib (permission denied on Android 11+).
             inbounds.put(JSONObject().apply {
                 put("tag", "tun")
                 put("protocol", "tun")
                 put("settings", JSONObject().apply {
                     put("name", "kasrang0")
                     put("mtu", 1500)
-                    put("gateway", JSONArray(listOf("172.19.0.1/30")))
-                    put("dns", JSONArray(listOf(settings.dnsServer)))
-                    put("autoSystemRoutingTable", JSONArray(listOf("0.0.0.0/0")))
+                    put("userLevel", 0)
                 })
                 put("sniffing", sniff)
             })
         }
+        val listenAddr = if (forPing) "127.0.0.1" else "0.0.0.0"
         inbounds.put(JSONObject().apply {
             put("tag", "socks-in")
-            put("listen", "127.0.0.1")
+            put("listen", listenAddr)
             put("port", socksPort)
             put("protocol", "socks")
             put("settings", JSONObject().put("udp", true).put("auth", "noauth"))
@@ -48,7 +50,7 @@ object XrayConfig {
         if (!forPing) {
             inbounds.put(JSONObject().apply {
                 put("tag", "http-in")
-                put("listen", "127.0.0.1")
+                put("listen", listenAddr)
                 put("port", settings.proxyPort + 1)
                 put("protocol", "http")
                 put("settings", JSONObject())
