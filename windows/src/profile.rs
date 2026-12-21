@@ -16,19 +16,79 @@ use uuid::Uuid;
 pub const COUNTRIES: &str = include_str!("../../app/src/main/assets/countries.json");
 pub const GEOIP: &[u8] = include_bytes!("../../app/src/main/assets/geoip.dat");
 
-#[derive(Serialize, Deserialize, Clone, Default, PartialEq)]
+fn yes() -> bool {
+    true
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Rules {
+    #[serde(default = "yes")]
+    pub ip_enabled: bool,
+    #[serde(default = "yes")]
+    pub domains_enabled: bool,
+    #[serde(default = "yes")]
+    pub apps_enabled: bool,
     pub direct: BTreeSet<String>,
     pub blocked: BTreeSet<String>,
     pub countries: BTreeSet<String>,
     pub networks: BTreeSet<String>,
+    pub bypass_apps: BTreeSet<String>,
+    pub only_apps: BTreeSet<String>,
+    #[serde(default, skip_serializing)]
     pub apps: BTreeSet<String>,
     pub only_listed: bool,
 }
 
+impl Default for Rules {
+    fn default() -> Self {
+        Self {
+            ip_enabled: true,
+            domains_enabled: true,
+            apps_enabled: true,
+            direct: BTreeSet::new(),
+            blocked: BTreeSet::new(),
+            countries: BTreeSet::new(),
+            networks: BTreeSet::new(),
+            bypass_apps: BTreeSet::new(),
+            only_apps: BTreeSet::new(),
+            apps: BTreeSet::new(),
+            only_listed: false,
+        }
+    }
+}
+
 impl Rules {
+    pub fn migrate(&mut self) {
+        if !self.apps.is_empty() {
+            let legacy = std::mem::take(&mut self.apps);
+            let target = if self.only_listed {
+                &mut self.only_apps
+            } else {
+                &mut self.bypass_apps
+            };
+            if target.is_empty() {
+                *target = legacy;
+            }
+        }
+    }
+
+    pub fn active_apps(&self) -> &BTreeSet<String> {
+        if self.only_listed {
+            if !self.only_apps.is_empty() {
+                &self.only_apps
+            } else {
+                &self.apps
+            }
+        } else if !self.bypass_apps.is_empty() {
+            &self.bypass_apps
+        } else {
+            &self.apps
+        }
+    }
+
     pub fn validate(&mut self) -> Result<(), String> {
+        self.migrate();
         let catalog: Vec<Value> = serde_json::from_str(COUNTRIES).map_err(|e| e.to_string())?;
         if self
             .countries
@@ -74,16 +134,18 @@ impl Rules {
             networks.insert(network.trunc().to_string());
         }
         self.networks = networks;
-        if self.apps.iter().any(|a| {
-            a.len() <= 4
-                || !a.is_char_boundary(a.len() - 4)
-                || !a[a.len() - 4..].eq_ignore_ascii_case(".exe")
-                || a.chars()
-                    .any(|c| c.is_control() || r#"\/:*?"<>|"#.contains(c))
-        }) {
-            return Err("Enter an executable name such as example.exe.".into());
+        for list in [&self.bypass_apps, &self.only_apps] {
+            if list.iter().any(|a| {
+                a.len() <= 4
+                    || !a.is_char_boundary(a.len() - 4)
+                    || !a[a.len() - 4..].eq_ignore_ascii_case(".exe")
+                    || a.chars()
+                        .any(|c| c.is_control() || r#"\/:*?"<>|"#.contains(c))
+            }) {
+                return Err("Enter an executable name such as example.exe.".into());
+            }
         }
-        if self.only_listed && self.apps.is_empty() {
+        if self.apps_enabled && self.only_listed && self.only_apps.is_empty() {
             return Err("Choose at least one app to tunnel.".into());
         }
         Ok(())

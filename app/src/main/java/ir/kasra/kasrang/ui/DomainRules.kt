@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,9 +37,25 @@ internal fun DomainRules(s: Settings) {
     val entries = if (block) rules.blocked else rules.direct
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Domain routing", style = KasraTypography.titleLarge, color = p.text) }
-        item { Text("Includes subdomains when the hostname is visible. Blocking takes priority. Direct traffic exposes your regular IP. Reconnect to apply.",
-            style = KasraTypography.bodyMedium, color = p.muted) }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Domain routing", style = KasraTypography.titleLarge, color = p.text)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (s.domainRulesEnabled)
+                            "Includes subdomains when the hostname is visible. Blocking takes priority. Direct traffic exposes your regular IP. Reconnect to apply."
+                        else "Disabled. Saved domain rules are paused.",
+                        style = KasraTypography.bodyMedium, color = p.muted,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = s.domainRulesEnabled,
+                    onCheckedChange = { s.updateDomainRulesEnabled(it) },
+                )
+            }
+        }
         item { SegmentedControl(listOf("Direct", "Block"), if (block) 1 else 0) { block = it == 1 } }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {

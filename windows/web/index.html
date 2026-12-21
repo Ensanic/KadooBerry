@@ -151,56 +151,77 @@
           <button data-tab="apps"><i data-icon="apps"></i>Apps</button>
         </div>
         <div id="destinations" class="pane">
-          <h3>Bypass the VPN</h3>
-          <p>These destinations connect directly and can see your regular IP address.</p>
-          <form id="network-form" class="tools">
-            <input id="network" placeholder="IPv4, IPv6 or CIDR range" required aria-label="IP address or range"><button class="secondary"><i data-icon="plus"></i>Add range</button>
-          </form>
-          <div class="tags" id="networks"></div>
-          <div class="tools country-tools"><h3>Countries and territories</h3><span class="count" id="country-count"></span></div>
-          <label class="search wide"><i data-icon="search"></i><input type="search" id="country-search" placeholder="Search by name or country code" aria-label="Search countries"></label>
-          <p class="note">Offline IP data by DB-IP.com, December 2026. Locations are approximate.</p>
-          <div class="list" id="country-list"></div>
+          <div class="section-head">
+            <div>
+              <h3>Bypass the VPN</h3>
+              <p>These destinations connect directly and can see your regular IP address.</p>
+            </div>
+            <label class="tools switch"><input type="checkbox" id="ip-enabled" aria-label="Enable IP and country routing"></label>
+          </div>
+          <div id="destinations-body">
+            <form id="network-form" class="tools">
+              <input id="network" placeholder="IPv4, IPv6 or CIDR range" required aria-label="IP address or range"><button class="secondary"><i data-icon="plus"></i>Add range</button>
+            </form>
+            <div class="tags" id="networks"></div>
+            <div class="tools country-tools"><h3>Countries and territories</h3><span class="count" id="country-count"></span></div>
+            <label class="search wide"><i data-icon="search"></i><input type="search" id="country-search" placeholder="Search by name or country code" aria-label="Search countries"></label>
+            <p class="note">Offline IP data by DB-IP.com, December 2026. Locations are approximate.</p>
+            <div class="list" id="country-list"></div>
+          </div>
         </div>
         <div id="domains" class="pane" hidden>
-          <h3>Domain routing</h3>
-          <p>Includes subdomains when the hostname is visible. Blocking takes priority. Direct traffic exposes your regular IP.</p>
-          <form id="domain-form" class="tools">
-            <input id="domain" placeholder="example.com" aria-label="Domain" required>
-            <select id="domain-action" aria-label="Rule"><option value="direct">Direct</option><option value="blocked">Block</option></select>
-            <button class="secondary"><i data-icon="plus"></i>Add</button>
-          </form>
-          <h3>Direct</h3><div id="direct" class="tags"></div>
-          <h3>Blocked</h3><div id="blocked" class="tags blocked"></div>
-          <div class="panel">
-            <h3>Routing preset</h3>
-            <p>Transfer countries, IP ranges and domain rules between devices. Server credentials and app lists stay here.</p>
-            <div class="tools"><button id="copy-rules" class="secondary"><i data-icon="copy"></i>Copy preset</button><button id="paste-rules" class="secondary"><i data-icon="paste"></i>Paste preset</button></div>
+          <div class="section-head">
+            <div>
+              <h3>Domain routing</h3>
+              <p>Includes subdomains when the hostname is visible. Blocking takes priority. Direct traffic exposes your regular IP.</p>
+            </div>
+            <label class="tools switch"><input type="checkbox" id="domains-enabled" aria-label="Enable domain routing"></label>
+          </div>
+          <div id="domains-body">
+            <form id="domain-form" class="tools">
+              <input id="domain" placeholder="example.com" aria-label="Domain" required>
+              <select id="domain-action" aria-label="Rule"><option value="direct">Direct</option><option value="blocked">Block</option></select>
+              <button class="secondary"><i data-icon="plus"></i>Add</button>
+            </form>
+            <h3>Direct</h3><div id="direct" class="tags"></div>
+            <h3>Blocked</h3><div id="blocked" class="tags blocked"></div>
+            <div class="panel">
+              <h3>Routing preset</h3>
+              <p>Transfer countries, IP ranges and domain rules between devices. Server credentials and app lists stay here.</p>
+              <div class="tools"><button id="copy-rules" class="secondary"><i data-icon="copy"></i>Copy preset</button><button id="paste-rules" class="secondary"><i data-icon="paste"></i>Paste preset</button></div>
+            </div>
           </div>
         </div>
         <div id="apps" class="pane" hidden>
-          <h3>App routing</h3>
-          <p>Applies in TUN mode. Country and IP exceptions take priority.</p>
-          <div class="tools app-toolbar">
-            <div class="segments tabs"><button data-apps="skip">Bypass listed</button><button data-apps="only">Tunnel only listed</button></div>
-            <button type="button" class="secondary" id="browse-app"><i data-icon="file"></i>Browse app</button>
+          <div class="section-head">
+            <div>
+              <h3>App routing</h3>
+              <p>Applies in TUN mode. Country and IP exceptions take priority.</p>
+            </div>
+            <label class="tools switch"><input type="checkbox" id="apps-enabled" aria-label="Enable app routing"></label>
           </div>
-          <div id="app-names" class="tags"></div>
-          <div class="tools country-tools">
-            <h3>Running apps</h3>
-            <span class="count" id="app-count"></span>
-            <span class="grow"></span>
-            <button type="button" class="bare" id="refresh-apps" title="Refresh running apps" aria-label="Refresh running apps"><i data-icon="refresh"></i></button>
+          <div id="apps-body">
+            <div class="tools app-toolbar">
+              <div class="segments tabs"><button data-apps="skip">Bypass listed</button><button data-apps="only">Tunnel only listed</button></div>
+              <button type="button" class="secondary" id="browse-app"><i data-icon="file"></i>Browse app</button>
+            </div>
+            <div id="app-names" class="tags"></div>
+            <div class="tools country-tools">
+              <h3>Running apps</h3>
+              <span class="count" id="app-count"></span>
+              <span class="grow"></span>
+              <button type="button" class="bare" id="refresh-apps" title="Refresh running apps" aria-label="Refresh running apps"><i data-icon="refresh"></i></button>
+            </div>
+            <label class="search wide"><i data-icon="search"></i><input type="search" id="app-search" placeholder="Search running apps" aria-label="Search running apps"></label>
+            <div class="list" id="running-apps-list"></div>
+            <details class="manual-app">
+              <summary>Or enter an executable name manually</summary>
+              <form id="app-form" class="tools">
+                <input id="app" placeholder="Executable name, e.g. chrome.exe" aria-label="Executable name" required>
+                <button class="secondary"><i data-icon="plus"></i>Add</button>
+              </form>
+            </details>
           </div>
-          <label class="search wide"><i data-icon="search"></i><input type="search" id="app-search" placeholder="Search running apps" aria-label="Search running apps"></label>
-          <div class="list" id="running-apps-list"></div>
-          <details class="manual-app">
-            <summary>Or enter an executable name manually</summary>
-            <form id="app-form" class="tools">
-              <input id="app" placeholder="Executable name, e.g. chrome.exe" aria-label="Executable name" required>
-              <button class="secondary"><i data-icon="plus"></i>Add</button>
-            </form>
-          </details>
         </div>
         <div class="save-bar"><p id="save-hint"></p><button class="primary" id="save-rules">Save rules</button></div>
       </section>
@@ -241,7 +262,7 @@
             <path class="kick" d="M32,33 L43,49" stroke="#2DD4BF" stroke-width="7" stroke-linecap="butt" pathLength="1"/>
           </svg>
           <div>
-            <h3>KasraNG for Windows 1.2.3</h3>
+            <h3>KasraNG for Windows 1.2.4</h3>
             <p>Profiles are encrypted with your Windows account. This client uses a local Xray executable.</p>
             <p class="note">IP geolocation by DB-IP.com, CC BY 4.0. December 2026 data converted to CIDR ranges.</p>
           </div>

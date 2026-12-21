@@ -60,7 +60,10 @@ pub fn load(folder: &Path) -> Result<Profile, String> {
         Err(err) => return Err(err.to_string()),
         Ok(data) => data,
     };
-    serde_json::from_slice(&protect(&encrypted, false)?).map_err(|e| e.to_string())
+    let mut profile: Profile =
+        serde_json::from_slice(&protect(&encrypted, false)?).map_err(|e| e.to_string())?;
+    profile.preferences.rules.migrate();
+    Ok(profile)
 }
 
 pub fn save(folder: &Path, profile: &Profile) -> Result<(), String> {

@@ -32,29 +32,35 @@ fn config(server: &Server, prefs: &Preferences, lan: bool) -> Value {
         }}));
     }
     let rules = &prefs.rules;
-    if !rules.direct.is_empty() || !rules.blocked.is_empty() {
+    if rules.domains_enabled && (!rules.direct.is_empty() || !rules.blocked.is_empty()) {
         for inbound in &mut inbounds {
             inbound["sniffing"] =
                 json!({"enabled":true,"routeOnly":true,"destOverride":["http","tls","quic"]});
         }
     }
-    let mut destinations: Vec<_> = rules
-        .countries
-        .iter()
-        .map(|code| format!("geoip:{}", code.to_ascii_lowercase()))
-        .collect();
-    destinations.extend(rules.networks.iter().cloned());
+    let mut destinations: Vec<String> = Vec::new();
+    if rules.ip_enabled {
+        destinations.extend(
+            rules
+                .countries
+                .iter()
+                .map(|code| format!("geoip:{}", code.to_ascii_lowercase())),
+        );
+        destinations.extend(rules.networks.iter().cloned());
+    }
     let mut routes = vec![
         json!({"type":"field","inboundTag":["dns-in"],"outboundTag":"proxy"}),
         json!({"type":"field","port":53,"outboundTag":"dns-out"}),
     ];
-    for (domains, target) in [(&rules.blocked, "block"), (&rules.direct, "direct")] {
-        if !domains.is_empty() {
-            let names = domains
-                .iter()
-                .map(|name| format!("domain:{name}"))
-                .collect::<Vec<_>>();
-            routes.push(json!({"type":"field","domain":names,"outboundTag":target}));
+    if rules.domains_enabled {
+        for (domains, target) in [(&rules.blocked, "block"), (&rules.direct, "direct")] {
+            if !domains.is_empty() {
+                let names = domains
+                    .iter()
+                    .map(|name| format!("domain:{name}"))
+                    .collect::<Vec<_>>();
+                routes.push(json!({"type":"field","domain":names,"outboundTag":target}));
+            }
         }
     }
     if !destinations.is_empty() {
@@ -67,9 +73,9 @@ fn config(server: &Server, prefs: &Preferences, lan: bool) -> Value {
         routes.push(json!({"type":"field","network":"udp","port":443,"outboundTag":"block"}));
     }
     routes.push(json!({"type":"field","ip":["geoip:private"],"outboundTag":"direct"}));
-    if prefs.tun && !rules.apps.is_empty() {
-        let apps: Vec<_> = rules
-            .apps
+    let active_apps = rules.active_apps();
+    if prefs.tun && rules.apps_enabled && !active_apps.is_empty() {
+        let apps: Vec<_> = active_apps
             .iter()
             .map(|name| &name[..name.len() - 4])
             .collect();
@@ -326,6 +332,32 @@ mod tests {
         assert_eq!(rules[2]["ip"], json!(["geoip:de", "2001:db8::/32"]));
         assert_eq!(rules[2]["outboundTag"], "direct");
         assert_eq!(rules.last().unwrap()["outboundTag"], "proxy");
+
+        // Section toggles disable IP/domain/app rules without losing saved lists,
+        // and bypass_apps vs only_apps stay completely separate.
+        let mut separate = Preferences {
+            tun: true,
+            ..Default::default()
+        };
+        separate.rules.countries.insert("DE".into());
+        separate.rules.direct.insert("example.com".into());
+        separate.rules.bypass_apps.insert("chrome.exe".into());
+        separate.rules.only_apps.insert("discord.exe".into());
+        separate.rules.only_listed = false;
+        let bypass_cfg = config(&server, &separate, true).to_string();
+        assert!(bypass_cfg.contains("chrome"));
+        assert!(!bypass_cfg.contains("discord"));
+        separate.rules.only_listed = true;
+        let only_cfg = config(&server, &separate, true).to_string();
+        assert!(only_cfg.contains("discord"));
+        assert!(!only_cfg.contains("chrome"));
+        separate.rules.ip_enabled = false;
+        separate.rules.domains_enabled = false;
+        separate.rules.apps_enabled = false;
+        let off_cfg = config(&server, &separate, true).to_string();
+        assert!(!off_cfg.contains("geoip:de"));
+        assert!(!off_cfg.contains("domain:example.com"));
+        assert!(!off_cfg.contains("discord"));
     }
 }
 /// Probe a URL through a disposable proxy. Never change OS routes or user settings.

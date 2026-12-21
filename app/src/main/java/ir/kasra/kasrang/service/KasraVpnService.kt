@@ -43,13 +43,13 @@ class KasraVpnService : VpnService() {
             SplitMode.ONLY_LISTED -> {
                 // Android: allowed list = only these apps use the VPN.
                 // (Self must not be both allowed and disallowed.)
-                val permitted = settings.splitApps.filter { it != packageName }.count { pkg ->
+                val permitted = settings.onlyApps.filter { it != packageName }.count { pkg ->
                     try { builder.addAllowedApplication(pkg); true }
                     catch (_: PackageManager.NameNotFoundException) { false }
                 }
                 check(permitted > 0) { "Select at least one installed app to tunnel" }
             }
-            SplitMode.SKIP_LISTED -> settings.splitApps.forEach { pkg ->
+            SplitMode.SKIP_LISTED -> settings.bypassApps.forEach { pkg ->
                 runCatching { builder.addDisallowedApplication(pkg) }
             }
         }

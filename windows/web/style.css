@@ -415,6 +415,10 @@ label.switch {cursor:pointer;padding:10px 0;margin:0!important;font-weight:500;b
 #country-list .row {cursor:pointer;min-height:68px;gap:12px;padding:10px 14px 10px 10px}
 #country-list b {font-size:14px;white-space:normal}
 .app-toolbar {flex-wrap:wrap;justify-content:space-between;margin:16px 0}
+.section-head {display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:6px}
+.section-head h3 {margin-bottom:4px}
+.section-head .switch {padding:2px 0;flex-shrink:0}
+.section-off {opacity:.48;transition:opacity .25s}
 .app-toolbar .tabs {margin:0}
 #app-names {margin-bottom:8px}
 #running-apps-list {grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin-top:14px}

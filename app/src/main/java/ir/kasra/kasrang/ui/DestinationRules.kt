@@ -7,6 +7,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,13 +47,23 @@ internal fun DestinationRules(settings: Settings) {
     ) {
         item {
             Column(Modifier.padding(horizontal = 20.dp)) {
-                Text("Bypass the VPN", style = KasraTypography.titleLarge, color = p.text)
-                Spacer(Modifier.height(5.dp))
-                Text(
-                    "Selected destinations connect directly and can see your regular IP address. " +
-                        "Changes apply on the next connection.",
-                    style = KasraTypography.bodyMedium, color = p.muted,
-                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Bypass the VPN", style = KasraTypography.titleLarge, color = p.text)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            if (settings.ipRulesEnabled)
+                                "Selected destinations connect directly and can see your regular IP address. Changes apply on the next connection."
+                            else "Disabled. Saved IP and country rules are paused.",
+                            style = KasraTypography.bodyMedium, color = p.muted,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = settings.ipRulesEnabled,
+                        onCheckedChange = { settings.updateIpRulesEnabled(it) },
+                    )
+                }
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     InputField(network, { network = it; error = null }, "IP address or CIDR",

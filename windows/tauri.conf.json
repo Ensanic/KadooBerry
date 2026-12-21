@@ -1,6 +1,6 @@
 {
   "productName": "KasraNG",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "identifier": "ir.kasra.kasrang",
   "build": {
     "frontendDist": "web"

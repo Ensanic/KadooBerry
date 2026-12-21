@@ -55,7 +55,21 @@ class Settings(context: Context) {
         private set
     var splitMode by mutableStateOf(SplitMode.valueOf(prefs.getString("splitMode", "OFF")!!))
         private set
-    var splitApps by mutableStateOf(prefs.getStringSet("splitApps", emptySet())!!.toSet())
+    var bypassApps by mutableStateOf(
+        (prefs.getStringSet("splitBypassApps", null)
+            ?: if (prefs.getString("splitMode", "OFF") != "ONLY_LISTED") prefs.getStringSet("splitApps", emptySet()) else emptySet())!!.toSet()
+    )
+        private set
+    var onlyApps by mutableStateOf(
+        (prefs.getStringSet("splitOnlyApps", null)
+            ?: if (prefs.getString("splitMode", "OFF") == "ONLY_LISTED") prefs.getStringSet("splitApps", emptySet()) else emptySet())!!.toSet()
+    )
+        private set
+    val splitApps: Set<String>
+        get() = if (splitMode == SplitMode.ONLY_LISTED) onlyApps else bypassApps
+    var ipRulesEnabled by mutableStateOf(prefs.getBoolean("ipRulesEnabled", true))
+        private set
+    var domainRulesEnabled by mutableStateOf(prefs.getBoolean("domainRulesEnabled", true))
         private set
     var directCountries by mutableStateOf(prefs.getStringSet("directCountries", emptySet())!!.toSet())
         private set
@@ -92,7 +106,13 @@ class Settings(context: Context) {
     fun updateDns(v: String) { dnsServer = v; prefs.edit().putString("dns", v).apply() }
     fun updateMode(v: ConnMode) { mode = v; prefs.edit().putString("mode", v.name).apply() }
     fun updateSplitMode(v: SplitMode) { splitMode = v; prefs.edit().putString("splitMode", v.name).apply() }
-    fun updateSplitApps(v: Set<String>) { splitApps = v; prefs.edit().putStringSet("splitApps", v).apply() }
+    fun updateBypassApps(v: Set<String>) { bypassApps = v.toSet(); prefs.edit().putStringSet("splitBypassApps", bypassApps).apply() }
+    fun updateOnlyApps(v: Set<String>) { onlyApps = v.toSet(); prefs.edit().putStringSet("splitOnlyApps", onlyApps).apply() }
+    fun updateSplitApps(v: Set<String>) {
+        if (splitMode == SplitMode.ONLY_LISTED) updateOnlyApps(v) else updateBypassApps(v)
+    }
+    fun updateIpRulesEnabled(v: Boolean) { ipRulesEnabled = v; prefs.edit().putBoolean("ipRulesEnabled", v).apply() }
+    fun updateDomainRulesEnabled(v: Boolean) { domainRulesEnabled = v; prefs.edit().putBoolean("domainRulesEnabled", v).apply() }
     fun updateDirectCountries(codes: Set<String>) {
         directCountries = codes.toSet()
         prefs.edit().putStringSet("directCountries", directCountries).apply()

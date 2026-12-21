@@ -96,7 +96,17 @@ const osDark = matchMedia("(prefers-color-scheme: dark)");
 const isLive = () => model.status.phase === "Connected";
 const current = () => model.servers.find(s => s.id === model.selected);
 const detail = server => server.protocol.toUpperCase()+" · "+server.host+":"+server.port;
-const dirty = () => JSON.stringify(draft) !== JSON.stringify(model.preferences.rules);
+function normalizeRules(rules) {
+  const r = structuredClone(rules);
+  if (r.ipEnabled === undefined) r.ipEnabled = true;
+  if (r.domainsEnabled === undefined) r.domainsEnabled = true;
+  if (r.appsEnabled === undefined) r.appsEnabled = true;
+  if (!Array.isArray(r.bypassApps)) r.bypassApps = !r.onlyListed && Array.isArray(r.apps) ? [...r.apps] : [];
+  if (!Array.isArray(r.onlyApps)) r.onlyApps = r.onlyListed && Array.isArray(r.apps) ? [...r.apps] : [];
+  delete r.apps;
+  return r;
+}
+const dirty = () => JSON.stringify(draft) !== JSON.stringify(normalizeRules(model.preferences.rules));
 
 function notice(text) {
   $("notice").textContent = text;
@@ -202,7 +212,7 @@ function render() {
 function go(next) {
   if (!model || locked) return;
   if (page === "split" && next !== page && dirty() && !confirm("Discard unsaved routing changes?")) return;
-  if (next === "split" && page !== next) draft = structuredClone(model.preferences.rules);
+  if (next === "split" && page !== next) draft = normalizeRules(model.preferences.rules);
   page = next;
   $("page-title").textContent = titles[page];
   document.querySelectorAll("[data-go]").forEach(b=>{
@@ -394,16 +404,17 @@ function renderCountries() {
   $("country-list").replaceChildren(fragment);
 }
 $("country-search").oninput=renderCountries;
+const appKey = () => draft.onlyListed ? "onlyApps" : "bypassApps";
 function hasApp(exe) {
   const lower = exe.toLowerCase();
-  return draft.apps.some(a => a.toLowerCase() === lower);
+  return draft[appKey()].some(a => a.toLowerCase() === lower);
 }
 function toggleApp(exe, add) {
-  const lower = exe.toLowerCase();
+  const key = appKey(), lower = exe.toLowerCase();
   if (add) {
-    if (!hasApp(exe)) { draft.apps.push(exe); freshTag = exe; }
+    if (!hasApp(exe)) { draft[key].push(exe); freshTag = exe; }
   } else {
-    draft.apps = draft.apps.filter(a => a.toLowerCase() !== lower);
+    draft[key] = draft[key].filter(a => a.toLowerCase() !== lower);
   }
   renderSplit();
 }
@@ -454,14 +465,21 @@ $("browse-app").onclick = async () => {
 
 function renderHint() {
   $("country-count").textContent=draft.countries.length+" selected";
-  $("app-count").textContent=draft.apps.length+" selected";
+  $("app-count").textContent=draft[appKey()].length+" selected";
   $("save-rules").disabled=locked||!dirty();
   $("save-rules").textContent=isLive()?"Save and reconnect":"Save rules";
   $("save-hint").textContent=dirty()?"Unsaved changes":"Saved on this device";
 }
 function renderSplit() {
+  $("ip-enabled").checked=draft.ipEnabled;
+  $("domains-enabled").checked=draft.domainsEnabled;
+  $("apps-enabled").checked=draft.appsEnabled;
+  $("destinations-body").classList.toggle("section-off",!draft.ipEnabled);
+  $("domains-body").classList.toggle("section-off",!draft.domainsEnabled);
+  $("apps-body").classList.toggle("section-off",!draft.appsEnabled);
   pressed("[data-apps]","apps",draft.onlyListed?"only":"skip");
-  for(const [key,target] of [["networks","networks"],["apps","app-names"],["direct","direct"],["blocked","blocked"]]) {
+  const currentAppKey = appKey();
+  for(const [key,target] of [["networks","networks"],[currentAppKey,"app-names"],["direct","direct"],["blocked","blocked"]]) {
     $(target).replaceChildren(...draft[key].map(item=>{
       const tag=button("secondary","close","Remove "+item,()=>{
         draft[key]=draft[key].filter(x=>x!==item);
@@ -477,16 +495,23 @@ function renderSplit() {
   renderRunningApps();
   renderHint();
 }
-let freshTag = null;
-for(const [id,key] of [["network","networks"],["app","apps"]]) {
-  $(id+"-form").onsubmit=e=>{
-    e.preventDefault();
-    const item=$(id).value.trim();
-    if(item && !draft[key].includes(item)) { draft[key].push(item); freshTag = item; }
-    $(id).value="";
-    renderSplit();
-  };
+for (const [id, key] of [["ip-enabled","ipEnabled"],["domains-enabled","domainsEnabled"],["apps-enabled","appsEnabled"]]) {
+  $(id).onchange=()=>{ draft[key]=$(id).checked; renderSplit(); };
 }
+let freshTag = null;
+$("network-form").onsubmit=e=>{
+  e.preventDefault();
+  const item=$("network").value.trim();
+  if(item && !draft.networks.includes(item)) { draft.networks.push(item); freshTag = item; }
+  $("network").value="";
+  renderSplit();
+};
+$("app-form").onsubmit=e=>{
+  e.preventDefault();
+  const item=$("app").value.trim();
+  if(item) toggleApp(item, true);
+  $("app").value="";
+};
 $("domain-form").onsubmit=e=>{
   e.preventDefault();
   const key=$("domain-action").value, other=key==="direct"?"blocked":"direct";
@@ -519,7 +544,7 @@ $("paste-rules").onclick=async()=>{
 };
 $("save-rules").onclick=async()=>{
   if(await configure({rules:draft})) {
-    draft=structuredClone(model.preferences.rules);
+    draft=normalizeRules(model.preferences.rules);
     renderSplit();
     notice("Routing rules saved");
   }

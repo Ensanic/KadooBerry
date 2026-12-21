@@ -11,12 +11,13 @@ object XrayConfig {
     fun build(server: ServerConfig, settings: Settings, mode: ConnMode, forPing: Boolean = false): String {
         val socksPort = if (forPing) 0 else settings.proxyPort
         val inbounds = JSONArray()
-        val direct = if (forPing) emptyList() else
+        val direct = if (forPing || !settings.ipRulesEnabled) emptyList() else
             settings.directCountries.sorted().map { "geoip:${it.lowercase()}" } +
                 settings.directNetworks.sorted()
         // Preserve the actual destination IP for range matching. Hostnames from
         // local proxy clients are handled by IPOnDemand below.
-        val domains = !forPing && (settings.directDomains.isNotEmpty() || settings.blockedDomains.isNotEmpty())
+        val domains = !forPing && settings.domainRulesEnabled &&
+            (settings.directDomains.isNotEmpty() || settings.blockedDomains.isNotEmpty())
         val sniff = when {
             domains -> sniffing().put("routeOnly", true)
             direct.isEmpty() -> sniffing()

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab as MaterialTab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,6 +80,14 @@ private fun AppRules(state: AppState) {
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     val settings = state.settings
+    var activeMode by rememberSaveable {
+        mutableStateOf(if (settings.splitMode == SplitMode.ONLY_LISTED) SplitMode.ONLY_LISTED else SplitMode.SKIP_LISTED)
+    }
+    if (settings.splitMode != SplitMode.OFF && settings.splitMode != activeMode) {
+        activeMode = settings.splitMode
+    }
+    val enabled = settings.splitMode != SplitMode.OFF
+    val activeList = if (activeMode == SplitMode.ONLY_LISTED) settings.onlyApps else settings.bypassApps
 
     val apps by produceState<List<AppEntry>?>(initialValue = null) {
         value = withContext(Dispatchers.IO) {
@@ -104,27 +113,49 @@ private fun AppRules(state: AppState) {
         contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 18.dp, bottom = 16.dp),
     ) {
         item {
-            Text("App rules apply in TUN mode after reconnecting.", color = p.muted,
-                style = KasraTypography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp))
-            Spacer(Modifier.height(16.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("App routing", style = KasraTypography.titleLarge, color = p.text)
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        if (enabled) "Applies in TUN mode after reconnecting." else "Disabled. All apps use the VPN.",
+                        color = p.muted, style = KasraTypography.bodyMedium,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = { on ->
+                        settings.updateSplitMode(if (on) activeMode else SplitMode.OFF)
+                    },
+                )
+            }
+            Spacer(Modifier.height(14.dp))
             SegmentedControl(
-                options = listOf(t("split_off"), t("only_listed"), t("skip_listed")),
-                selectedIndex = settings.splitMode.ordinal,
+                options = listOf(t("skip_listed"), t("only_listed")),
+                selectedIndex = if (activeMode == SplitMode.ONLY_LISTED) 1 else 0,
                 modifier = Modifier.padding(horizontal = 16.dp),
-            ) { settings.updateSplitMode(SplitMode.entries[it]) }
-            Spacer(Modifier.height(12.dp))
+            ) {
+                val chosen = if (it == 1) SplitMode.ONLY_LISTED else SplitMode.SKIP_LISTED
+                activeMode = chosen
+                if (enabled) settings.updateSplitMode(chosen)
+            }
+            Spacer(Modifier.height(10.dp))
             Text(
-                when (settings.splitMode) {
-                    SplitMode.OFF -> t("split_off_desc")
-                    SplitMode.ONLY_LISTED -> t("only_listed_desc")
-                    SplitMode.SKIP_LISTED -> t("skip_listed_desc")
+                when {
+                    !enabled -> t("split_off_desc")
+                    activeMode == SplitMode.ONLY_LISTED -> t("only_listed_desc")
+                    else -> t("skip_listed_desc")
                 },
                 color = p.muted, fontSize = 13.5.sp, lineHeight = 19.sp,
                 modifier = Modifier.padding(horizontal = 22.dp)
             )
             Spacer(Modifier.height(18.dp))
             SearchField(query, { query = it }, t("search_apps"))
-            SectionLabel(t("installed_apps"))
+            SectionLabel("${t("installed_apps")} (${activeList.size} selected)")
         }
         if (visible.isEmpty()) item {
             Card {
@@ -139,13 +170,14 @@ private fun AppRules(state: AppState) {
             }
         }
         items(visible, key = { it.pkg }) { app ->
-            val checked = app.pkg in settings.splitApps
+            val checked = app.pkg in activeList
             Row(
                 Modifier.fillMaxWidth().background(p.card)
-                    .toggleable(checked, enabled = settings.splitMode != SplitMode.OFF, role = Role.Checkbox) {
-                        val next = settings.splitApps.toMutableSet()
+                    .toggleable(checked, enabled = enabled, role = Role.Checkbox) {
+                        val next = activeList.toMutableSet()
                         if (it) next += app.pkg else next -= app.pkg
-                        settings.updateSplitApps(next)
+                        if (activeMode == SplitMode.ONLY_LISTED) settings.updateOnlyApps(next)
+                        else settings.updateBypassApps(next)
                     }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -170,7 +202,7 @@ private fun AppRules(state: AppState) {
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (settings.splitMode != SplitMode.OFF) {
+                if (enabled) {
                     Spacer(Modifier.width(12.dp))
                     Box(
                         Modifier.size(27.dp)

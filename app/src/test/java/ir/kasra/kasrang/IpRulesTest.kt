@@ -116,4 +116,27 @@ class IpRulesTest {
         val pingInbound = pingConfig.getJSONArray("inbounds").getJSONObject(0)
         assertEquals("127.0.0.1", pingInbound.getString("listen"))
     }
+
+    @Test fun sectionTogglesAndSeparateAppLists() {
+        val app = RuntimeEnvironment.getApplication()
+        val s = Settings(app)
+        s.updateDirectCountries(setOf("DE"))
+        s.updateDirectNetworks(setOf("192.0.2.0/24"))
+        s.applyPreset(ir.kasra.kasrang.core.RoutePreset(setOf("DE"), setOf("192.0.2.0/24"), setOf("example.com"), setOf("ads.example.com")))
+        s.updateIpRulesEnabled(false)
+        s.updateDomainRulesEnabled(false)
+        val cfg = XrayConfig.build(testServer("Home"), s, ConnMode.TUN)
+        assertFalse(cfg.contains("geoip:de"))
+        assertFalse(cfg.contains("192.0.2.0/24"))
+        assertFalse(cfg.contains("domain:example.com"))
+        assertFalse(cfg.contains("domain:ads.example.com"))
+        s.updateBypassApps(setOf("com.bypass.app"))
+        s.updateOnlyApps(setOf("com.only.app"))
+        assertEquals(setOf("com.bypass.app"), s.bypassApps)
+        assertEquals(setOf("com.only.app"), s.onlyApps)
+        s.updateSplitMode(ir.kasra.kasrang.data.SplitMode.SKIP_LISTED)
+        assertEquals(setOf("com.bypass.app"), s.splitApps)
+        s.updateSplitMode(ir.kasra.kasrang.data.SplitMode.ONLY_LISTED)
+        assertEquals(setOf("com.only.app"), s.splitApps)
+    }
 }
