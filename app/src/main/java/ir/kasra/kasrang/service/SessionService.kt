@@ -27,6 +27,7 @@ internal class SessionService(
     private val stop: () -> Unit = CoreManager::stop,
 ) {
     private val state get() = (service.application as KasraApp).state
+    private var timeout: kotlinx.coroutines.Job? = null
     private var generation = 0
     private var ownsSession = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -83,6 +84,7 @@ internal class SessionService(
     }
 
     private fun transition(pending: Session, target: Phase) {
+        timeout?.cancel()
         val token = ++generation
         publish(pending)
         scope.launch {
@@ -111,6 +113,14 @@ internal class SessionService(
 
     private fun publish(next: Session) {
         session = next
+        val minutes = state.settings.timerMinutes
+        if (next.phase == Phase.Connected && minutes > 0) {
+            val token = generation
+            timeout = scope.launch {
+                kotlinx.coroutines.delay(minutes * 60_000L)
+                if (ownsSession && token == generation) disconnect()
+            }
+        }
         Notifications.foreground(service, next)
         updateTile()
     }
@@ -125,6 +135,7 @@ internal class SessionService(
     }
 
     fun destroy() {
+        timeout?.cancel()
         generation++
         if (!ownsSession) return
         ownsSession = false

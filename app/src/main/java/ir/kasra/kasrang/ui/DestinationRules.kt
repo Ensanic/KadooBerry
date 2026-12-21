@@ -25,8 +25,9 @@ import kotlinx.coroutines.withContext
 internal fun DestinationRules(settings: Settings) {
     val p = LocalPalette.current
     val assets = LocalContext.current.assets
-    val countries by produceState<List<Country>?>(null, assets) {
-        value = withContext(Dispatchers.IO) { IpRules.countries(assets) }
+    var countries by remember(assets) { mutableStateOf<List<Country>?>(null) }
+    LaunchedEffect(assets) {
+        countries = withContext(Dispatchers.IO) { IpRules.countries(assets) }
     }
     var query by rememberSaveable { mutableStateOf("") }
     var network by rememberSaveable { mutableStateOf("") }

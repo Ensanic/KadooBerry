@@ -144,7 +144,11 @@ fun SettingsScreen(
                         modifier = Modifier.weight(1f), mono = true,
                     )
                     Spacer(Modifier.width(10.dp))
-                    SaveButton { s.updatePingUrl(pingUrl.trim()); onMessage("Saved") }
+                    SaveButton {
+                        val url = runCatching { java.net.URI(pingUrl.trim()) }.getOrNull()
+                        if (url?.scheme != "https" || url.host.isNullOrEmpty()) onMessage("Enter an HTTPS URL")
+                        else { s.updatePingUrl(url.toString()); onMessage("Saved") }
+                    }
                 }
             }
         }
@@ -180,11 +184,27 @@ fun SettingsScreen(
                         modifier = Modifier.weight(1f), mono = true,
                     )
                     Spacer(Modifier.width(10.dp))
-                    SaveButton { s.updateDns(dns.trim()); onMessage("Saved") }
+                    SaveButton {
+                        val address = dns.trim()
+                        if ('/' in address || ir.kasra.kasrang.core.IpRules.network(address) == null)
+                            onMessage("Enter one IPv4 or IPv6 DNS address")
+                        else { s.updateDns(address); onMessage("Saved") }
+                    }
                 }
             }
         }
         item {
+            SectionLabel("Disconnect timer")
+            Card {
+                val minutes = listOf(0, 15, 30, 60)
+                SegmentedControl(
+                    options = listOf("Off", "15 min", "30 min", "1 hour"),
+                    selectedIndex = minutes.indexOf(s.timerMinutes).coerceAtLeast(0),
+                ) { s.updateTimer(minutes[it]) }
+                Spacer(Modifier.height(12.dp))
+                Text("Starts on each connection or resume. Traffic can go directly after the timer ends.",
+                    color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
+            }
             SectionLabel("Behavior")
             Card(contentPadding = 20.dp) {
                 ToggleRow(t("connect_auto"), t("connect_auto_desc"), s.connectAutomatically) {

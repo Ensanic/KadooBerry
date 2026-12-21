@@ -45,7 +45,7 @@ class AppState(context: Context) {
     private suspend fun addServers(new: List<ServerConfig>): Int {
         // de-duplicate by raw link / outbound
         val existing = servers.map { it.raw.ifEmpty { it.outboundJson } }.toHashSet()
-        val fresh = new.filter { it.raw.ifEmpty { it.outboundJson } !in existing }
+        val fresh = new.filter { existing.add(it.raw.ifEmpty { it.outboundJson }) }
         servers.addAll(fresh)
         if (settings.selectedServerId == null) fresh.firstOrNull()?.let { select(it) }
         persist()
@@ -54,6 +54,7 @@ class AppState(context: Context) {
 
     suspend fun deleteServer(server: ServerConfig) {
         servers.remove(server)
+        settings.updateFavorites(settings.favorites - server.id)
         if (settings.selectedServerId == server.id) settings.selectedServerId = servers.firstOrNull()?.id
         persist()
     }
@@ -61,6 +62,7 @@ class AppState(context: Context) {
     suspend fun deleteSubscription(sub: Subscription) {
         servers.removeAll { it.group == sub.name }
         subscriptions.remove(sub)
+        settings.updateFavorites(settings.favorites.intersect(servers.map { it.id }.toSet()))
         if (servers.none { it.id == settings.selectedServerId }) {
             settings.selectedServerId = servers.firstOrNull()?.id
         }
@@ -79,6 +81,7 @@ class AppState(context: Context) {
     ): Pair<Int, String?> = withContext(Dispatchers.IO) {
         try {
             if (subscriptionUrl.isNotBlank()) {
+                require(subscriptionUrl.startsWith("https://")) { "Use an HTTPS subscription URL." }
                 val body = fetch(subscriptionUrl)
                 val name = groupName.ifBlank { hostOf(subscriptionUrl) }
                 val parsed = Parser.parseText(body, name)
@@ -91,6 +94,7 @@ class AppState(context: Context) {
                 // a bare URL pasted in the main box = subscription
                 return@withContext import("", t, groupName)
             }
+            require(subscriptions.none { it.name == groupName }) { "This group belongs to a subscription." }
             val parsed = Parser.parseText(t, groupName)
             if (parsed.servers.isEmpty()) return@withContext 0 to "Could not find any servers in that text."
             val added = addServers(parsed.servers)
@@ -117,16 +121,25 @@ class AppState(context: Context) {
         }
 
     private suspend fun replaceSubscription(name: String, url: String, fresh: List<ServerConfig>) {
-        val selectedRaw = selected()?.raw
+        val current = subscriptions.firstOrNull { it.name == name }
+        require(if (current != null) current.url == url else servers.none { it.group == name }) {
+            "Use a different group name for this subscription."
+        }
+        val old = servers.filter { it.group == name }.associateBy { it.outboundJson }
+        val updated = fresh.distinctBy { it.outboundJson }.map { server ->
+            old[server.outboundJson]?.let { server.copy(id = it.id) } ?: server
+        }
+        val session = ConnectionController.session
+        require(!session.active || session.server?.group != name || updated.any { it.id == session.server.id }) {
+            "Disconnect before replacing the active server."
+        }
         servers.removeAll { it.group == name }
-        servers.addAll(fresh)
-        val existing = subscriptions.firstOrNull { it.name == name }
+        servers.addAll(updated)
+        settings.updateFavorites(settings.favorites.intersect(servers.map { it.id }.toSet()))
+        val existing = current
         if (existing == null) subscriptions.add(Subscription(name, url, System.currentTimeMillis()))
         else { existing.url = url; existing.updatedAt = System.currentTimeMillis() }
-        // keep selection if the same server still exists
-        val reselected = fresh.firstOrNull { it.raw == selectedRaw && selectedRaw.isNotEmpty() }
-        if (reselected != null) settings.selectedServerId = reselected.id
-        else if (servers.none { it.id == settings.selectedServerId }) {
+        if (servers.none { it.id == settings.selectedServerId }) {
             settings.selectedServerId = servers.firstOrNull()?.id
         }
         persist()
@@ -142,7 +155,19 @@ class AppState(context: Context) {
             conn.readTimeout = 20000
             conn.setRequestProperty("User-Agent", "KasraNG/1.0 (Android)")
             conn.instanceFollowRedirects = true
-            return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            try {
+                return conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                    val result = StringBuilder()
+                    val buffer = CharArray(8192)
+                    while (true) {
+                        val count = reader.read(buffer)
+                        if (count < 0) break
+                        require(result.length + count <= 4_000_000) { "Subscription exceeds 4 MB." }
+                        result.append(buffer, 0, count)
+                    }
+                    result.toString()
+                }
+            } finally { conn.disconnect() }
         }
     }
 }

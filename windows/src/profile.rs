@@ -19,6 +19,8 @@ pub const GEOIP: &[u8] = include_bytes!("../../app/src/main/assets/geoip.dat");
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Rules {
+    pub direct: BTreeSet<String>,
+    pub blocked: BTreeSet<String>,
     pub countries: BTreeSet<String>,
     pub networks: BTreeSet<String>,
     pub apps: BTreeSet<String>,
@@ -34,6 +36,33 @@ impl Rules {
             .any(|code| !catalog.iter().any(|c| c["code"] == code.as_str()))
         {
             return Err("Unknown country code.".into());
+        }
+        if self.direct.intersection(&self.blocked).next().is_some() {
+            return Err("Choose either block or direct for each domain.".into());
+        }
+        for domains in [&self.direct, &self.blocked] {
+            for domain in domains {
+                if domain.len() > 253
+                    || !domain.contains('.')
+                    || !domain
+                        .rsplit('.')
+                        .next()
+                        .unwrap()
+                        .bytes()
+                        .any(|b| b.is_ascii_lowercase())
+                    || domain.split('.').any(|l| {
+                        l.is_empty()
+                            || l.len() > 63
+                            || l.starts_with('-')
+                            || l.ends_with('-')
+                            || l.bytes().any(|b| {
+                                !b.is_ascii_lowercase() && !b.is_ascii_digit() && b != b'-'
+                            })
+                    })
+                {
+                    return Err("Enter a domain such as example.com.".into());
+                }
+            }
         }
         let mut networks = BTreeSet::new();
         for entry in &self.networks {
@@ -64,6 +93,17 @@ impl Rules {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
+    pub dns: String,
+    pub ipv6: bool,
+    pub block_quic: bool,
+    pub verbose: bool,
+    pub auto_connect: bool,
+    pub login: bool,
+    pub tray: bool,
+    pub timer: u16,
+    pub accent: String,
+    pub url_test: bool,
+    pub ping_url: String,
     pub tun: bool,
     pub port: u16,
     pub theme: String,
@@ -73,6 +113,17 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            dns: "1.1.1.1".into(),
+            ipv6: true,
+            block_quic: true,
+            verbose: false,
+            auto_connect: false,
+            login: false,
+            tray: false,
+            timer: 0,
+            accent: "indigo".into(),
+            url_test: false,
+            ping_url: "https://www.gstatic.com/generate_204".into(),
             tun: false,
             port: 10808,
             theme: "system".into(),
@@ -88,11 +139,16 @@ pub struct Server {
     pub host: String,
     pub port: u16,
     pub outbound: Value,
+    #[serde(default)]
+    pub group: String,
+    #[serde(default)]
+    pub favorite: bool,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Profile {
+    pub subscriptions: BTreeMap<String, String>,
     pub servers: Vec<Server>,
     pub selected: Option<String>,
     pub preferences: Preferences,
@@ -126,7 +182,17 @@ fn outbound(mut raw: Value, label: &str) -> Result<Server, String> {
         .as_str()
         .ok_or("Missing outbound protocol.")?;
     let settings = &raw["settings"];
+    let endpoint;
     let remote = match protocol {
+        "wireguard" => {
+            let (host, port) = settings["peers"][0]["endpoint"]
+                .as_str()
+                .and_then(|e| e.rsplit_once(':'))
+                .ok_or("Missing WireGuard endpoint.")?;
+            endpoint =
+                json!({"address":host.trim_matches(['[',']']),"port":port.parse::<u16>().ok()});
+            &endpoint
+        }
         "vmess" | "vless" if settings["vnext"].is_array() => &settings["vnext"][0],
         "shadowsocks" | "socks" | "http" | "trojan" if settings["servers"].is_array() => {
             &settings["servers"][0]
@@ -156,6 +222,8 @@ fn outbound(mut raw: Value, label: &str) -> Result<Server, String> {
         host,
         port,
         outbound: raw,
+        group: String::new(),
+        favorite: false,
     })
 }
 
@@ -276,6 +344,42 @@ fn link(line: &str) -> Result<Server, String> {
             }
             raw["settings"] = json!({"servers":[remote]});
         }
+        "hy2" | "hysteria2" => {
+            if params.get("insecure").is_some_and(|v| v == "1") {
+                return Err("Use a server with a trusted TLS certificate.".into());
+            }
+            raw = json!({"protocol":"hysteria","settings":{"version":2,"address":host,"port":port},
+                "streamSettings":{"network":"hysteria","security":"tls","tlsSettings":{"alpn":["h3"],"serverName":params.get("sni").map_or(host,String::as_str)},
+                    "hysteriaSettings":{"version":2,"auth":user,"obfs":params.get("obfs"),"obfsPassword":params.get("obfs-password")}}});
+        }
+        "wireguard" => {
+            let public = params
+                .get("publickey")
+                .or_else(|| params.get("publicKey"))
+                .ok_or("Missing peer public key.")?;
+            let endpoint = format!("{}:{}", u.host_str().unwrap(), port);
+            let mut peer =
+                json!({"publicKey":public,"endpoint":endpoint,"allowedIPs":["0.0.0.0/0","::/0"]});
+            if let Some(psk) = params.get("presharedkey") {
+                peer["preSharedKey"] = json!(psk);
+            }
+            let addresses = params
+                .get("address")
+                .map_or("172.16.0.2/32", String::as_str)
+                .split(',')
+                .collect::<Vec<_>>();
+            raw = json!({"protocol":"wireguard","settings":{"secretKey":user,"address":addresses,"peers":[peer]}});
+            if let Some(mtu) = params.get("mtu").and_then(|s| s.parse::<u16>().ok()) {
+                raw["settings"]["mtu"] = json!(mtu);
+            }
+            if let Some(bytes) = params.get("reserved") {
+                raw["settings"]["reserved"] = json!(bytes
+                    .split(',')
+                    .map(str::parse::<u8>)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| "Invalid reserved bytes.")?);
+            }
+        }
         "ss" => {
             if params.contains_key("plugin") {
                 return Err("Shadowsocks plugins are unsupported.".into());
@@ -304,12 +408,20 @@ pub fn parse(input: &str) -> Result<Vec<Server>, String> {
         return Err("Enter a configuration under 4 MB.".into());
     }
     let decoded;
-    let body = if text.contains("://") || text.starts_with('{') || text.starts_with('[') {
+    let body = if text.contains("proxies:")
+        || text.contains("://")
+        || text.starts_with('{')
+        || text.starts_with('[')
+    {
         text
     } else {
         decoded = decode(&text.split_whitespace().collect::<String>())?;
         decoded.trim()
     };
+    if !body.starts_with('{') && body.contains("proxies:") {
+        let doc: Value = serde_yaml_ng::from_str(body).map_err(|_| "Invalid Clash YAML.")?;
+        return convert_entries(doc["proxies"].as_array().ok_or("No proxies found.")?);
+    }
     if body.starts_with('{') || body.starts_with('[') {
         let root: Value = serde_json::from_str(body).map_err(|_| "Invalid Xray JSON.")?;
         let entries = root["outbounds"]
@@ -317,14 +429,7 @@ pub fn parse(input: &str) -> Result<Vec<Server>, String> {
             .or_else(|| root.as_array())
             .map(|v| v.as_slice())
             .unwrap_or_else(|| std::slice::from_ref(&root));
-        let result: Vec<_> = entries
-            .iter()
-            .filter_map(|v| outbound(v.clone(), v["tag"].as_str().unwrap_or("")).ok())
-            .collect();
-        if result.is_empty() {
-            return Err("No supported proxy outbounds found.".into());
-        }
-        return Ok(result);
+        return convert_entries(entries);
     }
     let mut servers = Vec::new();
     for (i, line) in body.lines().enumerate() {
@@ -332,7 +437,13 @@ pub fn parse(input: &str) -> Result<Vec<Server>, String> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        servers.push(link(line).map_err(|e| format!("Line {}. {e}", i + 1))?);
+        match link(line) {
+            Ok(server) => servers.push(server),
+            Err(e) if body.lines().next() == Some(body) => {
+                return Err(format!("Line {}. {e}", i + 1))
+            }
+            Err(_) => continue,
+        }
     }
     if servers.is_empty() {
         return Err("No servers found.".into());
@@ -354,5 +465,121 @@ mod tests {
         assert!(rules.networks.contains("192.0.2.0/24"));
         rules.networks.insert("bad/900".into());
         assert!(rules.validate().is_err());
+    }
+}
+fn convert_entries(entries: &[Value]) -> Result<Vec<Server>, String> {
+    let servers: Vec<_> = entries
+        .iter()
+        .filter_map(|v| {
+            let label = v["tag"]
+                .as_str()
+                .or_else(|| v["name"].as_str())
+                .unwrap_or("");
+            let raw = if v["protocol"].is_string() {
+                v.clone()
+            } else {
+                convert_proxy(v)?
+            };
+            outbound(raw, label).ok()
+        })
+        .collect();
+    if servers.is_empty() {
+        Err("No supported proxy outbounds found.".into())
+    } else {
+        Ok(servers)
+    }
+}
+
+// Convert the shared subset of Clash and sing-box server records.
+fn convert_proxy(v: &Value) -> Option<Value> {
+    let protocol = v["type"].as_str()?;
+    let host = v["server"].as_str()?;
+    let port = v["server_port"].as_u64().or_else(|| v["port"].as_u64())?;
+    let mut server = json!({"address":host,"port":port});
+    let tls = &v["tls"];
+    let reality = if v["reality-opts"].is_object() {
+        &v["reality-opts"]
+    } else {
+        &tls["reality"]
+    };
+    let security = if reality.is_object() && reality["enabled"] != false {
+        "reality"
+    } else if tls == true || tls["enabled"] == true || protocol == "trojan" {
+        "tls"
+    } else {
+        "none"
+    };
+    let transport = &v["transport"];
+    let mut params = BTreeMap::new();
+    for (key, sources) in [
+        ("type", vec![&transport["type"], &v["network"]]),
+        (
+            "sni",
+            vec![&tls["server_name"], &v["servername"], &v["sni"]],
+        ),
+        ("path", vec![&transport["path"], &v["ws-opts"]["path"]]),
+        (
+            "host",
+            vec![
+                &transport["headers"]["Host"],
+                &v["ws-opts"]["headers"]["Host"],
+            ],
+        ),
+        (
+            "serviceName",
+            vec![
+                &transport["service_name"],
+                &v["grpc-opts"]["grpc-service-name"],
+            ],
+        ),
+        ("pbk", vec![&reality["public_key"], &reality["public-key"]]),
+        ("sid", vec![&reality["short_id"], &reality["short-id"]]),
+        (
+            "fp",
+            vec![&tls["utls"]["fingerprint"], &v["client-fingerprint"]],
+        ),
+    ] {
+        if let Some(x) = sources.iter().find_map(|s| s.as_str()) {
+            params.insert(key.to_string(), x.to_owned());
+        }
+    }
+    let stream = stream(&params, security).ok()?;
+    match protocol {
+        "vless" | "vmess" => {
+            let mut user = json!({"id":v["uuid"].as_str()?});
+            if protocol == "vless" {
+                user["encryption"] = json!("none");
+                user["flow"] = json!(v["flow"].as_str().unwrap_or(""));
+            } else {
+                user["security"] = json!("auto");
+            }
+            server["users"] = json!([user]);
+            Some(json!({"protocol":protocol,"settings":{"vnext":[server]},"streamSettings":stream}))
+        }
+        "ss" | "shadowsocks" | "trojan" | "socks5" | "socks" | "http" => {
+            let kind = match protocol {
+                "ss" | "shadowsocks" => {
+                    server["method"] = json!(v["method"].as_str().or(v["cipher"].as_str())?);
+                    server["password"] = json!(v["password"].as_str()?);
+                    "shadowsocks"
+                }
+                "trojan" => {
+                    server["password"] = json!(v["password"].as_str()?);
+                    "trojan"
+                }
+                _ => {
+                    if v["username"].is_string() {
+                        server["users"] = json!([{"user":v["username"],"pass":v["password"]}]);
+                    }
+                    if protocol == "http" {
+                        "http"
+                    } else {
+                        "socks"
+                    }
+                }
+            };
+            Some(json!({"protocol":kind,"settings":{"servers":[server]},"streamSettings":stream}))
+        }
+        _ => None,
     }
 }

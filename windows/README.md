@@ -10,10 +10,10 @@ Local proxy mode starts SOCKS5 and HTTP on loopback. Applications must use those
 
 ## Behavior
 
-- Import VLESS, VMess, Trojan, SOCKS and SIP002 Shadowsocks links, plain or base64 subscription bodies, or supported Xray JSON outbounds. Paste text or open a local file. The Windows importer does not fetch subscription URLs or import Clash YAML.
-- The selected profile and rules are stored in a Windows DPAPI-protected file. The core receives its configuration through a pipe. KasraNG shows readiness when the local listener responds. A server may still be unreachable. The latency check measures a TCP connection to its endpoint.
-- Pause stops the core and retains the selection. Resume starts a fresh session. Closing the window stops the core. Switching a server or saving changed network settings while connected restarts the core. Traffic may go directly during interruptions.
-- In Split tunneling, add individual IPs, CIDRs or countries, then select **Save rules**. The client embeds the [shared local data](../IP-DATA.md) at compile time. Windows app rules use executable names and apply to the TUN inbound. See [Xray routing](https://xtls.github.io/en/config/routing.html).
+- Import VLESS, VMess, Trojan, SOCKS, WireGuard, Hysteria 2, and SIP002 Shadowsocks links, HTTPS subscriptions, plain or base64 subscription bodies, Clash YAML, sing-box, or supported Xray JSON outbounds. Paste text or open a local file.
+- The selected profile and rules are stored in a Windows DPAPI-protected file. The core receives its configuration through a pipe. KasraNG shows readiness when the local listener responds. A server may still be unreachable. The latency check measures a TCP connection to its endpoint or probes through a disposable proxy.
+- Pause stops the core and retains the selection. Resume starts a fresh session. The system tray keeps KasraNG accessible, and an optional disconnect timer stops the session automatically. Switching a server or saving changed network settings while connected restarts the core. Traffic may go directly during interruptions.
+- In Split tunneling, add individual IPs, CIDRs, countries, or direct/blocked domains, or transfer routing presets between devices, then select **Save rules**. The client embeds the [shared local data](../IP-DATA.md) at compile time. Windows app rules use executable names and apply to the TUN inbound. See [Xray routing](https://xtls.github.io/en/config/routing.html).
 - The Windows controls are in the app. Notification shade actions and the Quick Settings tile belong to Android.
 
 ## Source layout
@@ -24,6 +24,8 @@ Local proxy mode starts SOCKS5 and HTTP on loopback. Applications must use those
 | `src/engine.rs` | Core lifecycle, routing and bounded activity log |
 | `src/profile.rs` | Imports, preferences and IP validation |
 | `src/storage.rs` | Windows profile storage |
+| `src/subscriptions.rs` | HTTPS subscription fetch and group sync |
+| `src/system.rs` | System tray, startup registration, elevation, and monitor |
 | `web/` | Local UI and themes |
 
 For development, keep this directory inside the KasraNG source tree. Rust includes the country catalog and binary data from `../app/src/main/assets/`. The project targets Windows with the MSVC Rust toolchain. Cargo metadata and formatting checks do not start a build.

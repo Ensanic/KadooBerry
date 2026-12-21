@@ -3,9 +3,11 @@
 mod engine;
 mod profile;
 mod storage;
+mod subscriptions;
+mod system;
 
 use engine::Engine;
-use profile::{Preferences, Profile, Server};
+use profile::{Preferences, Profile};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -17,6 +19,7 @@ use std::{
 use tauri::{Manager, State};
 
 struct Desktop {
+    app: tauri::AppHandle,
     folder: PathBuf,
     profile: Profile,
     engine: Engine,
@@ -33,11 +36,33 @@ enum Request {
     Disconnect,
     Pause,
     Resume,
-    Import { text: String },
-    Select { id: String },
-    Remove { id: String },
-    Configure { preferences: Preferences },
-    Log { clear: bool },
+    Import {
+        text: String,
+        group: String,
+    },
+    Refresh {
+        group: String,
+    },
+    Unsubscribe {
+        group: String,
+    },
+    Favorite {
+        id: String,
+    },
+    #[serde(skip)]
+    Prepared(subscriptions::Import),
+    Select {
+        id: String,
+    },
+    Remove {
+        id: String,
+    },
+    Configure {
+        preferences: Preferences,
+    },
+    Log {
+        clear: bool,
+    },
 }
 
 impl Desktop {
@@ -48,6 +73,12 @@ impl Desktop {
     }
 
     fn start(&mut self) -> Result<(), String> {
+        self.profile.current()?;
+        if self.profile.preferences.tun && !system::admin() {
+            system::elevated_start()?;
+            self.app.exit(0);
+            return Ok(());
+        }
         self.engine.start(
             &self.folder,
             self.profile.current()?,
@@ -70,22 +101,41 @@ impl Desktop {
                 }
                 self.engine.stop(true);
             }
-            Request::Import { text } => {
+            Request::Import { .. } | Request::Refresh { .. } => {
+                return Err("Invalid import state.".into())
+            }
+            Request::Prepared(import) => {
                 let mut next = self.profile.clone();
-                let mut seen: std::collections::HashSet<_> = next
+                added = import.apply(&mut next)?;
+                if self.profile.selected.is_some()
+                    && self.profile.selected != next.selected
+                    && (self.engine.running() || status["phase"] == "Paused")
+                {
+                    return Err("Disconnect before replacing the active server.".into());
+                }
+                self.commit(next)?;
+            }
+            Request::Favorite { id } => {
+                let mut next = self.profile.clone();
+                let server = next
                     .servers
-                    .iter()
-                    .map(|s| s.outbound.to_string())
-                    .collect();
-                for server in profile::parse(&text)? {
-                    if !seen.insert(server.outbound.to_string()) {
-                        continue;
+                    .iter_mut()
+                    .find(|s| s.id == id)
+                    .ok_or("Unknown server.")?;
+                server.favorite = !server.favorite;
+                self.commit(next)?;
+            }
+            Request::Unsubscribe { group } => {
+                let mut next = self.profile.clone();
+                next.subscriptions
+                    .remove(&group)
+                    .ok_or("Unknown subscription.")?;
+                next.servers.retain(|s| s.group != group);
+                if next.current().is_err() {
+                    if self.engine.running() || status["phase"] == "Paused" {
+                        return Err("Disconnect before removing the active server.".into());
                     }
-                    if next.selected.is_none() {
-                        next.selected = Some(server.id.clone());
-                    }
-                    next.servers.push(server);
-                    added += 1;
+                    next.selected = next.servers.first().map(|s| s.id.clone());
                 }
                 self.commit(next)?;
             }
@@ -123,10 +173,28 @@ impl Desktop {
                 if !matches!(preferences.theme.as_str(), "system" | "dark" | "light") {
                     return Err("Unknown theme.".into());
                 }
+                if preferences.dns.parse::<std::net::IpAddr>().is_err() {
+                    return Err("Enter a DNS server IP address.".into());
+                }
+                if !matches!(preferences.timer, 0 | 15 | 30 | 60) {
+                    return Err("Invalid timer duration.".into());
+                }
+                if !url::Url::parse(&preferences.ping_url)
+                    .is_ok_and(|url| url.scheme() == "https" && url.host_str().is_some())
+                {
+                    return Err("Use an HTTPS test URL.".into());
+                }
                 preferences.rules.validate()?;
                 let mut next = self.profile.clone();
                 let previous = &next.preferences;
+                if previous.login != preferences.login {
+                    system::startup(preferences.login)?;
+                }
                 let restart = previous.tun != preferences.tun
+                    || previous.ipv6 != preferences.ipv6
+                    || previous.block_quic != preferences.block_quic
+                    || previous.verbose != preferences.verbose
+                    || previous.dns != preferences.dns
                     || previous.port != preferences.port
                     || previous.rules != preferences.rules;
                 next.preferences = preferences;
@@ -139,9 +207,10 @@ impl Desktop {
         }
         let profile = &self.profile;
         let servers: Vec<_> = profile.servers.iter().map(|s| json!({
-            "id":s.id,"name":s.name,"host":s.host,"port":s.port,"protocol":s.outbound["protocol"]
+            "id":s.id,"name":s.name,"favorite":s.favorite,"group":s.group,"host":s.host,"port":s.port,"protocol":s.outbound["protocol"]
         })).collect();
         Ok(json!({
+            "subscriptions":profile.subscriptions.keys().collect::<Vec<_>>(),
             "servers":servers, "selected":profile.selected, "preferences":profile.preferences,
             "status":self.engine.status(), "added":added
         }))
@@ -152,6 +221,24 @@ impl Desktop {
 async fn dispatch(request: Request, state: State<'_, Shared>) -> Result<Value, String> {
     let shared = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        // Fetch and parse off the session lock, so a slow feed never prevents disconnect.
+        let request = match request {
+            Request::Import { text, group } => {
+                Request::Prepared(subscriptions::prepare(&text, &group)?)
+            }
+            Request::Refresh { group } => {
+                let url = shared
+                    .lock()
+                    .map_err(|_| "Session unavailable.")?
+                    .profile
+                    .subscriptions
+                    .get(&group)
+                    .cloned()
+                    .ok_or("Subscription removed.")?;
+                Request::Prepared(subscriptions::prepare(&url, &group)?)
+            }
+            other => other,
+        };
         shared
             .lock()
             .map_err(|_| "Session unavailable.")?
@@ -159,6 +246,12 @@ async fn dispatch(request: Request, state: State<'_, Shared>) -> Result<Value, S
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn validate_routes(mut rules: profile::Rules) -> Result<profile::Rules, String> {
+    rules.validate()?;
+    Ok(rules)
 }
 
 #[tauri::command]
@@ -172,13 +265,22 @@ async fn ping(id: String, state: State<'_, Shared>) -> Result<u64, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (host, port) = {
             let client = shared.lock().map_err(|_| "Session unavailable.")?;
-            let Server { host, port, .. } = client
+            let server = client
                 .profile
                 .servers
                 .iter()
                 .find(|s| s.id == id)
                 .ok_or("Unknown server.")?;
-            (host.clone(), *port)
+            if client.profile.preferences.url_test {
+                let (folder, server, prefs) = (
+                    client.folder.clone(),
+                    server.clone(),
+                    client.profile.preferences.clone(),
+                );
+                drop(client);
+                return engine::delay(&folder, &server, &prefs);
+            }
+            (server.host.clone(), server.port)
         };
         let endpoints = (host.as_str(), port)
             .to_socket_addrs()
@@ -200,14 +302,37 @@ fn main() {
         .setup(|app| {
             let folder = app.path().app_local_data_dir()?;
             let profile = storage::load(&folder).map_err(std::io::Error::other)?;
-            app.manage(Arc::new(Mutex::new(Desktop {
+            let startup =
+                profile.preferences.auto_connect || std::env::args().any(|a| a == "--connect");
+            let client = Arc::new(Mutex::new(Desktop {
+                app: app.handle().clone(),
                 folder,
                 profile,
                 engine: Engine::default(),
-            })));
+            }));
+            app.manage(client.clone());
+            system::tray(app.handle())?;
+            system::monitor(client, startup);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![dispatch, countries, ping])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window
+                    .state::<Shared>()
+                    .lock()
+                    .is_ok_and(|c| c.profile.preferences.tray)
+                {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            dispatch,
+            countries,
+            ping,
+            validate_routes
+        ])
         .build(tauri::generate_context!())
         .expect("KasraNG could not load its profile")
         .run(|app, event| {

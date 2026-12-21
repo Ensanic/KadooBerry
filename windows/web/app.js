@@ -10,6 +10,7 @@ const paths = {
   settings: "M3 7H7M13 7H21M3 17H12M18 17H21M13 7A3 3 0 1 1 7 7A3 3 0 1 1 13 7M18 17A3 3 0 1 1 12 17A3 3 0 1 1 18 17",
   apps: "M4 4H10V10H4ZM14 4H20V10H14ZM4 14H10V20H4ZM14 14H20V20H14Z",
   log: "M2 4H22V20H2ZM6 9 9 12 6 15M12 15H17",
+  star: "M12 2 15 9 22 9 16.5 14 18 21 12 17 6 21 7.5 14 2 9 9 9Z",
   plus: "M12 4V20M4 12H20", close: "M6 6 18 18M6 18 18 6",
   shield: "M12 2 21 6V12C21 18 12 22 12 22S3 18 3 12V6Z",
   router: "M2 14H22V21H2ZM6 17.5H7M10 17.5H11M17 14V9M13 7Q17 3 21 7M10 4Q17 -2 23 4",
@@ -149,6 +150,14 @@ function render() {
     "TUN routes device traffic and requires administrator access." :
     "Local proxy only. SOCKS5 on 127.0.0.1:"+prefs.port+" and HTTP on port "+(prefs.port+1)+".";
   $("port").value = prefs.port;
+  $("dns").value = prefs.dns;
+  $("method").value=prefs.urlTest?"url":"tcp";
+  $("latency-label").textContent=prefs.urlTest?"URL latency":"TCP latency";
+  $("url").value=prefs.pingUrl;
+  for(const key of ["ipv6","blockQuic","verbose","autoConnect","login","tray"]) $(key).checked=prefs[key];
+  $("timer").value=prefs.timer;
+  $("accent").value=prefs.accent;
+  document.documentElement.dataset.accent=prefs.accent;
   $("save-port").textContent = isLive() ? "Save and reconnect" : "Save";
   if (page === "servers") listServers();
   if (page === "log") readLog(false);
@@ -187,17 +196,25 @@ $("file").onchange = async e=>{
   } catch(e) { $("import-error").textContent=String(e); }
 };
 $("cancel-import").onclick=()=>$("import-dialog").close();
-$("import-dialog").onclose=()=>{ $("source").value=""; $("file").value=""; };
+$("import-dialog").onclose=()=>{ $("source").value=""; $("file").value=""; $("group").value=""; };
 $("import-form").onsubmit=async e=>{
   e.preventDefault();
-  if (await change("import",{text:$("source").value})) $("import-dialog").close();
+  if (await change("import",{text:$("source").value,group:$("group").value})) $("import-dialog").close();
 };
 
+let favorites=false, batch=false;
 function matches() {
   const q = $("server-search").value.toLowerCase().trim();
-  return model.servers.filter(s=>(s.name+" "+detail(s)).toLowerCase().includes(q));
+  const group=$("group-filter").value;
+  return model.servers.filter(s=>(!group||group===s.group)&&(!favorites||s.favorite)&&(s.name+" "+detail(s)).toLowerCase().includes(q));
 }
 function listServers() {
+  const filter=$("group-filter"), prior=filter.value;
+  const groups=new Set([...model.subscriptions,...model.servers.map(s=>s.group).filter(Boolean)]);
+  filter.replaceChildren(new Option("All groups",""),...Array.from(groups,name=>new Option(name,name)));
+  if(groups.has(prior)) filter.value=prior;
+  $("refresh-feed").hidden=$("remove-feed").hidden=!model.subscriptions.includes(filter.value);
+  $("favorites").setAttribute("aria-pressed",String(favorites));
   const visible = matches();
   $("server-count").textContent = visible.length+" server"+(visible.length===1?"":"s");
   const fragment = document.createDocumentFragment();
@@ -220,16 +237,28 @@ function listServers() {
     select.append(badge,info(name,detail(server)));
     const ms = node("span","note",pending.has(id)?"Testing…":delays.get(id)||"");
     ms.id = "ping-"+id;
-    row.append(select,ms,button("bare","signal","Test "+name,()=>ping(id)),
+    const star=button("bare"+(server.favorite?" starred":""),"star",
+      (server.favorite?"Unfavorite ":"Favorite ")+name,()=>change("favorite",{id}));
+    star.setAttribute("aria-pressed",String(Boolean(server.favorite)));
+    row.append(select,ms,star,button("bare","signal","Test "+name,()=>ping(id)),
       button("bare remove","trash","Delete "+name,()=>{
         if (confirm("Remove "+name+"?")) change("remove",{id});
       }));
     fragment.append(row);
   }
   $("server-list").replaceChildren(fragment);
-  $("test-all").disabled=!visible.length;
+  $("fastest").disabled=$("test-all").disabled=batch||!visible.length;
 }
 $("server-search").oninput=listServers;
+$("group-filter").onchange=listServers;
+$("favorites").onclick=()=>{ favorites=!favorites;listServers(); };
+$("refresh-feed").onclick=async()=>{
+  if(await change("refresh",{group:$("group-filter").value}))notice("Subscription updated");
+};
+$("remove-feed").onclick=()=>{
+  const group=$("group-filter").value;
+  if(confirm("Delete "+group+" and all its servers?"))change("unsubscribe",{group});
+};
 async function ping(id) {
   if (!id || pending.has(id)) return;
   pending.add(id);
@@ -239,29 +268,55 @@ async function ping(id) {
     if(id===model.selected) $("latency").textContent=text;
   };
   update("Testing…");
-  try { delays.set(id,(await invoke("ping",{id}))+" ms"); }
+  try { const ms=await invoke("ping",{id}); delays.set(id,ms+" ms"); return ms; }
   catch { delays.set(id,"Timeout"); }
   finally { pending.delete(id); update(delays.get(id)); }
 }
 $("test-one").onclick=()=>ping(model.selected);
-$("test-all").onclick=async()=>{
+async function testVisible(pick) {
+  if(batch) return;
+  batch=true;
   const queue=matches().values();
-  $("test-all").disabled=true;
-  await Promise.all(Array.from({length:6},async()=>{ for(const s of queue) await ping(s.id); }));
-  $("test-all").disabled=!matches().length;
-};
+  $("fastest").disabled=$("test-all").disabled=true;
+  let best;
+  try {
+    await Promise.all(Array.from({length:model.preferences.urlTest?3:6},async()=>{
+      for(const s of queue) {
+        const ms=await ping(s.id);
+        if(Number.isFinite(ms)&&(!best||ms<best.ms)) best={...s,ms};
+      }
+    }));
+    if(pick){
+      if(!best) notice("None of these servers responded");
+      else if(await change("select",{id:best.id})) notice("Fastest • "+best.name+" • "+best.ms+" ms");
+    }
+  } finally { batch=false;listServers(); }
+}
+$("test-all").onclick=()=>testVisible(false);
+$("fastest").onclick=()=>testVisible(true);
 
 function configure(changes) {
   return change("configure",{preferences:{...model.preferences,...changes}});
 }
 document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>configure({tun:b.dataset.mode==="tun"}));
 document.querySelectorAll("[data-theme-choice]").forEach(b=>b.onclick=()=>configure({theme:b.dataset.themeChoice}));
-$("port-form").onsubmit=e=>{e.preventDefault();configure({port:Number($("port").value)});};
+$("port-form").onsubmit=async e=>{
+  e.preventDefault();
+  if(await configure({port:Number($("port").value),dns:$("dns").value.trim(),
+    urlTest:$("method").value==="url",pingUrl:$("url").value.trim(),
+    ipv6:$("ipv6").checked,verbose:$("verbose").checked,blockQuic:$("blockQuic").checked})) {
+    delays.clear();notice("Network settings saved");
+  }
+};
+for (const key of ["autoConnect","login","tray"]) $(key).onchange=()=>configure({[key]:$(key).checked});
+$("timer").onchange=()=>configure({timer:Number($("timer").value)});
+$("accent").onchange=()=>configure({accent:$("accent").value});
 
 function showTab(next) {
   pressed("[data-tab]","tab",next);
   $("destinations").hidden=next!=="destinations";
   $("apps").hidden=next!=="apps";
+  $("domains").hidden=next!=="domains";
 }
 showTab("destinations");
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
@@ -298,7 +353,7 @@ function renderHint() {
 }
 function renderSplit() {
   pressed("[data-apps]","apps",draft.onlyListed?"only":"skip");
-  for(const [key,target] of [["networks","networks"],["apps","app-names"]]) {
+  for(const [key,target] of [["networks","networks"],["apps","app-names"],["direct","direct"],["blocked","blocked"]]) {
     $(target).replaceChildren(...draft[key].map(item=>{
       const tag=button("secondary","close","Remove "+item,()=>{
         draft[key]=draft[key].filter(x=>x!==item);
@@ -320,6 +375,36 @@ for(const [id,key] of [["network","networks"],["app","apps"]]) {
     renderSplit();
   };
 }
+$("domain-form").onsubmit=e=>{
+  e.preventDefault();
+  const key=$("domain-action").value, other=key==="direct"?"blocked":"direct";
+  const name=$("domain").value.trim().toLowerCase().replace(/\.$/,"");
+  if(!name.includes(".")||name.length>253||!/[a-z]/.test(name.split(".").at(-1))||
+     name.split(".").some(l=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l)))return notice("Enter a domain such as example.com");
+  draft[other]=draft[other].filter(x=>x!==name);
+  if(!draft[key].includes(name))draft[key].push(name);
+  $("domain").value="";renderSplit();
+};
+$("copy-rules").onclick=async()=>{
+  const {countries,networks,direct,blocked}=draft;
+  try {
+    await navigator.clipboard.writeText(JSON.stringify({version:1,countries,networks,direct,blocked}));
+    notice("Preset copied");
+  } catch {notice("Clipboard unavailable");}
+};
+$("paste-rules").onclick=async()=>{
+  try {
+    const text=await navigator.clipboard.readText();
+    if(text.length>256000)throw Error();
+    const data=JSON.parse(text);
+    const entries=["countries","networks","direct","blocked"];
+    if(data.version!==1||!entries.every(k=>Array.isArray(data[k])&&data[k].length<=4096&&data[k].every(x=>typeof x==="string")))throw Error();
+    const checked=await invoke("validate_routes",{rules:{...draft,...Object.fromEntries(entries.map(k=>[k,data[k]]))}});
+    if(confirm("Replace destinations with "+checked.countries.length+" countries, "+checked.networks.length+" ranges, "+checked.direct.length+" direct and "+checked.blocked.length+" blocked domains? Direct traffic can reveal your IP.")){
+      draft=checked;renderSplit();notice("Review and save the new rules");
+    }
+  } catch { notice("Could not read a valid routing preset"); }
+};
 $("save-rules").onclick=async()=>{
   if(await configure({rules:draft})) {
     draft=structuredClone(model.preferences.rules);
@@ -341,7 +426,7 @@ function clockText(seconds) {
 }
 
 async function watch() {
-  if(!locked && !document.hidden && model && isLive()) {
+  if(!locked && !document.hidden && model) {
     const prior=model;
     try {
       const status=await call("status");

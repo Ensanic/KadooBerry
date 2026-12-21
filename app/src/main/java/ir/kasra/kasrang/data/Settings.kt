@@ -9,6 +9,36 @@ import androidx.compose.runtime.setValue
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("kasrang_settings", Context.MODE_PRIVATE)
 
+    var favorites by mutableStateOf(prefs.getStringSet("favorites", emptySet())!!.toSet())
+        private set
+    var directDomains by mutableStateOf(prefs.getStringSet("directDomains", emptySet())!!.toSet())
+        private set
+    var blockedDomains by mutableStateOf(prefs.getStringSet("blockedDomains", emptySet())!!.toSet())
+        private set
+    var timerMinutes by mutableStateOf(prefs.getInt("timerMinutes", 0))
+        private set
+
+    fun updateTimer(minutes: Int) {
+        timerMinutes = minutes
+        prefs.edit().putInt("timerMinutes", minutes).apply()
+    }
+
+    fun updateFavorites(ids: Set<String>) {
+        favorites = ids.toSet()
+        prefs.edit().putStringSet("favorites", favorites).apply()
+    }
+
+    fun applyPreset(preset: ir.kasra.kasrang.core.RoutePreset) {
+        directDomains = preset.direct
+        blockedDomains = preset.blocked
+        directNetworks = preset.networks
+        directCountries = preset.countries
+        prefs.edit().putStringSet("directDomains", directDomains)
+            .putStringSet("blockedDomains", blockedDomains)
+            .putStringSet("directCountries", directCountries)
+            .putStringSet("directNetworks", directNetworks).apply()
+    }
+
     var theme by mutableStateOf(ThemeMode.valueOf(prefs.getString("theme", "DEFAULT")!!))
         private set
     var accentIndex by mutableStateOf(prefs.getInt("accent", 8))

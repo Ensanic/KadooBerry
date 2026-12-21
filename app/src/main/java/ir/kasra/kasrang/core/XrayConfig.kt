@@ -16,7 +16,12 @@ object XrayConfig {
                 settings.directNetworks.sorted()
         // Preserve the actual destination IP for range matching. Hostnames from
         // local proxy clients are handled by IPOnDemand below.
-        val sniff = if (direct.isEmpty()) sniffing() else JSONObject().put("enabled", false)
+        val domains = !forPing && (settings.directDomains.isNotEmpty() || settings.blockedDomains.isNotEmpty())
+        val sniff = when {
+            domains -> sniffing().put("routeOnly", true)
+            direct.isEmpty() -> sniffing()
+            else -> JSONObject().put("enabled", false)
+        }
 
         if (mode == ConnMode.TUN && !forPing) {
             inbounds.put(JSONObject().apply {
@@ -62,7 +67,7 @@ object XrayConfig {
                 .put("settings", JSONObject()))
 
         val rules = JSONArray()
-        if (direct.isNotEmpty()) {
+        if (direct.isNotEmpty() || domains) {
             // Keep resolver traffic out of recursive hostname lookups. A user
             // bypass also takes precedence over the tunnel's UDP/443 block.
             rules.put(JSONObject().apply {
@@ -74,6 +79,15 @@ object XrayConfig {
         rules.put(JSONObject().apply {
             put("type", "field"); put("port", 53); put("outboundTag", "dns-out")
         })
+        if (domains) {
+            for ((names, tag) in listOf(settings.blockedDomains to "block", settings.directDomains to "direct")) {
+                if (names.isNotEmpty()) rules.put(JSONObject().apply {
+                    put("type", "field")
+                    put("domain", JSONArray(names.sorted().map { "domain:$it" }))
+                    put("outboundTag", tag)
+                })
+            }
+        }
         if (direct.isNotEmpty()) {
             rules.put(JSONObject().apply {
                 put("type", "field")

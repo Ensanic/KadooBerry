@@ -53,18 +53,23 @@ private data class AppEntry(val label: String, val pkg: String)
 @Composable
 fun SplitScreen(state: AppState) {
     val p = LocalPalette.current
-    var destinations by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(0) }
     Column(Modifier.fillMaxSize().padding(top = 18.dp)) {
         ScreenTitle(t("split_title"))
         Spacer(Modifier.height(12.dp))
         PrimaryTabRow(
-            selectedTabIndex = if (destinations) 1 else 0,
+            selectedTabIndex = tab,
             containerColor = p.background, contentColor = p.accent,
         ) {
-            MaterialTab(!destinations, { destinations = false }, text = { Text("Apps") })
-            MaterialTab(destinations, { destinations = true }, text = { Text("IP ranges") })
+            listOf("Apps", "IP ranges", "Domains").forEachIndexed { index, title ->
+                MaterialTab(tab == index, { tab = index }, text = { Text(title) })
+            }
         }
-        if (destinations) DestinationRules(state.settings) else AppRules(state)
+        when (tab) {
+            1 -> DestinationRules(state.settings)
+            2 -> DomainRules(state.settings)
+            else -> AppRules(state)
+        }
     }
 }
 

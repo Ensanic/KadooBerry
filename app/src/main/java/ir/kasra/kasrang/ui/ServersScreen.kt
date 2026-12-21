@@ -12,6 +12,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.SignalCellularAlt
@@ -48,6 +50,8 @@ fun ServersScreen(
     var group by rememberSaveable { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
+    var starred by rememberSaveable { mutableStateOf(false) }
+    val favorites = state.settings.favorites
     val session = ConnectionController.session
     val servers = state.servers.toList()
     val subscriptions = state.subscriptions.toList()
@@ -58,9 +62,10 @@ fun ServersScreen(
         }.toList()
     }
     val filter = group?.takeIf { it in groups }
-    val visible = remember(servers, filter, query) {
+    val visible = remember(servers, filter, query, favorites, starred) {
         val key = query.trim()
-        if (filter == null && key.isEmpty()) servers else servers.filter {
+        servers.filter {
+            (!starred || it.id in favorites) &&
             (filter == null || it.group == filter) && (key.isEmpty() || it.name.contains(key, true) ||
                 it.address.contains(key, true) || it.protocol.contains(key, true))
         }
@@ -83,7 +88,7 @@ fun ServersScreen(
         }
     }
 
-    fun testAll() {
+    fun testAll(pick: Boolean = false) {
         if (testing) return
         testing = true
         scope.launch {
@@ -94,6 +99,19 @@ fun ServersScreen(
                     repeat(minOf(8, visible.size)) {
                         launch { while (queue.hasNext()) ping(queue.next()) }
                     }
+                }
+                if (pick) {
+                    val best = visible.filter { it in state.servers && (it.pingMs ?: -1) >= 0 }
+                        .minByOrNull { it.pingMs!! }
+                    val now = ConnectionController.session
+                    when {
+                        best == null -> onMessage("None of these servers responded")
+                        now.busy -> onMessage("Wait for the connection to finish")
+                        now.phase == Phase.Paused -> ConnectionController.selectPaused(context, best)
+                        now.phase == Phase.Connected && now.server?.id != best.id -> onSwitch(best)
+                        else -> state.select(best)
+                    }
+                    if (best != null && !now.busy) onMessage("Fastest • ${best.name} • ${best.pingMs} ms")
                 }
             } finally { testing = false }
         }
@@ -112,12 +130,14 @@ fun ServersScreen(
         }
         if (servers.isNotEmpty() || groups.isNotEmpty()) {
             item { SearchField(query, { query = it }, t("search_servers")) }
-            if (groups.isNotEmpty()) item {
+            item {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item { Chip(t("all"), filter == null) { group = null } }
+                    item { Chip(t("all"), filter == null && !starred) { group = null; starred = false } }
+                    item { Chip("★ Favorites", starred) { starred = !starred } }
+                    item { Chip("Find fastest", false) { if (visible.isNotEmpty()) testAll(true) } }
                     items(groups) { name -> Chip(name, name == filter) { group = name } }
                 }
             }
@@ -140,7 +160,9 @@ fun ServersScreen(
                                 }
                             }
                             ToolbarButton(Icons.Outlined.Delete, "Delete subscription", p.danger) {
-                                scope.launch {
+                                if (session.active && session.server?.group == sub.name) {
+                                    onMessage("Disconnect before removing the active subscription")
+                                } else scope.launch {
                                     runCatching { state.deleteSubscription(sub) }
                                         .onSuccess { onMessage("Subscription deleted") }
                                         .onFailure { onMessage("Could not save subscription changes") }
@@ -151,7 +173,7 @@ fun ServersScreen(
                     }
                     ActionButton(
                         if (testing) "Testing…" else t("test_all"), icon = Icons.Rounded.SignalCellularAlt,
-                        enabled = !testing && visible.isNotEmpty(), onClick = ::testAll,
+                        enabled = !testing && visible.isNotEmpty(), onClick = { testAll() },
                     )
                 }
             }
@@ -177,6 +199,10 @@ fun ServersScreen(
             ServerRow(
                 server, selected, if (active) session.phase.title else null,
                 enabled = !session.busy,
+                favorite = server.id in favorites,
+                toggleFavorite = {
+                    state.settings.updateFavorites(if (server.id in favorites) favorites - server.id else favorites + server.id)
+                },
                 onSelect = {
                     when {
                         session.phase == Phase.Connected && !active -> onSwitch(server)
@@ -187,7 +213,8 @@ fun ServersScreen(
                 },
                 onPing = { scope.launch { ping(server) } },
                 onDelete = {
-                    scope.launch {
+                    if (active) onMessage("Disconnect before removing the active server")
+                    else scope.launch {
                         runCatching { state.deleteServer(server) }
                             .onFailure { onMessage("Could not save server changes") }
                     }
@@ -203,6 +230,8 @@ private fun ServerRow(
     selected: Boolean,
     status: String?,
     enabled: Boolean,
+    favorite: Boolean,
+    toggleFavorite: () -> Unit,
     onSelect: () -> Unit,
     onPing: () -> Unit,
     onDelete: () -> Unit,
@@ -235,6 +264,9 @@ private fun ServerRow(
                     color = if (server.pingError) p.danger else p.accent, style = KasraTypography.labelMedium)
             }
         }
+        ToolbarButton(if (favorite) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+            if (favorite) "Unfavorite ${server.name}" else "Favorite ${server.name}",
+            if (favorite) p.accent else p.muted, toggleFavorite)
         if (server.pinging) {
             CircularProgressIndicator(Modifier.size(48.dp).padding(14.dp), strokeWidth = 2.dp)
         } else ToolbarButton(Icons.Rounded.SignalCellularAlt, "Test ${server.name}", p.muted, onPing)

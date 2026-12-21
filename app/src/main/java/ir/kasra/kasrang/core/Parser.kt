@@ -41,8 +41,8 @@ object Parser {
         if (t.isEmpty()) return Result(emptyList(), "empty")
 
         // JSON (Xray or sing-box)
-        if (t.startsWith("{")) {
-            parseJsonConfig(t, group)?.let { if (it.isNotEmpty()) return Result(it, "json") }
+        if (t.startsWith("{") || t.startsWith("[")) {
+            runCatching { parseJsonConfig(t, group) }.getOrNull()?.let { if (it.isNotEmpty()) return Result(it, "json") }
         }
         // Clash YAML
         if (t.contains("proxies:")) {
@@ -358,8 +358,10 @@ object Parser {
     // ---------- JSON configs ----------
 
     private fun parseJsonConfig(text: String, group: String): List<ServerConfig>? {
-        val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
-        val outbounds = root.optJSONArray("outbounds") ?: return null
+        val outbounds = if (text.startsWith("[")) JSONArray(text) else {
+            val root = JSONObject(text)
+            root.optJSONArray("outbounds") ?: JSONArray().put(root)
+        }
         val result = mutableListOf<ServerConfig>()
         for (i in 0 until outbounds.length()) {
             val ob = outbounds.optJSONObject(i) ?: continue
@@ -367,6 +369,7 @@ object Parser {
             if (type in listOf("freedom", "blackhole", "dns", "direct", "block", "selector", "urltest", "")) continue
             val converted = if (ob.has("protocol")) ob else singBoxToXray(ob) ?: continue
             val (addr, port) = outboundAddress(converted)
+            if (addr.isBlank() || port !in 1..65535) continue
             result += ServerConfig(
                 name = ob.optString("tag").ifEmpty { addr.ifEmpty { type.uppercase() } },
                 protocol = type.uppercase().replace("SHADOWSOCKS", "SS"),
@@ -386,7 +389,7 @@ object Parser {
         s.optJSONArray("servers")?.optJSONObject(0)?.let {
             return it.optString("address") to it.optInt("port")
         }
-        if (s.has("address")) return s.optString("address") to s.optInt("port")
+        if (s.has("address") && s.has("port")) return s.optString("address") to s.optInt("port")
         s.optJSONArray("peers")?.optJSONObject(0)?.optString("endpoint")?.let { ep ->
             return ep.substringBeforeLast(':') to (ep.substringAfterLast(':').toIntOrNull() ?: 0)
         }
@@ -465,7 +468,7 @@ object Parser {
 
     @Suppress("UNCHECKED_CAST")
     private fun parseClash(text: String, group: String): List<ServerConfig> {
-        val root = Yaml().load<Map<String, Any?>>(text) ?: return emptyList()
+        val root = Yaml(org.yaml.snakeyaml.constructor.SafeConstructor(org.yaml.snakeyaml.LoaderOptions())).load<Map<String, Any?>>(text) ?: return emptyList()
         val proxies = root["proxies"] as? List<Map<String, Any?>> ?: return emptyList()
         return proxies.mapNotNull { px ->
             runCatching { clashProxy(px, group) }.getOrNull()

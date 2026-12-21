@@ -15,6 +15,28 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class IpRulesTest {
+    @Test fun transfersValidatedDestinationsWithoutCredentials() {
+        val app = RuntimeEnvironment.getApplication()
+        val s = Settings(app)
+        val example = """{"version":1,"countries":["DE"],"networks":["192.0.2.89/24"],"direct":["Docs.Example.org"],"blocked":["ads.example.org"]}"""
+        val preset = ir.kasra.kasrang.core.RoutePreset.parse(example, setOf("DE"))
+        s.applyPreset(preset)
+        assertEquals(preset, ir.kasra.kasrang.core.RoutePreset.from(Settings(app)))
+        assertTrue(preset.direct.contains("docs.example.org"))
+        assertTrue(preset.networks.contains("192.0.2.0/24"))
+        val config = JSONObject(XrayConfig.build(testServer("Server"), s, ConnMode.TUN))
+        val rules = config.getJSONObject("routing").getJSONArray("rules")
+        assertEquals("block", rules.getJSONObject(2).getString("outboundTag"))
+        assertEquals("direct", rules.getJSONObject(3).getString("outboundTag"))
+        assertTrue(config.getJSONArray("inbounds").getJSONObject(0).getJSONObject("sniffing").getBoolean("routeOnly"))
+        for (invalid in listOf("localhost", "*.net", "0.0.0.0", "https://example.com", ".abc", "x-.net")) {
+            assertNull(ir.kasra.kasrang.core.RoutePreset.domain(invalid))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ir.kasra.kasrang.core.RoutePreset.parse(example, setOf("FR"))
+        }
+    }
+
     @Test fun literalsAndNetworkMasks() {
         assertEquals("192.0.2.0/24", IpRules.network("192.0.2.79/24"))
         assertEquals("192.0.2.79/32", IpRules.network("192.0.2.79"))

@@ -67,7 +67,7 @@
         </div>
         <div class="metrics">
           <div><i data-icon="clock"></i><div><span>Session time</span><strong id="elapsed">00:00:00</strong></div></div>
-          <div><i data-icon="signal"></i><div><span>TCP latency</span><strong id="latency">— ms</strong></div><button class="bare" id="test-one" title="Test latency" aria-label="Test latency"><i data-icon="refresh"></i></button></div>
+          <div><i data-icon="signal"></i><div><span id="latency-label">TCP latency</span><strong id="latency">— ms</strong></div><button class="bare" id="test-one" title="Test latency" aria-label="Test latency"><i data-icon="refresh"></i></button></div>
         </div>
         <div class="pair">
           <div>
@@ -90,6 +90,13 @@
 
       <section id="servers" hidden>
         <div class="tools"><input type="search" id="server-search" placeholder="Search servers" aria-label="Search servers"><button class="secondary" id="test-all"><i data-icon="signal"></i>Test all</button></div>
+        <div class="tools filters">
+          <select id="group-filter" aria-label="Server group"></select>
+          <button class="secondary" id="favorites">★ Favorites</button>
+          <button class="secondary" id="fastest">Find fastest</button>
+          <button class="bare" id="refresh-feed" title="Refresh subscription" aria-label="Refresh subscription" hidden><i data-icon="refresh"></i></button>
+          <button class="bare remove" id="remove-feed" title="Delete subscription" aria-label="Delete subscription" hidden><i data-icon="trash"></i></button>
+        </div>
         <p id="server-count" class="note"></p>
         <div id="server-list" class="list"></div>
       </section>
@@ -97,6 +104,7 @@
       <section id="split" hidden>
         <div class="segments tabs">
           <button data-tab="destinations"><i data-icon="globe"></i>IP ranges</button>
+          <button data-tab="domains"><i data-icon="route"></i>Domains</button>
           <button data-tab="apps"><i data-icon="apps"></i>Apps</button>
         </div>
         <div id="destinations">
@@ -110,6 +118,22 @@
           <input type="search" class="wide" id="country-search" placeholder="Search by name or country code" aria-label="Search countries">
           <p class="note">Offline IP data by DB-IP.com · December 2026. Locations are approximate.</p>
           <div class="list" id="country-list"></div>
+        </div>
+        <div id="domains" hidden>
+          <h3>Domain routing</h3>
+          <p>Includes subdomains when the hostname is visible. Blocking takes priority. Direct traffic exposes your regular IP.</p>
+          <form id="domain-form" class="tools">
+            <input id="domain" placeholder="example.com" aria-label="Domain" required>
+            <select id="domain-action" aria-label="Rule"><option value="direct">Direct</option><option value="blocked">Block</option></select>
+            <button class="secondary"><i data-icon="plus"></i>Add</button>
+          </form>
+          <h3>Direct</h3><div id="direct" class="tags"></div>
+          <h3>Blocked</h3><div id="blocked" class="tags"></div>
+          <div class="panel">
+            <h3>Routing preset</h3>
+            <p>Transfer countries, IP ranges and domain rules between devices. Server credentials and app lists stay here.</p>
+            <div class="tools"><button id="copy-rules" class="secondary">Copy preset</button><button id="paste-rules" class="secondary">Paste preset</button></div>
+          </div>
         </div>
         <div id="apps" hidden>
           <h3>App routing</h3>
@@ -127,15 +151,33 @@
       <section id="settings" hidden>
         <div class="panel">
           <h3>Appearance</h3>
+          <div class="tools"><label for="accent">Accent</label><select id="accent"><option value="indigo">Indigo</option><option value="teal">Teal</option><option value="blue">Ocean</option><option value="rose">Rose</option><option value="purple">Violet</option></select></div>
           <div class="segments tabs"><button data-theme-choice="system">System</button><button data-theme-choice="light">Light</button><button data-theme-choice="dark">Dark</button></div>
         </div>
         <div class="panel">
-          <h3>Local proxy</h3>
+          <h3>Network</h3>
           <p>Only listens on this computer. HTTP uses the next port after SOCKS5.</p>
-          <form class="tools" id="port-form"><label for="port">SOCKS5 port</label><input id="port" type="number" min="1024" max="65534" required><button class="secondary" id="save-port">Save</button></form>
+          <form id="port-form">
+            <div class="tools"><label for="port">SOCKS5 port</label><input id="port" type="number" min="1024" max="65534" required></div>
+            <div class="tools"><label for="dns">DNS server</label><input id="dns" required></div>
+            <div class="tools"><label for="method">Latency test</label><select id="method"><option value="tcp">TCP connection</option><option value="url">URL through server</option></select></div>
+            <div class="tools"><label for="url">Test URL</label><input id="url" type="url" required></div>
+            <label class="tools"><input type="checkbox" id="ipv6">Enable IPv6</label>
+            <label class="tools"><input type="checkbox" id="blockQuic">Block QUIC on UDP port 443</label>
+            <label class="tools"><input type="checkbox" id="verbose">Detailed activity log</label>
+            <button class="primary" id="save-port">Save</button>
+          </form>
         </div>
         <div class="panel">
-          <h3>KasraNG for Windows</h3>
+          <h3>Behavior</h3>
+          <label class="tools"><input type="checkbox" id="autoConnect">Connect when KasraNG opens</label>
+          <label class="tools"><input type="checkbox" id="login">Open at Windows sign-in</label>
+          <label class="tools"><input type="checkbox" id="tray">Keep running in the tray when closed</label>
+          <div class="tools"><label for="timer">Disconnect timer</label><select id="timer"><option value="0">Off</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option></select></div>
+          <p class="note">Starts on each connection or resume. Traffic can go directly after the timer ends.</p>
+        </div>
+        <div class="panel">
+          <h3>KasraNG for Windows · 1.2.0</h3>
           <p>Profiles are encrypted with your Windows account. This client uses a local Xray executable.</p>
           <p class="note">IP geolocation by DB-IP.com, CC BY 4.0. December 2026 data converted to CIDR ranges.</p>
         </div>
@@ -150,9 +192,10 @@
   <dialog id="import-dialog">
     <form id="import-form">
       <h2>Import servers</h2>
-      <p>Paste share links, subscription text or Xray JSON.</p>
+      <p>Paste share links, an HTTPS subscription URL, Xray or sing-box JSON, or Clash YAML.</p>
+      <input class="wide" id="group" maxlength="128" placeholder="Group name (optional)" aria-label="Group name">
       <textarea id="source" placeholder="One link per line" spellcheck="false" aria-label="Server configurations" required></textarea>
-      <input type="file" id="file" hidden accept=".txt,.json,.conf">
+      <input type="file" id="file" hidden accept=".txt,.json,.conf,.yaml,.yml">
       <p id="import-error" class="error" role="alert"></p>
       <div class="tools">
         <button type="button" class="plain" id="open-file">Open file</button>
