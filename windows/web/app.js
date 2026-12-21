@@ -68,6 +68,12 @@ function icon(name) {
   return wrapper;
 }
 document.querySelectorAll("[data-icon]").forEach(el => el.replaceWith(icon(el.dataset.icon)));
+document.querySelectorAll("form,input,textarea").forEach(el => {
+  el.setAttribute("autocomplete", "off");
+  el.setAttribute("autocorrect", "off");
+  el.setAttribute("autocapitalize", "off");
+  if (el.tagName !== "FORM") el.spellcheck = false;
+});
 
 function button(cls, name, label, action) {
   const btn = node("button", cls);

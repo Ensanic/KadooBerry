@@ -3,6 +3,7 @@ package ir.kasra.kasrang.service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
+import android.os.ParcelFileDescriptor
 import ir.kasra.kasrang.KasraApp
 import ir.kasra.kasrang.core.CoreManager
 import ir.kasra.kasrang.core.LogBus
@@ -11,7 +12,8 @@ import ir.kasra.kasrang.data.ServerConfig
 import ir.kasra.kasrang.data.SplitMode
 
 class KasraVpnService : VpnService() {
-    private val session = SessionService(this, ConnMode.TUN, ::startTunnel)
+    @Volatile private var vpnInterface: ParcelFileDescriptor? = null
+    private val session = SessionService(this, ConnMode.TUN, ::startTunnel, ::stopTunnel)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = session.handle(intent)
 
@@ -52,7 +54,17 @@ class KasraVpnService : VpnService() {
             }
         }
         val pfd = builder.establish() ?: error("VPN permission not granted")
-        pfd.use { CoreManager.start(this, server, settings, ConnMode.TUN, it) }
+        val previous = vpnInterface
+        vpnInterface = pfd
+        runCatching { previous?.close() }
+        CoreManager.start(this, server, settings, ConnMode.TUN, pfd)
+    }
+
+    private fun stopTunnel() {
+        CoreManager.stop()
+        val pfd = vpnInterface
+        vpnInterface = null
+        runCatching { pfd?.close() }
     }
 
     override fun onRevoke() {

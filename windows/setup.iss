@@ -1,7 +1,7 @@
 [Setup]
 AppId=ir.kasra.kasrang
 AppName=KasraNG
-AppVersion=1.2.2
+AppVersion=1.2.3
 AppPublisher=Kasra-Borjloo
 DefaultDirName={autopf}\KasraNG
 DisableProgramGroupPage=yes

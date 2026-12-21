@@ -63,7 +63,12 @@ object CoreManager {
         envReady = true
     }
 
-    /** Transfer TUN ownership only after preparing the core and its configuration. */
+    /**
+     * Xray's Android TUN duplicates the passed fd (F_DUPFD_CLOEXEC) and never
+     * closes the original. Keep ownership in KasraVpnService (pass tun.fd, not
+     * detachFd) so stopTunnel() closes the ParcelFileDescriptor and tears down
+     * the system VPN interface immediately.
+     */
     @Synchronized
     fun start(context: Context, server: ServerConfig, settings: Settings, mode: ConnMode, tun: ParcelFileDescriptor? = null) {
         ensureEnv(context)
@@ -78,7 +83,7 @@ object CoreManager {
             }
         })
         controller = ctrl
-        ctrl.startLoop(config, tun?.detachFd() ?: 0)
+        ctrl.startLoop(config, tun?.fd ?: 0)
         startLogcatPump()
         // Measure a first ping for the Home card
         scope.launch {
