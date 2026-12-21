@@ -24,8 +24,6 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -80,38 +78,32 @@ fun ImportDialog(
         }
     }
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = p.accent, unfocusedBorderColor = p.cardBorder,
-        focusedTextColor = p.text, unfocusedTextColor = p.text,
-        focusedContainerColor = Color.White.copy(alpha = p.glassAlpha * 0.7f), unfocusedContainerColor = Color.White.copy(alpha = p.glassAlpha * 0.7f),
-        cursorColor = p.accent,
-    )
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth()
                 .glass(p, RoundedCornerShape(32.dp))
-                .background(if (p.dark) Color(0xFF101016).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.45f), RoundedCornerShape(32.dp))
+                .background(if (p.dark) Color(0xFF0B0F14).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.55f), RoundedCornerShape(32.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(22.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(t("import_servers"), color = p.text, fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(t("import_servers"), color = p.text, fontSize = 23.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, modifier = Modifier.weight(1f))
                 Icon(Icons.Filled.Close, null, tint = p.muted,
                     modifier = Modifier.size(26.dp).clickable { onDismiss() })
             }
             Spacer(Modifier.height(12.dp))
-            Text(t("import_desc"), color = p.muted, fontSize = 15.sp, lineHeight = 22.sp)
+            Text(t("import_desc"), color = p.muted, fontSize = 13.5.sp, lineHeight = 19.sp)
             Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
-                value = text, onValueChange = { text = it },
-                shape = RoundedCornerShape(16.dp), colors = fieldColors,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp, max = 200.dp),
+            GlassField(
+                text, { text = it }, "Paste links, a subscription, Clash YAML or JSON…",
+                mono = true, singleLine = false,
+                modifier = Modifier.heightIn(min = 110.dp, max = 200.dp),
             )
             Parser.detectHint(text)?.let { hint ->
                 Spacer(Modifier.height(10.dp))
-                Text(hint, color = p.accent, fontSize = 15.sp)
+                Text(hint, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(16.dp))
             Row {
@@ -124,26 +116,16 @@ fun ImportDialog(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
-                value = subUrl, onValueChange = { subUrl = it },
-                placeholder = { Text(t("sub_url_hint"), color = p.muted) },
-                singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors,
-                modifier = Modifier.fillMaxWidth()
-            )
+            GlassField(subUrl, { subUrl = it }, t("sub_url_hint"), mono = true)
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = group, onValueChange = { group = it },
-                placeholder = { Text(t("group_hint"), color = p.muted) },
-                singleLine = true, shape = RoundedCornerShape(16.dp), colors = fieldColors,
-                modifier = Modifier.fillMaxWidth()
-            )
+            GlassField(group, { group = it }, t("group_hint"))
             Spacer(Modifier.height(20.dp))
             Box(
-                Modifier.fillMaxWidth().glass(p, RoundedCornerShape(20.dp), tint = p.accent)
+                Modifier.fillMaxWidth().glass(p, RoundedCornerShape(50), tint = p.accent)
                     .background(
                         androidx.compose.ui.graphics.Brush.verticalGradient(
-                            listOf(p.accent.copy(alpha = 0.95f), p.accent.copy(alpha = 0.78f))
-                        ), RoundedCornerShape(20.dp))
+                            listOf(p.accent.copy(alpha = 0.98f), p.accent.copy(alpha = 0.80f))
+                        ), RoundedCornerShape(50))
                     .clickable(enabled = !busy) {
                         busy = true
                         scope.launch {
@@ -160,9 +142,9 @@ fun ImportDialog(
                 contentAlignment = Alignment.Center
             ) {
                 if (busy) CircularProgressIndicator(
-                    color = Color(0xFF0B0B0E), modifier = Modifier.size(24.dp))
-                else Text(t("import"), color = Color(0xFF0B0B0E),
-                    fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    color = p.onAccent, modifier = Modifier.size(24.dp))
+                else Text(t("import"), color = p.onAccent,
+                    fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -176,14 +158,14 @@ private fun SmallButton(
 ) {
     val p = LocalPalette.current
     Box(
-        Modifier.glass(p, RoundedCornerShape(18.dp))
+        Modifier.glass(p, RoundedCornerShape(50))
             .clickable { onClick() }
             .padding(horizontal = 18.dp, vertical = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = p.text, modifier = Modifier.size(20.dp))
+            Icon(icon, null, tint = p.text, modifier = Modifier.size(18.dp))
             Spacer(Modifier.size(8.dp))
-            Text(label, color = p.text, fontSize = 16.sp)
+            Text(label, color = p.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

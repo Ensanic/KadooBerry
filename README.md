@@ -11,14 +11,14 @@ TUN fd to Xray's built-in `tun` inbound; Local proxy mode exposes SOCKS5
 
 ## Design
 
-Full **Liquid Glass** (iOS 26 style): translucent frosted-glass cards, pill
-nav, buttons, dialogs, chips and toggles with specular top highlights,
-refraction-style rim borders and soft shadows over a vibrant aurora
-background. Settings → **Liquid Glass** slider (0–100) adjusts glassiness
-(translucency, highlight strength, shadow, aurora vibrancy) live app-wide;
-the accent color tints the glass. Implemented with layered translucent
-gradients over pre-blurred aurora gradients, so it works on all API levels
-without backdrop-blur support.
+Full **Liquid Glass** (iOS 26 style): layered glass material — diagonal
+frosted fill, specular rim brightest at the top edge, inner meniscus
+highlight, accent-tinted ambient shadow — over a deep aurora backdrop with
+film grain and vignette. Settings → Appearance → **Liquid Glass** slider
+(0–100) adjusts glassiness live app-wide; the accent color tints the glass.
+Typography is bundled **Inter** (400/500/600/700) with tight tracking on
+headings; **JetBrains Mono** for log, ping and addresses. English-only UI,
+LTR. Works on all API levels without backdrop-blur support.
 
 ## Features
 
@@ -34,7 +34,7 @@ without backdrop-blur support.
   paste / open file, group name, auto-detect hint. Also handles
   `vless://` etc. deep links.
 - Split tunneling: off / only listed apps / skip listed apps, app search
-- Settings: language (English, فارسی, 中文, Русский), theme, ping method +
+- Settings: theme, Liquid Glass intensity, accent colors, ping method +
   test URL, accent colors, local proxy port, DNS server, connect
   automatically, start on boot, pinned notification, Quick Settings tile,
   encrypt saved servers (Android Keystore AES-GCM), block QUIC, IPv6,

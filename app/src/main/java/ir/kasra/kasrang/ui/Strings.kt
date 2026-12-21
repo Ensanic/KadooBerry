@@ -1,26 +1,12 @@
 package ir.kasra.kasrang.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.staticCompositionLocalOf
-import java.util.Locale
 
-val LocalLang = staticCompositionLocalOf { "en" }
-
-fun resolveLang(setting: String): String = when (setting) {
-    "default" -> when (Locale.getDefault().language) {
-        "fa" -> "fa"; "zh" -> "zh"; "ru" -> "ru"; else -> "en"
-    }
-    else -> setting
-}
-
+/** English only, by design. Persian server names still render via system fallback. */
 @Composable
-fun t(key: String): String {
-    val lang = LocalLang.current
-    return STRINGS[lang]?.get(key) ?: STRINGS["en"]?.get(key) ?: key
-}
+fun t(key: String): String = STRINGS[key] ?: key
 
-private val STRINGS: Map<String, Map<String, String>> = mapOf(
-    "en" to mapOf(
+private val STRINGS: Map<String, String> = mapOf(
         "connected" to "Connected", "disconnected" to "Disconnected",
         "connected_for" to "Connected for", "connect" to "Connect", "disconnect" to "Disconnect",
         "this_phone" to "This phone", "tun_mode" to "TUN mode", "local_proxy" to "Local proxy",
@@ -33,8 +19,6 @@ private val STRINGS: Map<String, Map<String, String>> = mapOf(
         "only_listed_desc" to "Only the checked apps use the proxy.",
         "skip_listed_desc" to "Checked apps connect directly, everything else uses the proxy.",
         "search_apps" to "Search apps", "installed_apps" to "Installed apps",
-        "settings" to "Settings", "language" to "Language",
-        "choose_language" to "Choose the language of KasraNG.",
         "theme" to "Theme", "choose_theme" to "Choose light or dark, or follow the phone settings.",
         "default" to "Default", "light" to "Light", "dark" to "Dark",
         "ping_method" to "Ping method", "url_test" to "URL Test", "real_delay" to "Real Delay",
@@ -79,53 +63,4 @@ private val STRINGS: Map<String, Map<String, String>> = mapOf(
         "group_hint" to "Group name (optional)",
         "no_server" to "No server selected",
         "timeout" to "timeout",
-    ),
-    "fa" to mapOf(
-        "connected" to "متصل", "disconnected" to "قطع",
-        "connected_for" to "مدت اتصال", "connect" to "اتصال", "disconnect" to "قطع اتصال",
-        "this_phone" to "این گوشی", "tun_mode" to "حالت TUN", "local_proxy" to "پروکسی محلی",
-        "import" to "وارد کردن", "servers" to "سرورها", "search_servers" to "جستجوی سرور",
-        "test_all" to "تست همه", "all" to "همه",
-        "split_title" to "تونل جدا (Split)",
-        "split_desc" to "انتخاب کنید کدام اپ‌ها از پروکسی استفاده کنند و کدام مستقیم وصل شوند.",
-        "split_off" to "خاموش", "only_listed" to "فقط اپ‌های انتخاب‌شده", "skip_listed" to "رد کردن اپ‌های انتخاب‌شده",
-        "split_off_desc" to "همه اپ‌ها از پروکسی رد می‌شوند.",
-        "only_listed_desc" to "فقط اپ‌های تیک‌خورده از پروکسی استفاده می‌کنند.",
-        "skip_listed_desc" to "اپ‌های تیک‌خورده مستقیم وصل می‌شوند و بقیه از پروکسی.",
-        "search_apps" to "جستجوی اپ", "installed_apps" to "اپ‌های نصب‌شده",
-        "settings" to "تنظیمات", "language" to "زبان",
-        "choose_language" to "زبان KasraNG را انتخاب کنید.",
-        "theme" to "تم", "choose_theme" to "روشن یا تیره، یا طبق تنظیمات گوشی.",
-        "default" to "پیش‌فرض", "light" to "روشن", "dark" to "تیره",
-        "ping_method" to "روش پینگ", "url_test" to "تست URL", "real_delay" to "تأخیر واقعی",
-        "save" to "ذخیره", "accent_color" to "رنگ اصلی",
-        "accent_desc" to "رنگ دکمه‌ها، هایلایت‌ها و خط اتصال را عوض می‌کند.",
-        "local_proxy_port" to "پورت پروکسی محلی", "dns_server" to "سرور DNS",
-        "connect_auto" to "اتصال خودکار", "start_on_boot" to "شروع بعد از ری‌استارت",
-        "pinned_notif" to "نوتیفیکیشن ثابت", "qs_tile" to "تایل تنظیمات سریع",
-        "add_tile" to "افزودن تایل", "encrypt" to "رمزنگاری سرورهای ذخیره‌شده",
-        "block_quic" to "بلاک QUIC (UDP 443)", "ipv6" to "IPv6",
-        "verbose_log" to "لاگ مفصل", "permissions" to "دسترسی‌ها",
-        "notifications" to "نوتیفیکیشن‌ها", "battery" to "بهینه‌سازی باتری",
-        "allow" to "اجازه", "always_on" to "VPN همیشه روشن", "open" to "باز کردن",
-        "log" to "لاگ", "copy" to "کپی", "clear" to "پاک کردن",
-        "about" to "درباره", "developer" to "توسعه‌دهنده",
-        "open_github" to "گیت‌هاب", "check_update" to "بررسی به‌روزرسانی",
-        "import_servers" to "وارد کردن سرور", "paste" to "پیست", "open_file" to "باز کردن فایل",
-        "group_hint" to "نام گروه (اختیاری)", "no_server" to "سروری انتخاب نشده",
-        "timeout" to "تایم‌اوت",
-    ),
-    "zh" to mapOf(
-        "connected" to "已连接", "disconnected" to "未连接", "connect" to "连接", "disconnect" to "断开",
-        "servers" to "服务器", "settings" to "设置", "log" to "日志", "about" to "关于",
-        "import" to "导入", "test_all" to "全部测试", "all" to "全部",
-        "split_title" to "分流", "language" to "语言", "theme" to "主题",
-    ),
-    "ru" to mapOf(
-        "connected" to "Подключено", "disconnected" to "Отключено", "connect" to "Подключить",
-        "disconnect" to "Отключить", "servers" to "Серверы", "settings" to "Настройки",
-        "log" to "Журнал", "about" to "О приложении", "import" to "Импорт",
-        "test_all" to "Тест всех", "all" to "Все", "split_title" to "Раздельный туннель",
-        "language" to "Язык", "theme" to "Тема",
-    ),
 )

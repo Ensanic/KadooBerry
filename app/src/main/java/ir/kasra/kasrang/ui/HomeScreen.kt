@@ -1,15 +1,20 @@
 package ir.kasra.kasrang.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,7 +38,6 @@ import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.SettingsInputComponent
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,7 +49,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -80,81 +87,114 @@ fun HomeScreen(
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(top = 28.dp, bottom = 120.dp)
+            .padding(top = 18.dp, bottom = 128.dp)
     ) {
-        Column(Modifier.padding(horizontal = 20.dp)) {
+        // Header: eyebrow + status + live timer pill
+        Column(Modifier.padding(horizontal = 22.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "KASRANG", color = p.faint, fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 2.6.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                StatusPill(running)
+            }
+            Spacer(Modifier.height(10.dp))
             Text(
                 if (running) t("connected") else t("disconnected"),
-                color = p.text, fontSize = 36.sp, fontWeight = FontWeight.Bold
+                color = p.text, fontSize = 38.sp, fontWeight = FontWeight.Bold,
+                letterSpacing = (-1).sp, lineHeight = 42.sp,
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                if (running) "${t("connected_for")} $timer"
-                else server?.name ?: t("no_server"),
-                color = p.muted, fontSize = 16.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
+            Spacer(Modifier.height(6.dp))
+            if (running) {
+                Text(
+                    "${t("connected_for")}  $timer",
+                    color = p.muted, fontSize = 14.5.sp, fontFamily = JetBrainsMono,
+                    fontWeight = FontWeight.Medium,
+                )
+            } else {
+                Text(
+                    server?.name ?: t("no_server"),
+                    color = p.muted, fontSize = 14.5.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(24.dp))
 
-        // Connection diagram card
-        Card {
+        Card(contentPadding = 22.dp) {
             Diagram(
                 running = running,
                 mode = mode,
                 serverName = server?.name,
-                serverSub = server?.let { "${it.protocol}  ${it.address}" },
+                serverSub = server?.let { "${it.protocol} · ${it.address}" },
                 pingMs = if (running) CoreManager.lastPingMs else server?.pingMs,
             )
         }
-        Spacer(Modifier.height(36.dp))
+        Spacer(Modifier.height(40.dp))
 
-        // Power button + mode toggle
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             PowerButton(running = running, onClick = onToggleConnect)
             ModeToggle(
                 mode = mode,
                 enabled = !running,
                 onSelect = { state.settings.updateMode(it) },
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 24.dp)
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 22.dp)
             )
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(18.dp))
         Text(
             if (running) t("disconnect") else t("connect"),
             color = if (running) p.accent else p.muted,
-            fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp,
             modifier = Modifier.align(Alignment.CenterHorizontally)
         )
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(32.dp))
 
-        // Security card
         val (secTitle, secBody) = XrayConfig.securityText(server)
         Card {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Shield, null, tint = p.accent, modifier = Modifier.size(26.dp))
-                Spacer(Modifier.size(10.dp))
-                Text(secTitle, color = p.accent, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Box(
+                    Modifier.size(44.dp).glass(p, RoundedCornerShape(14.dp), tint = p.accent)
+                        .background(p.accent.copy(alpha = 0.16f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Shield, null, tint = p.accent, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(secTitle, color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(3.dp))
+                    Text(secBody, color = p.muted, fontSize = 13.5.sp, lineHeight = 19.sp)
+                }
             }
-            Spacer(Modifier.height(8.dp))
-            Text(secBody, color = p.muted, fontSize = 16.sp, lineHeight = 23.sp)
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
 
-        // Import button
-        Box(
-            Modifier.padding(horizontal = 16.dp).fillMaxWidth()
-                .glass(p, RoundedCornerShape(22.dp))
-                .clickable { onImportClick() }
-                .padding(vertical = 18.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Add, null, tint = p.text)
-                Spacer(Modifier.size(8.dp))
-                Text(t("import"), color = p.text, fontSize = 17.sp)
-            }
-        }
+        GlassButton(
+            label = t("import"),
+            icon = Icons.Filled.Add,
+            modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+        ) { onImportClick() }
+    }
+}
+
+@Composable
+private fun StatusPill(running: Boolean) {
+    val p = LocalPalette.current
+    val dot by animateColorAsState(if (running) p.accent else p.faint, label = "dot")
+    Row(
+        Modifier.glass(p, RoundedCornerShape(50), tint = if (running) p.accent else null)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
+        Spacer(Modifier.width(7.dp))
+        Text(
+            if (running) "Protected" else "Not protected",
+            color = if (running) p.text else p.muted,
+            fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
@@ -169,45 +209,41 @@ private fun Diagram(
     val p = LocalPalette.current
     val transition = rememberInfiniteTransition(label = "dash")
     val phase by transition.animateFloat(
-        initialValue = 0f, targetValue = 28f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+        initialValue = 0f, targetValue = 24f,
+        animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Restart),
         label = "phase"
     )
-    val lineColor = if (running) p.accent else p.cardBorder
-    Box(Modifier.fillMaxWidth().height(190.dp)) {
+    val pulse by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart),
+        label = "pulse"
+    )
+    val lineColor = if (running) p.accent else p.faint.copy(alpha = 0.5f)
+    Box(Modifier.fillMaxWidth().height(168.dp)) {
         Canvas(Modifier.fillMaxSize()) {
-            val y = 52.dp.toPx()
-            val x1 = size.width * 0.18f
+            val y = 34.dp.toPx()
+            val x1 = size.width * 0.17f
             val x2 = size.width * 0.50f
-            val x3 = size.width * 0.82f
-            // top arc
-            val arc = androidx.compose.ui.graphics.Path().apply {
-                moveTo(x1, y - 34.dp.toPx())
-                lineTo(x1, 14.dp.toPx())
-                quadraticBezierTo(x1, 2.dp.toPx(), x1 + 14.dp.toPx(), 2.dp.toPx())
-                lineTo(x3 - 14.dp.toPx(), 2.dp.toPx())
-                quadraticBezierTo(x3, 2.dp.toPx(), x3, 14.dp.toPx())
-                lineTo(x3, y - 34.dp.toPx())
-            }
-            drawPath(arc, lineColor, style = Stroke(width = 2.5.dp.toPx()))
-            // dotted connectors
-            val dots = PathEffect.dashPathEffect(floatArrayOf(2f, 12f), -phase)
-            drawLine(lineColor, Offset(x1 + 40.dp.toPx(), y), Offset(x2 - 40.dp.toPx(), y),
-                strokeWidth = 4.dp.toPx(), pathEffect = dots)
-            drawLine(lineColor, Offset(x2 + 40.dp.toPx(), y), Offset(x3 - 40.dp.toPx(), y),
-                strokeWidth = 4.dp.toPx(), pathEffect = dots)
+            val x3 = size.width * 0.83f
+            val dots = PathEffect.dashPathEffect(floatArrayOf(1.5f, 10f), -phase)
+            drawLine(lineColor.copy(alpha = 0.85f), Offset(x1 + 38.dp.toPx(), y),
+                Offset(x2 - 38.dp.toPx(), y), strokeWidth = 3.dp.toPx(), pathEffect = dots,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(lineColor.copy(alpha = 0.85f), Offset(x2 + 38.dp.toPx(), y),
+                Offset(x3 - 38.dp.toPx(), y), strokeWidth = 3.dp.toPx(), pathEffect = dots,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round)
             if (running) {
-                // glow rings around server node
-                drawCircle(p.accent.copy(alpha = 0.25f), 46.dp.toPx(), Offset(x3, y),
-                    style = Stroke(1.5.dp.toPx()))
-                drawCircle(p.accent.copy(alpha = 0.12f), 56.dp.toPx(), Offset(x3, y),
-                    style = Stroke(1.5.dp.toPx()))
+                // travelling light packet phone -> server
+                val t = pulse
+                val x = if (t < 0.5f) x1 + 38.dp.toPx() + (x2 - x1 - 76.dp.toPx()) * (t * 2)
+                        else x2 + 38.dp.toPx() + (x3 - x2 - 76.dp.toPx()) * ((t - 0.5f) * 2)
+                drawCircle(p.accent.copy(alpha = 0.25f), 11.dp.toPx(), Offset(x, y))
+                drawCircle(Color.White, 3.5.dp.toPx(), Offset(x, y))
+                drawCircle(p.accent.copy(alpha = 0.30f), 44.dp.toPx(), Offset(x3, y),
+                    style = Stroke(1.2.dp.toPx()))
             }
         }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             DiagramNode(Icons.Filled.PhoneAndroid, t("this_phone"), null, running, Modifier.weight(1f))
             DiagramNode(
                 if (mode == ConnMode.TUN) Icons.Filled.Shield else Icons.Filled.SettingsInputComponent,
@@ -217,15 +253,23 @@ private fun Diagram(
             DiagramNode(Icons.Filled.Dns, serverName ?: "—", serverSub, running, Modifier.weight(1f))
         }
         if (pingMs != null) {
+            val pingColor = when {
+                pingMs < 200 -> p.accent
+                pingMs < 450 -> Color(0xFFFFB02E)
+                else -> Color(0xFFFF5A4E)
+            }
             Row(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
+                Modifier.align(Alignment.BottomCenter)
+                    .glass(p, RoundedCornerShape(50), tint = pingColor)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Filled.SignalCellularAlt, null, tint = Color(0xFFFFB02E),
-                    modifier = Modifier.size(22.dp))
-                Spacer(Modifier.size(8.dp))
-                Text("$pingMs ms", color = Color(0xFFFFB02E),
-                    fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Box(Modifier.size(7.dp).clip(CircleShape).background(pingColor))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "$pingMs ms", color = p.text, fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold, fontFamily = JetBrainsMono,
+                )
             }
         }
     }
@@ -242,20 +286,34 @@ private fun DiagramNode(
     val p = LocalPalette.current
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(76.dp)
+            Modifier.size(68.dp)
                 .glass(p, CircleShape, tint = if (active) p.accent else null)
-                .border(1.5.dp, if (active) p.accent.copy(alpha = 0.8f) else p.cardBorder, CircleShape),
+                .then(
+                    if (active) Modifier.background(p.accent.copy(alpha = 0.14f), CircleShape)
+                    else Modifier
+                )
+                .border(
+                    1.dp,
+                    if (active) p.accent.copy(alpha = 0.7f) else Color.White.copy(alpha = p.borderAlpha * 0.6f),
+                    CircleShape
+                ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, null, tint = if (active) p.accent else p.muted, modifier = Modifier.size(32.dp))
+            Icon(icon, null, tint = if (active) p.accent else p.muted, modifier = Modifier.size(28.dp))
         }
         Spacer(Modifier.height(10.dp))
-        Text(label, color = p.text, fontSize = 15.sp, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
+        Text(
+            label, color = p.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
         if (sub != null) {
             Spacer(Modifier.height(2.dp))
-            Text(sub, color = p.muted, fontSize = 13.sp, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
+            Text(
+                sub, color = p.faint, fontSize = 11.sp, fontFamily = JetBrainsMono,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
     }
 }
@@ -263,28 +321,69 @@ private fun DiagramNode(
 @Composable
 private fun PowerButton(running: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
+    val interaction = remember { MutableInteractionSource() }
+    val transition = rememberInfiniteTransition(label = "breath")
+    val breath by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Reverse),
+        label = "breath"
+    )
+    val glowAlpha by animateFloatAsState(if (running) 0.42f else 0.10f, tween(600), label = "glow")
     Box(contentAlignment = Alignment.Center) {
+        // Ambient glow
+        Canvas(Modifier.size(240.dp)) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        p.accent.copy(alpha = glowAlpha * (0.75f + 0.25f * breath)),
+                        p.accent.copy(alpha = glowAlpha * 0.35f),
+                        Color.Transparent,
+                    ),
+                    center = center, radius = size.minDimension / 2,
+                ),
+                radius = size.minDimension / 2,
+            )
+        }
         if (running) {
-            Box(Modifier.size(196.dp).clip(CircleShape)
-                .border(1.5.dp, p.accent.copy(alpha = 0.35f), CircleShape))
-            Box(Modifier.size(176.dp).clip(CircleShape)
-                .border(1.5.dp, p.accent.copy(alpha = 0.55f), CircleShape))
+            Box(
+                Modifier.size((188 + breath * 10).dp).clip(CircleShape)
+                    .border(1.dp, p.accent.copy(alpha = 0.30f - breath * 0.14f), CircleShape)
+            )
         }
         Box(
-            Modifier.size(158.dp)
+            Modifier.size(164.dp)
+                .pressScale(interaction)
                 .glass(p, CircleShape, tint = p.accent)
-                .then(if (running) Modifier.background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(p.accent.copy(alpha = 0.95f), p.accent.copy(alpha = 0.75f))
-                    ), CircleShape) else Modifier)
-                .border(1.2.dp, if (running) p.accent else Color.White.copy(alpha = p.borderAlpha), CircleShape)
-                .clickable { onClick() },
+                .background(
+                    Brush.verticalGradient(
+                        if (running) listOf(
+                            p.accent.copy(alpha = 0.92f),
+                            p.accent.copy(alpha = 0.68f),
+                        ) else listOf(
+                            Color.White.copy(alpha = if (p.dark) 0.10f else 0.35f),
+                            Color.White.copy(alpha = if (p.dark) 0.03f else 0.12f),
+                        )
+                    ),
+                    CircleShape,
+                )
+                .border(
+                    1.2.dp,
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.85f),
+                            if (running) p.accent.copy(alpha = 0.6f)
+                            else Color.White.copy(alpha = p.borderAlpha * 0.5f),
+                        )
+                    ),
+                    CircleShape,
+                )
+                .clickable(interaction, indication = null) { onClick() },
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 Icons.Filled.PowerSettingsNew, null,
-                tint = if (running) Color(0xFF0B0B0E) else p.muted,
-                modifier = Modifier.size(64.dp)
+                tint = if (running) p.onAccent else p.muted,
+                modifier = Modifier.size(62.dp)
             )
         }
     }
@@ -298,17 +397,32 @@ private fun ModeToggle(
     modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
-    Column(
-        modifier.glass(p, RoundedCornerShape(50))
-            .padding(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    val thumbY by animateDpAsState(
+        if (mode == ConnMode.TUN) 0.dp else 58.dp,
+        spring(dampingRatio = 0.8f, stiffness = 420f), label = "modeThumb",
+    )
+    Box(
+        modifier.glass(p, RoundedCornerShape(50)).padding(5.dp)
     ) {
-        ModeIcon(Icons.Filled.Shield, mode == ConnMode.TUN) {
-            if (enabled) onSelect(ConnMode.TUN)
-        }
-        Spacer(Modifier.height(6.dp))
-        ModeIcon(Icons.Filled.SettingsInputComponent, mode == ConnMode.LOCAL_PROXY) {
-            if (enabled) onSelect(ConnMode.LOCAL_PROXY)
+        Box(
+            Modifier.offset(y = thumbY).size(52.dp)
+                .shadow(8.dp, CircleShape, spotColor = p.accent.copy(alpha = 0.5f))
+                .clip(CircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(p.accent.copy(alpha = 0.95f), p.accent.copy(alpha = 0.78f))
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+        )
+        Column {
+            ModeIcon(Icons.Filled.Shield, mode == ConnMode.TUN) {
+                if (enabled) onSelect(ConnMode.TUN)
+            }
+            Spacer(Modifier.height(6.dp))
+            ModeIcon(Icons.Filled.SettingsInputComponent, mode == ConnMode.LOCAL_PROXY) {
+                if (enabled) onSelect(ConnMode.LOCAL_PROXY)
+            }
         }
     }
 }
@@ -317,15 +431,14 @@ private fun ModeToggle(
 private fun ModeIcon(icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
     Box(
-        Modifier.size(56.dp)
-            .then(if (selected) Modifier.glass(p, CircleShape, tint = p.accent)
-                .background(p.accent.copy(alpha = 0.85f), CircleShape)
-                else Modifier.clip(CircleShape))
-            .clickable { onClick() },
+        Modifier.size(52.dp).clip(CircleShape)
+            .clickable(remember { MutableInteractionSource() }, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, null,
-            tint = if (selected) Color(0xFF0B0B0E) else p.muted,
-            modifier = Modifier.size(26.dp))
+        Icon(
+            icon, null,
+            tint = if (selected) p.onAccent else p.muted,
+            modifier = Modifier.size(24.dp)
+        )
     }
 }

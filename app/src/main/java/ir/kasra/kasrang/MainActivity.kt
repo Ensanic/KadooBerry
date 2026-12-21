@@ -13,6 +13,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,14 +56,12 @@ import ir.kasra.kasrang.ui.AboutScreen
 import ir.kasra.kasrang.ui.HomeScreen
 import ir.kasra.kasrang.ui.ImportDialog
 import ir.kasra.kasrang.ui.KasraTheme
-import ir.kasra.kasrang.ui.LocalLang
 import ir.kasra.kasrang.ui.LocalPalette
 import ir.kasra.kasrang.ui.LogScreen
 import ir.kasra.kasrang.ui.ServersScreen
 import ir.kasra.kasrang.ui.SettingsScreen
 import ir.kasra.kasrang.ui.SplitScreen
 import ir.kasra.kasrang.ui.glass
-import ir.kasra.kasrang.ui.resolveLang
 
 class MainActivity : ComponentActivity() {
     private var pendingImportText by mutableStateOf<String?>(null)
@@ -135,16 +137,18 @@ class MainActivity : ComponentActivity() {
     private fun KasraRoot() {
         val app = application as KasraApp
         val state = app.state
-        val lang = resolveLang(state.settings.language)
         var tab by remember { mutableIntStateOf(0) }
         var showImport by remember { mutableStateOf(false) }
 
         KasraTheme(state.settings.theme, state.settings.accentIndex, state.settings.glassIntensity) {
             val p = LocalPalette.current
+            androidx.compose.runtime.SideEffect {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !p.dark
+                controller.isAppearanceLightNavigationBars = !p.dark
+            }
             CompositionLocalProvider(
-                LocalLang provides lang,
-                LocalLayoutDirection provides
-                    if (lang == "fa") LayoutDirection.Rtl else LayoutDirection.Ltr
+                LocalLayoutDirection provides LayoutDirection.Ltr
             ) {
                 Box(Modifier.fillMaxSize()) {
                   ir.kasra.kasrang.ui.AuroraBackground()
@@ -188,42 +192,62 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun BottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    val icons: List<ImageVector> = listOf(
-        Icons.Filled.PowerSettingsNew,
-        Icons.Filled.Dns,
-        Icons.Filled.SettingsInputComponent,
-        Icons.Filled.Tune,
-        Icons.Filled.Terminal,
-        Icons.Filled.Info,
+    val items: List<Pair<ImageVector, String>> = listOf(
+        Icons.Filled.PowerSettingsNew to "Home",
+        Icons.Filled.Dns to "Servers",
+        Icons.Filled.SettingsInputComponent to "Split",
+        Icons.Filled.Tune to "Settings",
+        Icons.Filled.Terminal to "Log",
+        Icons.Filled.Info to "About",
     )
-    Row(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier.fillMaxWidth()
             .glass(p, RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(6.dp)
     ) {
-        icons.forEachIndexed { i, icon ->
-            Box(
-                Modifier.weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    Modifier.size(54.dp).clip(CircleShape)
-                        .background(
-                            if (selected == i) p.accent.copy(alpha = 0.22f)
-                            else androidx.compose.ui.graphics.Color.Transparent
-                        )
-                        .clickable { onSelect(i) },
-                    contentAlignment = Alignment.Center
+        val segW = maxWidth / items.size
+        val thumbX by androidx.compose.animation.core.animateDpAsState(
+            segW * selected,
+            androidx.compose.animation.core.spring(
+                dampingRatio = 0.82f, stiffness = 380f,
+            ),
+            label = "navThumb",
+        )
+        Box(
+            Modifier.offset(x = thumbX)
+                .size(width = segW, height = 56.dp)
+                .glass(p, RoundedCornerShape(50), tint = p.accent)
+                .background(p.accent.copy(alpha = 0.20f), RoundedCornerShape(50))
+                .border(1.dp, p.accent.copy(alpha = 0.55f), RoundedCornerShape(50))
+        )
+        Row(Modifier.fillMaxWidth()) {
+            items.forEachIndexed { i, (icon, label) ->
+                val active = selected == i
+                val tint by androidx.compose.animation.animateColorAsState(
+                    if (active) p.accent else p.muted, label = "navTint",
+                )
+                Column(
+                    Modifier.weight(1f).height(56.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable(
+                            androidx.compose.runtime.remember {
+                                androidx.compose.foundation.interaction.MutableInteractionSource()
+                            },
+                            indication = null,
+                        ) { onSelect(i) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
                 ) {
-                    Icon(
-                        icon, null,
-                        tint = if (selected == i) p.accent else p.muted,
-                        modifier = Modifier.size(27.dp)
+                    Icon(icon, label, tint = tint, modifier = Modifier.size(23.dp))
+                    Spacer(Modifier.size(3.dp))
+                    androidx.compose.material3.Text(
+                        label, color = tint, fontSize = 10.sp,
+                        fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.Bold
+                        else androidx.compose.ui.text.font.FontWeight.Medium,
+                        maxLines = 1,
                     )
                 }
             }
-            if (i < icons.lastIndex) Spacer(Modifier.size(2.dp))
         }
     }
 }

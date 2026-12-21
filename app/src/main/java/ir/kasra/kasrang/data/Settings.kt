@@ -9,8 +9,6 @@ import androidx.compose.runtime.setValue
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("kasrang_settings", Context.MODE_PRIVATE)
 
-    var language by mutableStateOf(prefs.getString("language", "default")!!)
-        private set
     var theme by mutableStateOf(ThemeMode.valueOf(prefs.getString("theme", "DEFAULT")!!))
         private set
     var accentIndex by mutableStateOf(prefs.getInt("accent", 0))
@@ -49,7 +47,6 @@ class Settings(context: Context) {
         get() = prefs.getString("selectedServer", null)
         set(v) { prefs.edit().putString("selectedServer", v).apply() }
 
-    fun updateLanguage(v: String) { language = v; prefs.edit().putString("language", v).apply() }
     fun updateTheme(v: ThemeMode) { theme = v; prefs.edit().putString("theme", v.name).apply() }
     fun updateAccent(v: Int) { accentIndex = v; prefs.edit().putInt("accent", v).apply() }
     fun updatePingMethod(v: PingMethod) { pingMethod = v; prefs.edit().putString("pingMethod", v.name).apply() }

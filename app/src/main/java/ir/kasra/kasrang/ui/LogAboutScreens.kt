@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -69,13 +70,13 @@ fun LogScreen(onMessage: (String) -> Unit) {
     LaunchedEffect(lines.size) {
         if (lines.isNotEmpty()) listState.animateScrollToItem(lines.size - 1)
     }
-    Column(Modifier.fillMaxSize().padding(top = 28.dp)) {
+    Column(Modifier.fillMaxSize().padding(top = 18.dp)) {
         Row(
             Modifier.padding(horizontal = 20.dp).fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(t("log"), color = p.text, fontSize = 34.sp,
-                fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(t("log"), color = p.text, fontSize = 33.sp,
+                fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp, modifier = Modifier.weight(1f))
             LogButton(Icons.Filled.ContentCopy, t("copy")) {
                 clipboard.setText(AnnotatedString(LogBus.dump()))
                 onMessage("Log copied")
@@ -87,14 +88,15 @@ fun LogScreen(onMessage: (String) -> Unit) {
         Box(
             Modifier.padding(horizontal = 16.dp).fillMaxWidth().weight(1f)
                 .padding(bottom = 110.dp)
-                .glass(p, RoundedCornerShape(26.dp))
-                .padding(16.dp)
+                .glass(p, RoundedCornerShape(28.dp))
+                .background(if (p.dark) Color.Black.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.35f), RoundedCornerShape(28.dp))
+                .padding(18.dp)
         ) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 items(lines) { line ->
                     Text(
-                        line, color = p.muted, fontSize = 13.sp,
-                        fontFamily = FontFamily.Monospace, lineHeight = 19.sp
+                        line, color = p.muted, fontSize = 11.5.sp,
+                        fontFamily = JetBrainsMono, lineHeight = 17.sp
                     )
                 }
             }
@@ -110,14 +112,14 @@ private fun LogButton(
 ) {
     val p = LocalPalette.current
     Box(
-        Modifier.glass(p, RoundedCornerShape(18.dp))
+        Modifier.glass(p, RoundedCornerShape(50))
             .clickable { onClick() }
             .padding(horizontal = 18.dp, vertical = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = p.text, modifier = Modifier.size(20.dp))
+            Icon(icon, null, tint = p.text, modifier = Modifier.size(18.dp))
             Spacer(Modifier.size(8.dp))
-            Text(label, color = p.text, fontSize = 16.sp)
+            Text(label, color = p.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -141,7 +143,7 @@ fun AboutScreen(onMessage: (String) -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().padding(top = 28.dp, bottom = 120.dp)
+        Modifier.fillMaxSize().padding(top = 18.dp, bottom = 128.dp)
     ) {
         ScreenTitle(t("about"))
         Spacer(Modifier.height(22.dp))
@@ -171,9 +173,9 @@ fun AboutScreen(onMessage: (String) -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                Text("Kasra Borjloo", color = p.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text("Kasra Borjloo", color = p.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
                 Spacer(Modifier.height(4.dp))
-                Text("${t("developer")} · Kasra-Borjloo", color = p.muted, fontSize = 16.sp)
+                Text("${t("developer")} · Kasra-Borjloo", color = p.muted, fontSize = 14.sp)
                 Spacer(Modifier.height(20.dp))
                 Row {
                     AboutButton(Icons.Filled.Link, t("open_github"), Modifier.weight(1f)) {
@@ -204,16 +206,16 @@ fun AboutScreen(onMessage: (String) -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.ic_logo), null, modifier = Modifier.size(36.dp))
                 Spacer(Modifier.size(12.dp))
-                Text("KasraNG", color = p.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("KasraNG", color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
             }
             Spacer(Modifier.height(14.dp))
-            Text("Version 1.0", color = p.muted, fontSize = 16.sp)
+            Text("Version 1.1", color = p.muted, fontSize = 14.sp)
             Spacer(Modifier.height(6.dp))
-            Text("Core: ${CoreManager.coreVersion()}", color = p.muted, fontSize = 16.sp)
+            Text("Core: ${CoreManager.coreVersion()}", color = p.muted, fontSize = 14.sp)
             Spacer(Modifier.height(14.dp))
             Text(
                 "KasraNG runs Xray-core (MPL 2.0) through AndroidLibXrayLite.",
-                color = p.muted, fontSize = 16.sp, lineHeight = 23.sp
+                color = p.muted, fontSize = 13.5.sp, lineHeight = 20.sp
             )
         }
     }
@@ -228,15 +230,15 @@ private fun AboutButton(
 ) {
     val p = LocalPalette.current
     Box(
-        modifier.glass(p, RoundedCornerShape(20.dp))
+        modifier.glass(p, RoundedCornerShape(50))
             .clickable { onClick() }
             .padding(vertical = 16.dp, horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = p.text, modifier = Modifier.size(20.dp))
+            Icon(icon, null, tint = p.text, modifier = Modifier.size(18.dp))
             Spacer(Modifier.size(8.dp))
-            Text(label, color = p.text, fontSize = 16.sp, maxLines = 1)
+            Text(label, color = p.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
@@ -249,14 +251,14 @@ private fun checkForUpdate(): String {
         conn.connectTimeout = 10000
         conn.readTimeout = 10000
         conn.setRequestProperty("Accept", "application/vnd.github+json")
-        conn.setRequestProperty("User-Agent", "KasraNG/1.0")
+        conn.setRequestProperty("User-Agent", "KasraNG/1.1")
         when (conn.responseCode) {
             200 -> {
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 val tag = JSONObject(body).optString("tag_name", "")
                 val latest = tag.trimStart('v')
-                if (latest.isNotEmpty() && latest != "1.0") "Update available: $tag"
-                else "KasraNG is up to date (1.0)"
+                if (latest.isNotEmpty() && latest != "1.1") "Update available: $tag"
+                else "KasraNG is up to date (1.1)"
             }
             404 -> "No releases published yet"
             else -> "Update check failed (${conn.responseCode})"
