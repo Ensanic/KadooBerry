@@ -32,9 +32,6 @@ jobs:
     env:
       # The tests' SDK 34 jar for Robolectric 4.14.1. Update both lines when either version changes.
       ROBOLECTRIC_ANDROID: 14-robolectric-10818077-i7
-      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
       ROBOLECTRIC_ANDROID_SHA512: 7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -76,14 +73,6 @@ jobs:
         with:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-${{ env.ROBOLECTRIC_ANDROID }}
-      - name: Decode the signing keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/kadooberry.jks"
-            echo "KEYSTORE_PATH=$RUNNER_TEMP/kadooberry.jks" >> "$GITHUB_ENV"
-          fi
       - name: Check that all version numbers match
         run: bash scripts/check-version.sh
       - name: Fetch verified core and test Android
