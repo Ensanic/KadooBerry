@@ -1,4 +1,4 @@
 Country flag icons from Twemoji 17.0.3 by Twitter and contributors, under CC BY 4.0.
 https://github.com/jdecked/twemoji/tree/v17.0.3
 https://creativecommons.org/licenses/by/4.0/
-The Lion and Sun variant for Iran was supplied by the app owner. The SVG is bundled alongside its Android PNG rendering.
+The Iran flag is modified to plain green, white and red stripes without an emblem. The SVG is bundled alongside its Android PNG rendering.
