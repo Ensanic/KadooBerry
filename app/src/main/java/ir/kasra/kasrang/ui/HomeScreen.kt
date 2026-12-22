@@ -178,6 +178,8 @@ fun HomeScreen(
             }
         }
 
+        AddressCard(state)
+        Spacer(Modifier.height(16.dp))
         Dashboard(state, server, running)
         Text("Server", style = KasraTypography.titleMedium, color = p.text)
         Spacer(Modifier.height(10.dp))

@@ -80,10 +80,10 @@ object Dns {
             .toString()
     }
 
-    /** A query for the IPv4 address of example.com. */
-    internal fun query(id: Int): ByteArray {
+    /** A query for the IPv4 address of a host name. */
+    internal fun query(id: Int, host: String = "example.com"): ByteArray {
         val head = byteArrayOf((id shr 8).toByte(), id.toByte(), 1, 0, 0, 1, 0, 0, 0, 0, 0, 0)
-        val name = byteArrayOf(7) + "example".toByteArray() + byteArrayOf(3) + "com".toByteArray()
+        val name = host.split('.').map { byteArrayOf(it.length.toByte()) + it.toByteArray() }.reduce(ByteArray::plus)
         return head + name + byteArrayOf(0, 0, 1, 0, 1)
     }
 
@@ -156,7 +156,7 @@ object DnsController {
         try {
             ContextCompat.startForegroundService(context, command(context, START).putExtra(DNS_ID, server.id))
         } catch (e: RuntimeException) {
-            LogBus.add("DNS start failed: ${e.message}")
+            LogBus.error("DNS start failed: ${e.message}")
             error = "Could not start ${server.name}"
         }
     }

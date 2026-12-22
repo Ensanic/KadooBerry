@@ -193,11 +193,15 @@ pub fn config(dns: &DnsServer, windows: bool) -> Value {
     })
 }
 
-/// A query for the IPv4 address of example.com.
-fn query(id: u16) -> Vec<u8> {
+/// A query for the IPv4 address of a host name.
+pub fn query(id: u16, name: &str) -> Vec<u8> {
     let mut packet = id.to_be_bytes().to_vec();
     packet.extend([1, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
-    packet.extend(b"\x07example\x03com\x00\x00\x01\x00\x01");
+    for label in name.split('.') {
+        packet.push(label.len() as u8);
+        packet.extend(label.as_bytes());
+    }
+    packet.extend([0, 0, 1, 0, 1]);
     packet
 }
 
@@ -224,7 +228,7 @@ pub fn responds(address: &str) -> bool {
         socket.connect(SocketAddr::new(ip, 53))?;
         socket.set_read_timeout(Some(Duration::from_millis(1500)))?;
         let id = query_id();
-        socket.send(&query(id))?;
+        socket.send(&query(id, "example.com"))?;
         let mut reply = [0; 1500];
         let size = socket.recv(&mut reply)?;
         Ok(answered(id, &reply[..size]))
@@ -249,7 +253,7 @@ pub fn responds_through(socks_port: u16) -> Result<u64, String> {
             return Ok(None);
         }
         let id = query_id();
-        let packet = query(id);
+        let packet = query(id, "example.com");
         let start = Instant::now();
         stream.write_all(&(packet.len() as u16).to_be_bytes())?;
         stream.write_all(&packet)?;
@@ -369,7 +373,7 @@ mod tests {
 
     #[test]
     fn replies_must_match_and_contain_an_answer() {
-        let mut reply = query(7);
+        let mut reply = query(7, "example.com");
         assert!(!answered(7, &reply));
         reply[2] = 0x81;
         reply[7] = 1;

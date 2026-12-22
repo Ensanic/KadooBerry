@@ -126,7 +126,7 @@ object XrayConfig {
 
         val root = JSONObject().apply {
             put("log", JSONObject().apply {
-                put("loglevel", if (settings.verboseLog) "debug" else "warning")
+                put("loglevel", settings.logLevel.id)
                 put("access", "none")
             })
             put("dns", JSONObject().apply {

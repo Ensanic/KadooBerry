@@ -92,7 +92,7 @@ fun ServersScreen(
             server.pingMs = null
             server.pingError = true
             state.features.recordPing(server.id, null)
-            LogBus.add("Ping ${server.name}: ${e.message}")
+            LogBus.add("Ping ${server.name}: ${e.message}", ir.kasra.kasrang.core.LogLevel.WARNING)
         } finally {
             server.pinging = false
         }

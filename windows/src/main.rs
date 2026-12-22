@@ -3,6 +3,8 @@
 mod dns;
 mod engine;
 mod features;
+mod leak;
+mod logs;
 mod presence;
 mod profile;
 mod storage;
@@ -33,6 +35,9 @@ struct Desktop {
     discord: presence::Presence,
     timeline: features::Timeline,
     revision: u64,
+    /// The addresses last seen without the VPN, to recognize them in a leak test.
+    regular_ips: Vec<leak::PublicIp>,
+    leak_test: Option<leak::Test>,
 }
 
 type Shared = Arc<Mutex<Desktop>>;
@@ -155,13 +160,17 @@ impl Desktop {
                     let _ = storage::save(&self.folder, &self.profile);
                     match event {
                         features::BudgetEvent::Warn80 => {
-                            self.engine
-                                .record("Data budget warning: 80% reached".into());
+                            self.engine.report(
+                                logs::Level::Warning,
+                                "Data budget warning: 80% reached".into(),
+                            );
                             self.record_timeline("budget_warn", "80% of server data budget used");
                         }
                         features::BudgetEvent::Limit100 => {
-                            self.engine
-                                .record("Data budget 100% reached — disconnecting".into());
+                            self.engine.report(
+                                logs::Level::Warning,
+                                "Data budget 100% reached — disconnecting".into(),
+                            );
                             self.record_timeline(
                                 "budget_limit",
                                 "100% of server data budget reached; disconnected",
@@ -258,9 +267,7 @@ impl Desktop {
             return Err(format!("{} did not answer on this network.", dns.name));
         }
         let result = self.resolver.start_dns(&self.folder, &dns);
-        for line in self.resolver.log(true) {
-            self.engine.record(line);
-        }
+        self.engine.absorb(&self.resolver);
         result?;
         self.resolver_id = Some(dns.id);
         self.record_timeline("dns", &format!("Using {} without the VPN", dns.name));
@@ -270,9 +277,7 @@ impl Desktop {
     fn dns_state(&mut self) -> Value {
         if self.resolver_id.is_some() && self.resolver.status()["phase"] != "Connected" {
             self.resolver_id = None;
-            for line in self.resolver.log(true) {
-                self.engine.record(line);
-            }
+            self.engine.absorb(&self.resolver);
             self.record_timeline("error", "DNS stopped unexpectedly");
         }
         let prefs = &self.profile.preferences;
@@ -612,7 +617,7 @@ impl Desktop {
                 let restart = previous.tun != preferences.tun
                     || previous.ipv6 != preferences.ipv6
                     || previous.block_quic != preferences.block_quic
-                    || previous.verbose != preferences.verbose
+                    || previous.log_level != preferences.log_level
                     || previous.vpn_dns() != preferences.vpn_dns()
                     || previous.proxy_address() != preferences.proxy_address()
                     || previous.port != preferences.port
@@ -970,6 +975,84 @@ async fn check_update(force: Option<bool>, state: State<'_, Shared>) -> Result<V
 }
 
 #[tauri::command]
+async fn public_ip(state: State<'_, Shared>) -> Result<Value, String> {
+    let shared = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let tunnel = {
+            let client = shared.lock().map_err(|_| "Session unavailable.")?;
+            client.engine.tunnel()
+        };
+        let found = leak::public_ip(tunnel.as_ref())?;
+        if tunnel.is_none() {
+            std::thread::spawn(move || {
+                let regular = leak::public_ips(None);
+                if let Ok(mut client) = shared.lock() {
+                    // The session may have changed during the lookup.
+                    if !client.engine.running() {
+                        client.regular_ips = regular;
+                    }
+                }
+            });
+        }
+        Ok(json!({"ip":found.ip,"country":found.country,"vpn":tunnel.is_some()}))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Prepare the test and open its page. Returns the page's address for a browser that did not open.
+#[tauri::command]
+async fn start_leak_test(state: State<'_, Shared>) -> Result<String, String> {
+    let shared = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (tunnel, mut regular, tun) = {
+            let client = shared.lock().map_err(|_| "Session unavailable.")?;
+            (
+                client.engine.tunnel().ok_or("Connect to a server first.")?,
+                client.regular_ips.clone(),
+                client.profile.preferences.tun,
+            )
+        };
+        // Beside a local proxy the regular connection is still there to ask.
+        if !tun {
+            regular = leak::public_ips(None);
+        }
+        let test = leak::Test::new(tunnel, regular)?;
+        let url = test.url();
+        shared
+            .lock()
+            .map_err(|_| "Session unavailable.")?
+            .leak_test = Some(test);
+        system::browse(&url);
+        Ok(url)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn finish_leak_test(state: State<'_, Shared>) -> Result<leak::Report, String> {
+    let shared = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let test = shared
+            .lock()
+            .map_err(|_| "Session unavailable.")?
+            .leak_test
+            .take();
+        test.ok_or("Start the test again.")?.run()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn core_version() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(engine::version)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn ping(id: String, state: State<'_, Shared>) -> Result<u64, String> {
     let shared = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -1045,6 +1128,8 @@ fn main() {
                 discord: presence::Presence::new(),
                 timeline: features::Timeline::default(),
                 revision: 0,
+                regular_ips: Vec::new(),
+                leak_test: None,
             }));
             app.manage(client.clone());
             system::tray(app.handle())?;
@@ -1092,6 +1177,10 @@ fn main() {
             export_backup,
             save_backup,
             check_update,
+            public_ip,
+            start_leak_test,
+            finish_leak_test,
+            core_version,
             updates::install_update
         ])
         .build(tauri::generate_context!())

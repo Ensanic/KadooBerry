@@ -160,6 +160,27 @@ class ScreenTest {
         capture("about")
     }
 
+    @Test fun addressAndLogFilters() {
+        compose.onNodeWithText("Your IP address").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Leak test").assertDoesNotExist()
+        compose.runOnIdle {
+            ir.kasra.kasrang.core.LogBus.clear()
+            ir.kasra.kasrang.core.LogBus.add("Started Amsterdam")
+            ir.kasra.kasrang.core.LogBus.core("[Error] transport: connection refused")
+        }
+        compose.onNodeWithContentDescription("Open log").performClick()
+        compose.onNodeWithText("Log").performClick()
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("Started Amsterdam", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        capture("log")
+        compose.onNodeWithText("Errors").performClick()
+        compose.onNodeWithText("Started Amsterdam", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("connection refused", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Xray").performClick()
+        compose.onNodeWithText("No entries match these filters").assertIsDisplayed()
+    }
+
     @Test fun appearanceAndSettingsGroups() {
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Accent color").assertDoesNotExist()

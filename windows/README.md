@@ -10,6 +10,8 @@ The update banner checks GitHub Releases for new stable versions. Selecting Upda
 
 Local proxy mode starts SOCKS5 and HTTP on loopback. Applications must use those ports to participate. You can optionally set the Windows system proxy. TUN routes device traffic through a virtual adapter. Its SOCKS5 and HTTP listeners are off by default. In Settings → Proxy access, each mode has its own LAN switch. Sharing exposes both unauthenticated ports on every IPv4 interface.
 
+The Xray version is pinned with checksums in [`scripts/core.env`](../scripts/core.env) and shared with Android, so users get a new core only with an app update. When preparing a release, run `scripts/update-core.sh`. It moves both platforms to the latest stable core built from the same commit, and the tests then check that core against every kind of configuration the app writes. Release builds stop if the core is behind.
+
 ## Behavior
 
 - Import VLESS, VMess, Trojan, HTTP, SOCKS, WireGuard, Hysteria 2, and SIP002 Shadowsocks links, HTTPS subscriptions, plain or base64 subscription bodies, Clash YAML, sing-box, or supported Xray JSON outbounds. Paste text, open a local file, or enter an HTTP or SOCKS proxy by hand.
@@ -24,7 +26,9 @@ Local proxy mode starts SOCKS5 and HTTP on loopback. Applications must use those
 | Path | Responsibility |
 |---|---|
 | `src/main.rs` | Desktop commands and profile selection |
-| `src/engine.rs` | Core lifecycle, routing and bounded activity log |
+| `src/engine.rs` | Core lifecycle and routing |
+| `src/logs.rs` | Bounded activity log with levels |
+| `src/leak.rs` | Public IP lookup, DNS and WebRTC leak test |
 | `src/profile.rs` | Imports, preferences and IP validation |
 | `src/storage.rs` | Windows profile storage |
 | `src/subscriptions.rs` | HTTPS subscription fetch and group sync |
