@@ -302,9 +302,16 @@ class IpRulesTest {
         val app = org.robolectric.RuntimeEnvironment.getApplication()
         val authority = app.packageName + ".updates"
         assertEquals("com.kadooberry.app", app.packageName)
-        val update = java.io.File(app.cacheDir, "updates/KadooBerry-Android-Universal.apk")
-        val uri = androidx.core.content.FileProvider.getUriForFile(app, authority, update)
-        assertEquals(authority, uri.authority)
+        @Suppress("DEPRECATION")
+        val provider = requireNotNull(app.packageManager.resolveContentProvider(
+            authority, android.content.pm.PackageManager.GET_META_DATA,
+        ))
+        assertEquals(authority, provider.authority)
+        assertEquals(app.packageName, provider.packageName)
+        assertFalse(provider.exported)
+        assertTrue(provider.grantUriPermissions)
+        assertEquals(ir.kasra.kasrang.R.xml.update_paths,
+            provider.metaData.getInt("android.support.FILE_PROVIDER_PATHS"))
     }
 
     @Test fun updateOnlyUsesStableOfficialApk() {
