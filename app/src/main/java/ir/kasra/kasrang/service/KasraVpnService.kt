@@ -3,11 +3,16 @@ package ir.kasra.kasrang.service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.system.OsConstants
 import ir.kasra.kasrang.KasraApp
 import ir.kasra.kasrang.core.CoreManager
+import ir.kasra.kasrang.core.Dns
+import ir.kasra.kasrang.core.DnsController
 import ir.kasra.kasrang.core.LogBus
 import ir.kasra.kasrang.data.ConnMode
+import ir.kasra.kasrang.data.DnsServer
 import ir.kasra.kasrang.data.ServerConfig
 import ir.kasra.kasrang.data.SplitMode
 
@@ -15,7 +20,47 @@ class KasraVpnService : VpnService() {
     @Volatile private var vpnInterface: ParcelFileDescriptor? = null
     private val session = SessionService(this, ConnMode.TUN, ::startTunnel, ::stopTunnel)
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = session.handle(intent)
+    @Volatile private var dnsInterface: ParcelFileDescriptor? = null
+    private val dns = DnsRunner(this, ::openDns, ::closeDns)
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            DnsController.START -> dns.start(intent.getStringExtra(DnsController.DNS_ID))
+            DnsController.STOP -> dns.stop()
+            else -> {
+                // Inside the VPN, its own DNS setting takes over.
+                dns.release()
+                return session.handle(intent)
+            }
+        }
+        // Restarting without an intent would open the VPN instead.
+        return START_NOT_STICKY
+    }
+
+    private fun openDns(server: DnsServer) {
+        val builder = Builder()
+            .setSession("KadooBerry DNS")
+            .setMtu(1500)
+            .addAddress(Dns.INTERFACE, Dns.PREFIX)
+            .addDisallowedApplication(packageName)
+            // Everything except DNS keeps using the regular network, on both IP versions.
+            .allowFamily(OsConstants.AF_INET)
+            .allowFamily(OsConstants.AF_INET6)
+            .setBlocking(false)
+        Dns.RESOLVERS.take(server.addresses.size).forEach { builder.addDnsServer(it).addRoute(it, 32) }
+        if (Build.VERSION.SDK_INT >= 29) builder.setMetered(false)
+        val pfd = builder.establish() ?: error("VPN permission not granted")
+        dnsInterface = pfd
+        CoreManager.startDns(this, server, pfd)
+    }
+
+    private fun closeDns() {
+        // Only the instance that opened the DNS may stop its core.
+        val pfd = dnsInterface ?: return
+        dnsInterface = null
+        CoreManager.stopDns()
+        runCatching { pfd.close() }
+    }
 
     private fun startTunnel(server: ServerConfig) {
         val settings = (application as KasraApp).state.settings
@@ -24,8 +69,8 @@ class KasraVpnService : VpnService() {
             .setMtu(1500)
             .addAddress("172.19.0.1", 30)
             .addRoute("0.0.0.0", 0)
-            .addDnsServer(settings.dnsServer)
             .setBlocking(false)
+        settings.vpnDns.forEach { builder.addDnsServer(it) }
         if (settings.ipv6) {
             runCatching {
                 builder.addAddress("fdfe:dcba:9876::1", 126)
@@ -70,10 +115,14 @@ class KasraVpnService : VpnService() {
     override fun onRevoke() {
         LogBus.add("VPN permission revoked")
         // VpnService may deliver revocation on a binder thread.
-        android.os.Handler(mainLooper).post { session.disconnect() }
+        android.os.Handler(mainLooper).post {
+            dns.stop()
+            session.disconnect()
+        }
     }
 
     override fun onDestroy() {
+        dns.release()
         session.destroy()
         super.onDestroy()
     }

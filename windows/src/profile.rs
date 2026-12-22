@@ -222,6 +222,7 @@ impl Rules {
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
     pub dns: String,
+    pub dns_servers: Vec<crate::dns::DnsServer>,
     pub ipv6: bool,
     pub block_quic: bool,
     pub verbose: bool,
@@ -245,6 +246,11 @@ pub struct Preferences {
 }
 
 impl Preferences {
+    /// DNS servers used inside the VPN, in order.
+    pub fn vpn_dns(&self) -> Vec<String> {
+        crate::dns::inside_vpn(&self.dns, &self.dns_servers, self.ipv6)
+    }
+
     pub fn proxy_address(&self) -> Option<std::net::Ipv4Addr> {
         use std::net::Ipv4Addr;
         if self.tun && !self.tun_proxy {
@@ -267,6 +273,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             dns: "1.1.1.1".into(),
+            dns_servers: crate::dns::defaults(),
             ipv6: true,
             block_quic: true,
             verbose: false,

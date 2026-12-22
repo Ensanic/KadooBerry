@@ -94,7 +94,7 @@ function info(name, detail) {
 }
 let model, draft, catalog = [], runningApps = [], page = "home", locked = false, toastTimer;
 const delays = new Map(), pending = new Set();
-const titles = {home:"Home",servers:"Servers",split:"Split tunneling",settings:"Settings",log:"Activity"};
+const titles = {home:"Home",servers:"Servers",split:"Split tunneling",resolver:"DNS",settings:"Settings",log:"Activity"};
 const osDark = matchMedia("(prefers-color-scheme: dark)");
 const isLive = () => model.status.phase === "Connected";
 const current = () => model.servers.find(s => s.id === model.selected);
@@ -123,7 +123,7 @@ async function change(kind, args = {}) {
   if (locked) return false;
   locked = true;
   const phase = {select:"Switching server", connect:"Connecting",resume:"Connecting",
-    disconnect:"Disconnecting",pause:"Pausing",configure:"Applying changes"};
+    disconnect:"Disconnecting",pause:"Pausing",configure:"Applying changes",connectDns:"Checking DNS"};
   if (phase[kind] && (kind!=="select" || isLive())) {
     $("side-status").textContent = phase[kind]+"…";
     setPhase(phase[kind]+"…");
@@ -226,6 +226,7 @@ function render() {
   if (page === "servers") listServers();
   if (page === "log") activityView();
   if (page === "split") renderSplit();
+  if (page === "resolver") renderDns();
 }
 
 function go(next) {
@@ -437,6 +438,8 @@ $("port-form").onsubmit=async e=>{
     delays.clear();notice("Network settings saved");
   }
 };
+$("dns-add").onclick=()=>dnsEditor();
+$("dns-stop").onclick=()=>change("disconnectDns");
 for (const key of ["autoConnect","login","tray"]) $(key).onchange=()=>configure({[key]:$(key).checked});
 $("timer").onchange=()=>configure({timer:Number($("timer").value)});
 
@@ -642,7 +645,8 @@ async function watch() {
     try {
       const status=await call("status");
       if(prior===model && !locked) {
-        const changed=status.phase!==model.status.phase;
+        const changed=status.phase!==model.status.phase || JSON.stringify(status.dns)!==JSON.stringify(model.dns);
+        model.dns=status.dns;
         model.status=status;
         model.budget=status.budget;
         if(status.revision!==model.revision || status.selected!==model.selected){
