@@ -24,13 +24,6 @@ import androidx.compose.ui.unit.sp
 import ir.kasra.kasrang.R
 import ir.kasra.kasrang.data.ThemeMode
 
-// Preserve the stored indices of the existing eight swatches.
-val AccentColors = listOf(
-    Color(0xFF087767), Color(0xFF175FBF), Color(0xFF7746C2), Color(0xFF915300),
-    Color(0xFFB93236), Color(0xFFA52D71), Color(0xFF006C81), Color(0xFF006C64),
-    Color(0xFF5146D6),
-)
-
 val Inter = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal),
     Font(R.font.inter_medium, FontWeight.Medium),
@@ -89,15 +82,14 @@ fun Modifier.panel(p: Palette, shape: Shape, tint: Color? = null) =
     clip(shape).background(if (tint == null) p.card else p.tonal)
 
 @Composable
-fun KasraTheme(themeMode: ThemeMode, accentIndex: Int, content: @Composable () -> Unit) {
+fun KasraTheme(themeMode: ThemeMode, content: @Composable () -> Unit) {
     val dark = when (themeMode) {
         ThemeMode.DEFAULT -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val swatch = AccentColors.getOrElse(accentIndex) { AccentColors.last() }
-    val accent = if (dark) lerp(swatch, Color.White, .58f) else swatch
-    val palette = remember(accent, dark) {
+    val accent = if (dark) Color(0xFFC7ADFF) else Color(0xFF7040CF)
+    val palette = remember(dark) {
         if (dark) Palette(
             accent, Color(0xFF101116), Color(0xFF1D1E26), Color(0xFFF7F7FC),
             Color(0xFFC0C1CE), Color(0xFFA4A6B8), true,

@@ -103,7 +103,7 @@ fun Hairline(modifier: Modifier = Modifier) {
 fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     FilterChip(
         selected, onClick,
-        label = { Text(label, style = KasraTypography.labelLarge) },
+        label = { Text(label, style = KasraTypography.labelLarge, fontSize = 13.sp) },
         shape = RoundedCornerShape(12.dp),
     )
 }
@@ -119,7 +119,7 @@ fun SegmentedControl(
 ) {
     val p = LocalPalette.current
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.fieldFill)
+        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.fieldFill)
             .padding(4.dp).selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -127,18 +127,18 @@ fun SegmentedControl(
             val selected = index == selectedIndex
             val color = if (selected) p.accent else p.muted
             Row(
-                Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
                     .then(if (selected) Modifier.background(p.card) else Modifier)
                     .selectable(selected, enabled = enabled, role = Role.RadioButton) { onSelect(index) }
-                    .heightIn(min = 44.dp).padding(horizontal = 5.dp, vertical = 7.dp),
+                    .heightIn(min = 40.dp).padding(horizontal = 4.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 icons.getOrNull(index)?.let {
-                    Icon(it, null, tint = color, modifier = Modifier.size(19.dp))
+                    Icon(it, null, tint = color, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(7.dp))
                 }
-                Text(label, color = color, style = KasraTypography.labelLarge,
+                Text(label, color = color, style = KasraTypography.labelLarge, fontSize = 13.sp,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
@@ -237,7 +237,7 @@ fun ToolbarButton(
     tint: androidx.compose.ui.graphics.Color = LocalPalette.current.text,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick) { Icon(icon, label, tint = tint, modifier = Modifier.size(24.dp)) }
+    IconButton(onClick) { Icon(icon, label, tint = tint, modifier = Modifier.size(21.dp)) }
 }
 
 @Composable
@@ -251,18 +251,19 @@ fun ActionButton(
 ) {
     val p = LocalPalette.current
     Button(
-        onClick = onClick, modifier = modifier.heightIn(min = 48.dp), enabled = enabled,
-        shape = RoundedCornerShape(14.dp),
+        onClick = onClick, modifier = modifier, enabled = enabled,
+        shape = RoundedCornerShape(10.dp),
+        border = if (primary) null else androidx.compose.foundation.BorderStroke(1.dp, p.hairline),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (primary) p.accent else p.tonal,
+            containerColor = if (primary) p.accent else p.card,
             contentColor = if (primary) p.onAccent else p.accent,
         ),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp),
     ) {
         if (icon != null) {
-            Icon(icon, null, modifier = Modifier.size(19.dp))
+            Icon(icon, null, modifier = Modifier.size(17.dp))
             Spacer(Modifier.width(7.dp))
         }
-        Text(label, style = KasraTypography.labelLarge)
+        Text(label, style = KasraTypography.labelLarge, fontSize = 13.sp)
     }
 }

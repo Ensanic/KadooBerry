@@ -8,8 +8,28 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings as AndroidSettings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.NetworkCheck
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.Router
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,15 +40,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.Icons
@@ -45,12 +58,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.kasra.kasrang.core.AppState
+import ir.kasra.kasrang.core.ConnectionController
+import ir.kasra.kasrang.core.Phase
+import ir.kasra.kasrang.data.ConnMode
+import androidx.compose.material.icons.outlined.Dns
 import ir.kasra.kasrang.data.PingMethod
 import ir.kasra.kasrang.data.ThemeMode
 import ir.kasra.kasrang.service.KasraTileService
@@ -73,72 +89,211 @@ fun SettingsScreen(
     var dns by remember(s.dnsServer) { mutableStateOf(s.dnsServer) }
     val notifGranted = notificationsEnabled()
 
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 18.dp, bottom = 16.dp),
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item {
-            ScreenTitle(t("settings")) {
-                ToolbarButton(Icons.Outlined.Terminal, "Open log", onClick = onLog)
-                Spacer(Modifier.width(10.dp))
-                ToolbarButton(Icons.Outlined.Info, "About KadooBerry", onClick = onAbout)
-            }
+        ScreenTitle("Settings") {
+            ToolbarButton(Icons.Outlined.Terminal, "Open log", onClick = onLog)
+            Spacer(Modifier.width(10.dp))
+            ToolbarButton(Icons.Outlined.Info, "About KadooBerry", onClick = onAbout)
         }
-
-        item {
-            SectionLabel("Appearance")
-            Card {
-                Text(t("theme"), color = p.text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(4.dp))
-                Text(t("choose_theme"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
-                Spacer(Modifier.height(16.dp))
-                SegmentedControl(
-                    options = listOf(t("default"), t("light"), t("dark")),
-                    selectedIndex = s.theme.ordinal,
-                ) { s.updateTheme(ThemeMode.entries[it]) }
-
-                Spacer(Modifier.height(22.dp))
-                Hairline()
-                Spacer(Modifier.height(18.dp))
-                Text(t("accent_color"), color = p.text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(3.dp))
-                Text(t("accent_desc"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
-                Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
-                    AccentColors.forEachIndexed { i, color ->
-                        val selected = s.accentIndex == i
-                        val name = accentNames[i]
-                        Box(
-                            Modifier.weight(1f).widthIn(max = 44.dp).aspectRatio(1f)
-                                .padding(3.dp).clip(CircleShape)
-                                .background(color)
-                                .border(if (selected) 2.dp else 1.dp, Color.White.copy(if (selected) .90f else .38f), CircleShape)
-                                .semantics { contentDescription = name }
-                                .selectable(selected) { s.updateAccent(i) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (selected) {
-                                Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                            }
-                        }
+        Card(Modifier.padding(vertical = 6.dp), contentPadding = 14.dp) {
+            Text("Appearance", color = p.text, style = KasraTypography.titleMedium,
+                modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
+            SegmentedControl(
+                options = listOf(t("default"), t("light"), t("dark")),
+                icons = listOf(Icons.Outlined.BrightnessAuto, Icons.Outlined.LightMode, Icons.Outlined.DarkMode),
+                selectedIndex = s.theme.ordinal,
+            ) { s.updateTheme(ThemeMode.entries[it]) }
+        }
+        val start = if (s.connectAutomatically) "Connect on launch" else "Manual start"
+        val stop = if (s.timerMinutes == 0) "No timer" else "Stop after ${s.timerMinutes} min"
+        SettingsGroup(Icons.Outlined.PowerSettingsNew, "Start & stop", "$start · $stop") {
+            ToggleRow(t("connect_auto"), t("connect_auto_desc"), s.connectAutomatically) {
+                s.updateConnectAutomatically(it)
+            }
+            ToggleRow(t("start_on_boot"), t("start_on_boot_desc"), s.startOnBoot) {
+                s.updateStartOnBoot(it)
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Disconnect timer", style = KasraTypography.titleSmall, color = p.text)
+            Spacer(Modifier.height(10.dp))
+            val minutes = listOf(0, 15, 30, 60)
+            SegmentedControl(
+                options = listOf("Off", "15 min", "30 min", "1 hour"),
+                selectedIndex = minutes.indexOf(s.timerMinutes).coerceAtLeast(0),
+            ) { s.updateTimer(minutes[it]) }
+            Spacer(Modifier.height(12.dp))
+            Text("The timer resets when you connect or resume. Traffic may go directly when it ends.",
+                color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
+        }
+        val refresh = if (s.subAutoRefreshHours == 0) "Manual refresh" else "Refresh every ${s.subAutoRefreshHours} h"
+        val failover = if (s.autoFailover) "Failover on" else "Failover off"
+        SettingsGroup(Icons.Outlined.Sync, "Data & automation",
+            if (s.ultraLowUsage) "Ultra Low Usage · Tracking paused" else "$failover · $refresh") {
+            DataControls(state, onMessage)
+        }
+        SettingsGroup(Icons.Outlined.PhoneAndroid, "Android controls",
+            "Shortcuts, notifications & permissions") {
+            WidgetButton(onMessage)
+            ToggleRow(t("pinned_notif"), t("pinned_notif_desc"), s.pinnedNotification) { v ->
+                s.updatePinnedNotification(v)
+                if (v) Notifications.pinned(context) else Notifications.clearPinned(context)
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f).padding(end = 16.dp)) {
+                    Text(t("qs_tile"), color = p.text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(3.dp))
+                    Text(t("qs_tile_desc"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
+                }
+                ActionButton(t("add_tile")) { requestAddTile(context, onMessage) }
+            }
+            Hairline()
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f).padding(end = 16.dp)) {
+                    Text(t("notifications"), color = p.text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        if (notifGranted) t("notif_allowed") else t("notif_denied"),
+                        color = p.muted, fontSize = 13.sp
+                    )
+                }
+                if (notifGranted) {
+                    Box(
+                        Modifier.size(28.dp).clip(CircleShape).background(p.accent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Check, null, tint = p.onAccent, modifier = Modifier.size(17.dp))
+                    }
+                } else {
+                    ActionButton(t("open")) {
+                        Notifications.openSettings(context)
                     }
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            Hairline()
+            PermissionRow(t("battery"), t("battery_desc"), t("allow")) {
+                val pm = context.getSystemService(PowerManager::class.java)
+                if (!pm.isIgnoringBatteryOptimizations(context.packageName)) {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                        )
+                    }.onFailure {
+                        context.startActivity(Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    }
+                } else onMessage("Already exempt")
+            }
+            Hairline()
+            PermissionRow(t("always_on"), t("always_on_desc"), t("open")) {
+                runCatching {
+                    context.startActivity(Intent("android.settings.VPN_SETTINGS"))
+                }.onFailure {
+                    context.startActivity(Intent(AndroidSettings.ACTION_SETTINGS))
+                }
+            }
         }
-        item { DataControls(state, onMessage) }
-        item { BackupControls(state, onMessage) }
-        item {
-            SectionLabel(t("ping_method"))
-            Card {
-                SegmentedControl(
-                    options = listOf(t("url_test"), t("real_delay")),
-                    selectedIndex = if (s.pingMethod == PingMethod.URL_TEST) 0 else 1,
-                ) { s.updatePingMethod(if (it == 0) PingMethod.URL_TEST else PingMethod.REAL_DELAY) }
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    if (s.pingMethod == PingMethod.URL_TEST) t("ping_desc") else t("real_delay_desc"),
-                    color = p.muted, fontSize = 13.sp, lineHeight = 19.sp
+        val access = when (s.proxyAddress(s.mode)) {
+            null -> "TUN · Proxy off"
+            "127.0.0.1" -> "This device only · SOCKS5 ${s.proxyPort}"
+            else -> "LAN sharing on · SOCKS5 ${s.proxyPort}"
+        }
+        SettingsGroup(Icons.Outlined.Router, "Proxy access", access) {
+            fun applyProxyChange(change: () -> Unit) {
+                val session = ConnectionController.session
+                if (session.busy) return onMessage("Wait for the connection to finish")
+                val mode = session.mode ?: s.mode
+                val previous = s.proxyAddress(mode) to s.proxyPort
+                change()
+                if (session.phase == Phase.Connected && previous != (s.proxyAddress(mode) to s.proxyPort)) {
+                    val server = session.server ?: return
+                    val consent = ConnectionController.connect(context, server, mode)
+                    if (consent != null || ConnectionController.session === session) {
+                        ConnectionController.control(context, ConnectionController.DISCONNECT)
+                        onMessage("Reconnect to apply proxy settings")
+                    }
+                }
+            }
+            Text("LAN sharing has no password and listens on all IPv4 interfaces. Use only on a trusted network.",
+                color = p.muted, style = KasraTypography.bodySmall)
+            ToggleRow("Proxy in TUN mode", "Run SOCKS5 and HTTP alongside the VPN. Changes reconnect an active tunnel.", s.tunProxy) {
+                applyProxyChange { s.updateProxyAccess(it, false, s.localLan) }
+            }
+            if (s.tunProxy) {
+                ToggleRow("Share TUN proxy on LAN", "Let other devices use the proxy while TUN is active.", s.tunLan) {
+                    applyProxyChange { s.updateProxyAccess(true, it, s.localLan) }
+                }
+            }
+            ToggleRow("Share in Local proxy mode", "Allow LAN access when Local proxy is selected on Home.", s.localLan) {
+                applyProxyChange { s.updateProxyAccess(s.tunProxy, s.tunLan, it) }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(t("local_proxy_port"), color = p.text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                InputField(
+                    port, { port = it.filter { c -> c.isDigit() } }, "10808",
+                    modifier = Modifier.weight(1f), mono = true,
                 )
+                Spacer(Modifier.width(10.dp))
+                SaveButton {
+                    val v = port.toIntOrNull()
+                    if (v != null && v in 1024..65534) applyProxyChange { s.updateProxyPort(v) }
+                    else onMessage("Port must be 1024–65534")
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(t("port_desc"), color = p.muted, fontSize = 13.sp, lineHeight = 19.sp)
+            if (s.proxyAddress(s.mode) == "0.0.0.0") LanButton(state, onMessage)
+        }
+        SettingsGroup(Icons.Outlined.Dns, "DNS & network", "DNS ${s.dnsServer} · IPv6 ${if (s.ipv6) "on" else "off"}") {
+            Text(t("dns_server"), color = p.text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(3.dp))
+            Text(t("dns_desc"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                InputField(
+                    dns, { dns = it }, "1.1.1.1",
+                    modifier = Modifier.weight(1f), mono = true,
+                )
+                Spacer(Modifier.width(10.dp))
+                SaveButton {
+                    val address = dns.trim()
+                    if ('/' in address || ir.kasra.kasrang.core.IpRules.network(address) == null)
+                        onMessage("Enter one IPv4 or IPv6 DNS address")
+                    else { s.updateDns(address); onMessage("Saved") }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            ToggleRow(t("block_quic"), t("block_quic_desc"), s.blockQuic) { s.updateBlockQuic(it) }
+            ToggleRow(t("ipv6"), t("ipv6_desc"), s.ipv6) { s.updateIpv6(it) }
+            ToggleRow(t("verbose_log"), t("verbose_log_desc"), s.verboseLog, showDivider = false) {
+                s.updateVerboseLog(it)
+            }
+        }
+        SettingsGroup(Icons.Outlined.NetworkCheck, "Latency tests",
+            if (s.pingMethod == PingMethod.URL_TEST) "HTTPS through the server" else "TCP handshake") {
+            SegmentedControl(
+                options = listOf(t("url_test"), t("real_delay")),
+                selectedIndex = if (s.pingMethod == PingMethod.URL_TEST) 0 else 1,
+            ) { s.updatePingMethod(if (it == 0) PingMethod.URL_TEST else PingMethod.REAL_DELAY) }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                if (s.pingMethod == PingMethod.URL_TEST) t("ping_desc") else t("real_delay_desc"),
+                color = p.muted, fontSize = 13.sp, lineHeight = 19.sp
+            )
+            if (s.pingMethod == PingMethod.URL_TEST) {
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     InputField(
@@ -154,161 +309,56 @@ fun SettingsScreen(
                 }
             }
         }
-        item {
-            SectionLabel("Network")
-            Card {
-                Text(t("local_proxy_port"), color = p.text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    InputField(
-                        port, { port = it.filter { c -> c.isDigit() } }, "10808",
-                        modifier = Modifier.weight(1f), mono = true,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    SaveButton {
-                        val v = port.toIntOrNull()
-                        if (v != null && v in 1024..65534) { s.updateProxyPort(v); onMessage("Saved") }
-                        else onMessage("Port must be 1024–65534")
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(t("port_desc"), color = p.muted, fontSize = 13.sp, lineHeight = 19.sp)
-                Spacer(Modifier.height(20.dp))
-                Hairline()
-                Spacer(Modifier.height(18.dp))
-                Text(t("dns_server"), color = p.text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(3.dp))
-                Text(t("dns_desc"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    InputField(
-                        dns, { dns = it }, "1.1.1.1",
-                        modifier = Modifier.weight(1f), mono = true,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    SaveButton {
-                        val address = dns.trim()
-                        if ('/' in address || ir.kasra.kasrang.core.IpRules.network(address) == null)
-                            onMessage("Enter one IPv4 or IPv6 DNS address")
-                        else { s.updateDns(address); onMessage("Saved") }
+        SettingsGroup(Icons.Outlined.Lock, "Backups & security",
+            if (s.encryptServers) "Saved servers are encrypted" else "Saved servers are unencrypted") {
+            ToggleRow(t("encrypt"), t("encrypt_desc"), s.encryptServers) { v ->
+                s.updateEncryptServers(v)
+                scope.launch {
+                    try {
+                        state.persist()
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        s.updateEncryptServers(!v)
+                        onMessage("Could not save the encryption change")
                     }
                 }
             }
-        }
-        item {
-            SectionLabel("Disconnect timer")
-            Card {
-                val minutes = listOf(0, 15, 30, 60)
-                SegmentedControl(
-                    options = listOf("Off", "15 min", "30 min", "1 hour"),
-                    selectedIndex = minutes.indexOf(s.timerMinutes).coerceAtLeast(0),
-                ) { s.updateTimer(minutes[it]) }
-                Spacer(Modifier.height(12.dp))
-                Text("Starts on each connection or resume. Traffic can go directly after the timer ends.",
-                    color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
-            }
-            SectionLabel("Behavior")
-            Card(contentPadding = 20.dp) {
-                ToggleRow(t("connect_auto"), t("connect_auto_desc"), s.connectAutomatically) {
-                    s.updateConnectAutomatically(it)
-                }
-                ToggleRow(t("start_on_boot"), t("start_on_boot_desc"), s.startOnBoot) {
-                    s.updateStartOnBoot(it)
-                }
-                ToggleRow(t("pinned_notif"), t("pinned_notif_desc"), s.pinnedNotification) { v ->
-                    s.updatePinnedNotification(v)
-                    if (v) Notifications.pinned(context) else Notifications.clearPinned(context)
-                }
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f).padding(end = 16.dp)) {
-                        Text(t("qs_tile"), color = p.text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-                        Spacer(Modifier.height(3.dp))
-                        Text(t("qs_tile_desc"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
-                    }
-                    ActionButton(t("add_tile")) { requestAddTile(context, onMessage) }
-                }
-                Hairline()
-                ToggleRow(t("encrypt"), t("encrypt_desc"), s.encryptServers) { v ->
-                    s.updateEncryptServers(v)
-                    scope.launch {
-                        try {
-                            state.persist()
-                        } catch (e: Exception) {
-                            if (e is kotlinx.coroutines.CancellationException) throw e
-                            s.updateEncryptServers(!v)
-                            onMessage("Could not save the encryption change")
-                        }
-                    }
-                }
-                ToggleRow(t("block_quic"), t("block_quic_desc"), s.blockQuic) { s.updateBlockQuic(it) }
-                ToggleRow(t("ipv6"), t("ipv6_desc"), s.ipv6) { s.updateIpv6(it) }
-                ToggleRow(t("verbose_log"), t("verbose_log_desc"), s.verboseLog, showDivider = false) {
-                    s.updateVerboseLog(it)
-                }
-            }
-        }
-        item {
-            SectionLabel(t("permissions"))
-            Card {
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f).padding(end = 16.dp)) {
-                        Text(t("notifications"), color = p.text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            if (notifGranted) t("notif_allowed") else t("notif_denied"),
-                            color = p.muted, fontSize = 13.sp
-                        )
-                    }
-                    if (notifGranted) {
-                        Box(
-                            Modifier.size(28.dp).clip(CircleShape).background(p.accent),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Filled.Check, null, tint = p.onAccent, modifier = Modifier.size(17.dp))
-                        }
-                    } else {
-                        ActionButton(t("open")) {
-                            Notifications.openSettings(context)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Hairline()
-                PermissionRow(t("battery"), t("battery_desc"), t("allow")) {
-                    val pm = context.getSystemService(PowerManager::class.java)
-                    if (!pm.isIgnoringBatteryOptimizations(context.packageName)) {
-                        runCatching {
-                            context.startActivity(
-                                Intent(
-                                    AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                    Uri.parse("package:${context.packageName}")
-                                )
-                            )
-                        }.onFailure {
-                            context.startActivity(Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                        }
-                    } else onMessage("Already exempt")
-                }
-                Hairline()
-                PermissionRow(t("always_on"), t("always_on_desc"), t("open")) {
-                    runCatching {
-                        context.startActivity(Intent("android.settings.VPN_SETTINGS"))
-                    }.onFailure {
-                        context.startActivity(Intent(AndroidSettings.ACTION_SETTINGS))
-                    }
-                }
-            }
+            BackupControls(state, onMessage)
         }
     }
 }
 
-private val accentNames = listOf("Mint", "Blue", "Purple", "Amber", "Coral", "Pink", "Cyan", "Teal", "Indigo")
+@Composable
+private fun SettingsGroup(icon: ImageVector, title: String, summary: String, content: @Composable () -> Unit) {
+    val p = LocalPalette.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    val angle by animateFloatAsState(if (open) 180f else 0f, label = "Group indicator")
+    Card(contentPadding = 0.dp) {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = p.accent, modifier = Modifier.size(21.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = KasraTypography.titleMedium, fontSize = 15.sp, color = p.text)
+                Text(summary, style = KasraTypography.bodySmall, color = p.muted)
+            }
+            Icon(Icons.Outlined.ExpandMore, null, tint = p.muted, modifier = Modifier.size(19.dp).rotate(angle))
+        }
+        AnimatedVisibility(open) {
+            Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 16.dp)) {
+                Hairline()
+                Spacer(Modifier.height(12.dp))
+                content()
+            }
+        }
+    }
+}
 
 @Composable
 private fun SaveButton(onClick: () -> Unit) {

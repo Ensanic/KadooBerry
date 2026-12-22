@@ -26,44 +26,50 @@ internal fun DataControls(state: AppState, message: (String) -> Unit) {
     val settings = state.settings
     val p = LocalPalette.current
     val session = ConnectionController.session
-    var lan by remember { mutableStateOf(false) }
     var profiles by remember { mutableStateOf(false) }
-    if (lan) LanPanel(state, message) { lan = false }
     if (profiles) ProfilesDialog(state) { profiles = false }
-    SectionLabel("Data and automation")
-    Card {
-        ToggleRow("Ultra Low Usage",
-            "Pauses traffic stats, budgets, latency tests, failover and scheduled refresh. Restarts an active connection.",
-            settings.ultraLowUsage) { low ->
-            if (session.busy) message("Wait for the connection to finish")
-            else {
-                settings.updateUltraLowUsage(low)
-                if (session.phase == Phase.Connected) session.server?.let { ConnectionController.connect(context, it, settings.mode) }
-            }
+    ToggleRow("Ultra Low Usage",
+        "Pauses traffic stats, budgets, latency tests, failover and scheduled refresh. Restarts an active connection.",
+        settings.ultraLowUsage) { low ->
+        if (session.busy) message("Wait for the connection to finish")
+        else {
+            settings.updateUltraLowUsage(low)
+            if (session.phase == Phase.Connected) session.server?.let { ConnectionController.connect(context, it, settings.mode) }
         }
-        if (!settings.ultraLowUsage) {
-            ToggleRow("Automatic failover", "Switch servers if the connection drops.", settings.autoFailover) {
-                settings.updateAutoFailover(it)
-            }
-            Spacer(Modifier.height(14.dp))
-            Text("Refresh subscriptions", style = KasraTypography.titleMedium, color = p.text)
-            Spacer(Modifier.height(10.dp))
-            val hours = listOf(0, 6, 12, 24)
-            SegmentedControl(listOf("Off", "6 h", "12 h", "24 h"), hours.indexOf(settings.subAutoRefreshHours)) {
-                settings.updateSubAutoRefreshHours(hours[it])
-            }
+    }
+    if (!settings.ultraLowUsage) {
+        ToggleRow("Automatic failover", "Switch servers if the connection drops.", settings.autoFailover) {
+            settings.updateAutoFailover(it)
         }
-        Spacer(Modifier.height(12.dp))
-        ActionButton("Connection profiles", Modifier.fillMaxWidth()) { profiles = true }
+        Spacer(Modifier.height(14.dp))
+        Text("Refresh subscriptions", style = KasraTypography.titleMedium, color = p.text)
+        Spacer(Modifier.height(10.dp))
+        val hours = listOf(0, 6, 12, 24)
+        SegmentedControl(listOf("Off", "6 h", "12 h", "24 h"), hours.indexOf(settings.subAutoRefreshHours)) {
+            settings.updateSubAutoRefreshHours(hours[it])
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    ActionButton("Connection profiles", Modifier.fillMaxWidth()) { profiles = true }
+}
+
+@Composable
+internal fun LanButton(state: AppState, message: (String) -> Unit) {
+    var lan by remember { mutableStateOf(false) }
+    if (lan) LanPanel(state, message) { lan = false }
+    Spacer(Modifier.height(12.dp))
+    ActionButton("LAN proxy addresses", Modifier.fillMaxWidth()) { lan = true }
+}
+
+@Composable
+internal fun WidgetButton(message: (String) -> Unit) {
+    val context = LocalContext.current
+    val manager = AppWidgetManager.getInstance(context)
+    if (manager.isRequestPinAppWidgetSupported) {
         Spacer(Modifier.height(8.dp))
-        ActionButton("LAN proxy addresses", Modifier.fillMaxWidth()) { lan = true }
-        val manager = AppWidgetManager.getInstance(context)
-        if (manager.isRequestPinAppWidgetSupported) {
-            Spacer(Modifier.height(8.dp))
-            ActionButton("Add home screen widget", Modifier.fillMaxWidth()) {
-                if (!manager.requestPinAppWidget(ComponentName(context, KasraWidgetProvider::class.java), null, null))
-                    message("Add KadooBerry from the home screen widget picker")
-            }
+        ActionButton("Add home screen widget", Modifier.fillMaxWidth()) {
+            if (!manager.requestPinAppWidget(ComponentName(context, KasraWidgetProvider::class.java), null, null))
+                message("Add KadooBerry from the home screen widget picker")
         }
     }
 }
@@ -128,20 +134,20 @@ internal fun BackupControls(state: AppState, message: (String) -> Unit) {
             finally { busy = false }
         }
     }
-    SectionLabel("Encrypted backup")
-    Card {
-        Hint("Move servers, subscriptions, profiles, budgets and destination rules between Windows and Android.")
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ActionButton("Save backup", Modifier.weight(1f)) { task = "Save" }
-            ActionButton("Restore", Modifier.weight(1f)) {
-                if (ConnectionController.session.active) message("Disconnect before restoring") else task = "Restore"
-            }
+    Spacer(Modifier.height(14.dp))
+    Text("Encrypted backup", style = KasraTypography.titleMedium, color = LocalPalette.current.text)
+    Spacer(Modifier.height(6.dp))
+    Hint("Move servers, subscriptions, profiles, budgets and destination rules between Android, Windows and Linux.")
+    Spacer(Modifier.height(12.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ActionButton("Save backup", Modifier.weight(1f)) { task = "Save" }
+        ActionButton("Restore", Modifier.weight(1f)) {
+            if (ConnectionController.session.active) message("Disconnect before restoring") else task = "Restore"
         }
     }
     if (task.isNotBlank()) ToolDialog("$task backup", { if (!busy) close() }) {
         val restore = task == "Restore"
-        Hint(if (restore) "Selecting a file replaces your servers, subscriptions, profiles, budgets and network settings."
+        Hint(if (restore) "Restoring replaces your saved setup and turns off TUN proxy and LAN sharing."
             else "Keep this password safe. You’ll need it to open the file on either device.")
         OutlinedTextField(password, { password = it }, label = { Text("Password") },
             modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = !busy)

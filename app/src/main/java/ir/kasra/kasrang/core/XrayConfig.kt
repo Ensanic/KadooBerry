@@ -40,24 +40,26 @@ object XrayConfig {
                 put("sniffing", sniff)
             })
         }
-        val listenAddr = if (forPing) "127.0.0.1" else "0.0.0.0"
-        inbounds.put(JSONObject().apply {
-            put("tag", "socks-in")
-            put("listen", listenAddr)
-            put("port", socksPort)
-            put("protocol", "socks")
-            put("settings", JSONObject().put("udp", true).put("auth", "noauth"))
-            put("sniffing", sniff)
-        })
-        if (!forPing) {
+        val listenAddr = if (forPing) "127.0.0.1" else settings.proxyAddress(mode)
+        if (listenAddr != null) {
             inbounds.put(JSONObject().apply {
-                put("tag", "http-in")
+                put("tag", "socks-in")
                 put("listen", listenAddr)
-                put("port", settings.proxyPort + 1)
-                put("protocol", "http")
-                put("settings", JSONObject())
+                put("port", socksPort)
+                put("protocol", "socks")
+                put("settings", JSONObject().put("udp", true).put("auth", "noauth"))
                 put("sniffing", sniff)
             })
+            if (!forPing) {
+                inbounds.put(JSONObject().apply {
+                    put("tag", "http-in")
+                    put("listen", listenAddr)
+                    put("port", settings.proxyPort + 1)
+                    put("protocol", "http")
+                    put("settings", JSONObject())
+                    put("sniffing", sniff)
+                })
+            }
         }
 
         val proxyOut = JSONObject(server.outboundJson).put("tag", "proxy")

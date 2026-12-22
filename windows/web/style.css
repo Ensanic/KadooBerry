@@ -2,7 +2,7 @@
 :root {
   color-scheme: light;
   --bg: #f3f4fa; --surface: #fff; --surface-2: #f7f8fc; --text: #13152e; --muted: #5c6080;
-  --line: #e4e6f0; --line-strong: #d4d7e5; --primary: #5146d6; --on-primary: #fff; --tonal: #ecebff;
+  --line: #e4e6f0; --line-strong: #d4d7e5; --primary: #7040cf; --on-primary: #fff; --tonal: #efe8ff;
   --track: #e9ebf4; --hover: #eef0f8; --danger: #c22f4f; --good: #0a8a6c; --warn: #b06a00;
   --shadow-sm: 0 1px 2px #1316300f;
   --shadow: 0 1px 2px #1316300d, 0 12px 30px -16px #13163033;
@@ -14,20 +14,12 @@
 :root[data-theme=dark] {
   color-scheme: dark;
   --bg: #0b0d19; --surface: #141728; --surface-2: #191d31; --text: #eef0ff; --muted: #a6aac6;
-  --line: #242840; --line-strong: #31364f; --primary: #b8b6ff; --on-primary: #17143f; --tonal: #26294f;
+  --line: #242840; --line-strong: #31364f; --primary: #c7adff; --on-primary: #17143f; --tonal: #342550;
   --track: #191c31; --hover: #1d2137; --danger: #ff9eaa; --good: #5fe0bf; --warn: #ffc46b;
   --shadow-sm: 0 1px 2px #0006;
   --shadow: 0 1px 2px #0005, 0 14px 30px -16px #000c;
   --shadow-lg: 0 40px 100px -20px #000e, 0 0 0 1px #ffffff0d;
 }
-:root[data-accent=teal] {--primary:#007465;--tonal:#d9f5ee}
-:root[data-accent=rose] {--primary:#b42954;--tonal:#fce4ee}
-:root[data-accent=purple] {--primary:#7c33be;--tonal:#f3e6ff}
-:root[data-accent=blue] {--primary:#005fb8;--tonal:#e2eeff}
-:root[data-theme=dark][data-accent=teal] {--primary:#7bdfc8;--tonal:#123a35}
-:root[data-theme=dark][data-accent=rose] {--primary:#ffadc4;--tonal:#4a2131}
-:root[data-theme=dark][data-accent=purple] {--primary:#d7adff;--tonal:#3a2850}
-:root[data-theme=dark][data-accent=blue] {--primary:#95ccff;--tonal:#18314c}
 
 * {box-sizing:border-box}
 [hidden] {display:none!important}
@@ -56,30 +48,18 @@ small {font-size:13px;font-weight:450;display:block;margin-top:3px}
 button,input,textarea,select {font:inherit;color:inherit}
 button {
   position:relative;overflow:hidden;isolation:isolate;border:0;cursor:pointer;background:transparent;
-  font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:43px;
-  padding:0 16px;border-radius:12px;-webkit-tap-highlight-color:transparent;
+  font-weight:550;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;
+  padding:0 13px;border-radius:9px;-webkit-tap-highlight-color:transparent;
   transition:background-color .2s,color .2s,box-shadow .25s,transform .25s var(--spring),opacity .2s;
 }
 button:hover {background-color:var(--hover)}
-button:active:not(:disabled) {transform:scale(.965);transition-duration:.08s}
+button:active:not(:disabled) {transform:scale(.985);transition-duration:.08s}
 button:disabled {opacity:.5;cursor:default}
-.primary {
-  background:var(--primary);color:var(--on-primary);
-  box-shadow:0 1px 0 #ffffff26 inset,0 6px 16px -8px color-mix(in oklab,var(--primary) 85%,transparent);
-}
-.primary:hover:not(:disabled) {
-  background:color-mix(in oklab,var(--primary) 90%,white);transform:translateY(-1px);
-  box-shadow:0 1px 0 #ffffff33 inset,0 12px 26px -10px color-mix(in oklab,var(--primary) 90%,transparent);
-}
+.primary {background:var(--primary);color:var(--on-primary);font-weight:600}
+.primary:hover:not(:disabled) {background:color-mix(in oklab,var(--primary) 90%,black)}
 :root[data-theme=dark] .primary:hover:not(:disabled) {background:color-mix(in oklab,var(--primary) 88%,white)}
-.primary::after {
-  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
-  background:linear-gradient(105deg,transparent 30%,#ffffff40 50%,transparent 70%);
-  transform:translateX(-120%);
-}
-.primary:hover:not(:disabled)::after {transform:translateX(120%);transition:transform .75s var(--out)}
-.secondary {background:var(--tonal);color:var(--primary)}
-.secondary:hover:not(:disabled) {background:color-mix(in oklab,var(--tonal) 82%,var(--primary));transform:translateY(-1px)}
+.secondary {background:var(--surface);color:var(--primary);box-shadow:inset 0 0 0 1px var(--line-strong)}
+.secondary:hover:not(:disabled) {background:var(--tonal);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--primary) 24%,var(--line))}
 .secondary[aria-pressed=true] {background:var(--primary);color:var(--on-primary)}
 .plain {color:var(--primary)}
 .bare {padding:0;width:38px;min-height:38px;color:var(--muted);flex-shrink:0;border-radius:11px}
@@ -95,7 +75,8 @@ button:disabled {opacity:.5;cursor:default}
 
 /* Icons */
 i {display:inline-flex;flex-shrink:0}
-i svg {width:21px;height:21px;overflow:visible}
+i svg {width:19px;height:19px;overflow:visible}
+button:not(.row,.bare) i svg {width:17px;height:17px}
 .ic svg, .ic path {transition:transform .45s var(--spring),stroke .2s,fill .2s,opacity .2s}
 .ic path {transform-box:fill-box;transform-origin:center}
 button:hover .ic-settings svg, .switch:hover .ic-settings svg {transform:rotate(90deg)}
@@ -271,20 +252,19 @@ body[data-phase=Connected] .ring.late {animation-delay:1.2s}
 .phase-swap {animation:phaseIn .5s var(--out)}
 @keyframes phaseIn {from {opacity:0;transform:translateY(8px);filter:blur(4px)}}
 .hero-copy p {max-width:88%;font-size:16px;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.actions {margin-top:26px}
-.actions button {min-height:48px;padding-inline:22px;white-space:nowrap;border-radius:14px}
+.actions {margin-top:20px}
+.actions button {min-height:40px;padding-inline:16px;white-space:nowrap;border-radius:10px}
 .actions .secondary {background:var(--surface);box-shadow:var(--shadow-sm)}
 .actions .secondary:hover:not(:disabled) {background:var(--surface);box-shadow:var(--shadow)}
 body[data-busy] #power .ic svg {animation:spin 1s linear infinite}
 
 /* Metrics */
-.metrics {display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:20px 0 28px}
-.metric {display:flex;align-items:center;gap:16px;padding:16px 18px;background:var(--surface);border-radius:20px;border:1px solid var(--line);transition:transform .35s var(--spring),box-shadow .3s,border-color .3s}
-.metric:hover {transform:translateY(-2px);box-shadow:var(--shadow);border-color:var(--line-strong)}
-.medal {display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:15px;background:var(--tonal);color:var(--primary);flex-shrink:0}
-.medal svg {width:24px;height:24px}
+.metrics {display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:14px 0 18px}
+.metric {display:flex;align-items:center;gap:12px;padding:13px 16px;background:var(--surface);border-radius:15px;border:1px solid var(--line);transition:transform .35s var(--spring),box-shadow .3s,border-color .3s}
+.medal {display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;color:var(--primary);flex-shrink:0}
+.medal svg {width:21px;height:21px}
 .metric span:not(.medal) {font-size:13px;font-weight:550;color:var(--muted)}
-.metric strong {display:block;font-size:25px;font-weight:650;letter-spacing:-.5px;font-variant-numeric:tabular-nums;transition:color .3s}
+.metric strong {display:block;font-size:22px;font-weight:650;letter-spacing:-.5px;font-variant-numeric:tabular-nums;transition:color .3s}
 .metric .bare {margin-left:auto}
 .lat-good {color:var(--good)!important} .lat-ok {color:var(--warn)!important} .lat-bad {color:var(--danger)!important}
 
@@ -304,12 +284,12 @@ button.row:hover, .list .row:hover {background:var(--surface);border-color:color
 .row:hover .badge {transform:rotate(-6deg) scale(1.06)}
 
 /* Segmented controls with sliding thumb */
-.segments {position:relative;display:flex;align-items:stretch;background:var(--track);padding:5px;border-radius:16px;gap:3px;isolation:isolate}
+.segments {position:relative;display:flex;align-items:stretch;background:var(--track);padding:4px;border-radius:12px;gap:2px;isolation:isolate}
 .segments button {flex:1;color:var(--muted);font-size:14px;padding:6px 10px;background:transparent!important;z-index:1}
 .segments button:hover:not(:disabled) {color:var(--text)}
 .segments button[aria-pressed=true] {color:var(--primary)}
 .segments:not(.has-thumb) button[aria-pressed=true] {background:var(--surface)!important}
-.thumb {position:absolute;left:0;top:0;border-radius:12px;background:var(--surface);box-shadow:0 1px 2px #0909281a,0 4px 12px -6px #09092840;z-index:0;pointer-events:none}
+.thumb {position:absolute;left:0;top:0;border-radius:9px;background:var(--surface);box-shadow:0 1px 2px #0909281a,0 4px 12px -6px #09092840;z-index:0;pointer-events:none}
 .thumb.ready {transition:transform .45s var(--spring),width .35s var(--out)}
 :root[data-theme=dark] .thumb {background:var(--surface-2);box-shadow:0 0 0 1px #ffffff10,0 6px 14px -6px #000}
 #modes {min-height:82px;padding:7px}
@@ -322,7 +302,7 @@ input:hover,textarea:hover,select:hover {border-color:var(--line-strong)}
 input::placeholder,textarea::placeholder {color:var(--muted);opacity:.8}
 input:focus,textarea:focus,select:focus {border-color:var(--primary);outline:none;box-shadow:0 0 0 4px color-mix(in oklab,var(--primary) 18%,transparent)}
 select {
-  appearance:none;padding:11px 38px 11px 13px;max-width:100%;cursor:pointer;color:var(--text);
+  appearance:none;padding:8px 34px 8px 12px;max-width:100%;cursor:pointer;color:var(--text);
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8fa8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
   background-repeat:no-repeat;background-position:right 12px center;background-size:16px;
 }
@@ -389,6 +369,23 @@ label.switch {cursor:pointer;padding:10px 0;margin:0!important;font-weight:500;b
 @keyframes float {50% {transform:translateY(-6px)}}
 .panel {transition:border-color .3s,box-shadow .3s}
 .panel:hover {border-color:var(--line-strong)}
+#settings .panel {margin-bottom:10px;border-radius:15px}
+#settings .appearance {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;padding:15px 21px}
+#settings .appearance :is(h3,.tabs) {margin:0}
+.preference {padding:0}
+.preference summary {display:flex;align-items:center;gap:14px;cursor:pointer;list-style:none;padding:13px 18px;border-radius:14px}
+.preference summary::-webkit-details-marker {display:none}
+.preference summary i {color:var(--primary);padding:3px}
+.preference summary strong {font-size:15px;font-weight:600}
+.preference summary small {display:block;color:var(--muted);font-size:13px;margin-top:2px;overflow-wrap:anywhere}
+.preference summary::after {content:"";width:7px;height:7px;flex:none;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(45deg);margin:-4px 5px 0 auto;transition:transform .2s var(--out)}
+.preference[open] summary::after {transform:translateY(4px) rotate(225deg)}
+.preference summary:hover strong,.preference[open] strong {color:var(--primary)}
+.preference-body {margin:0 22px;padding:14px 0 20px;border-top:1px solid var(--line)}
+.preference-body > .tools:first-child {margin-top:0}
+@media (prefers-reduced-motion:no-preference) {
+  .preference[open] .preference-body {animation:enter .25s var(--out)}
+}
 .panel input,.panel select {background:var(--bg)}
 .panel .tools label {min-width:120px;font-weight:500}
 .panel form > button {margin-top:16px}
@@ -396,7 +393,7 @@ label.switch {cursor:pointer;padding:10px 0;margin:0!important;font-weight:500;b
 .about .logo {flex-shrink:0;color:var(--text)}
 .about p + p {margin-top:8px}
 .tabs {width:fit-content;margin:6px 0 26px}
-.tabs button {min-width:110px;padding-inline:18px;white-space:nowrap}
+.tabs button {min-width:94px;padding-inline:13px;white-space:nowrap}
 .panel .tabs {margin:18px 0 0}
 .panel .tools,#split form {margin:18px 0 10px}
 .pane {animation:enter .4s var(--out)}
@@ -473,11 +470,11 @@ pre {
   .hero-copy {width:72%;padding:22px}
   .hero-copy p {max-width:70%;font-size:14px}
   .actions {gap:6px;margin-top:20px}
-  .actions button {padding-inline:14px;min-height:42px}
+  .actions button {padding-inline:12px;min-height:38px}
   .actions .ic {display:none}
   .metrics {gap:10px;padding:16px 0 22px}
   .metric {padding:12px;gap:12px}
-  .medal {width:40px;height:40px;border-radius:13px}
+  .medal {width:22px;height:22px}
   .metric strong {font-size:21px}
   .list .row {gap:5px}
   .hero-copy h2 {max-width:85%;font-size:28px}

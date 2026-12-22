@@ -75,6 +75,40 @@ class ScreenTest {
         compose.onNodeWithText("Appearance").assertIsDisplayed()
     }
 
+    @Test fun appearanceAndSettingsGroups() {
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Accent color").assertDoesNotExist()
+        compose.onNodeWithText("Dark").performClick().assertIsSelected()
+        capture("settings-dark")
+        compose.onNodeWithText("System").performClick().assertIsSelected()
+        compose.onNodeWithText("Light").performClick().assertIsSelected()
+        compose.onNodeWithText("Start & stop").performClick()
+        compose.onNodeWithText("15 min").performClick()
+        compose.runOnIdle { assertEquals(15, state.settings.timerMinutes) }
+        compose.onNodeWithText("Stop after 15 min", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Start & stop").performClick()
+        compose.onNodeWithText("Disconnect timer").assertDoesNotExist()
+        compose.onNodeWithText("Proxy access").performScrollTo().performClick()
+        compose.onNodeWithText("Share TUN proxy on LAN").assertDoesNotExist()
+        compose.onNodeWithText("Proxy in TUN mode").performScrollTo().performClick()
+        compose.onNodeWithText("Share TUN proxy on LAN").performScrollTo().assertIsOff().performClick()
+        compose.onNodeWithText("Share in Local proxy mode").performScrollTo().assertIsOff()
+        compose.onNodeWithText("Proxy in TUN mode").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(false, state.settings.tunLan) }
+        compose.onNodeWithText("Proxy access").performScrollTo().performClick()
+        for ((title, control) in listOf(
+            "Data & automation" to "Ultra Low Usage",
+            "Android controls" to "Quick Settings",
+            "DNS & network" to "DNS server",
+            "Latency tests" to "HTTPS request",
+            "Backups & security" to "Save backup"
+        )) {
+            compose.onNodeWithText(title).performScrollTo().performClick()
+            compose.onNodeWithText(control).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(title).performScrollTo().performClick()
+        }
+    }
+
     @Test fun profileBudgetAndRoutePreview() {
         compose.runOnIdle {
             state.servers.add(first)

@@ -298,6 +298,10 @@ impl Desktop {
                 next.servers = payload.servers;
                 next.selected = payload.selected;
                 next.preferences = payload.preferences;
+                // Restoring another device's backup cannot grant LAN access here.
+                next.preferences.tun_proxy = false;
+                next.preferences.tun_lan = false;
+                next.preferences.local_lan = false;
                 next.profiles = payload.profiles;
                 next.budgets = payload.budgets;
                 if next.current().is_err() {
@@ -437,6 +441,7 @@ impl Desktop {
                     || previous.block_quic != preferences.block_quic
                     || previous.verbose != preferences.verbose
                     || previous.dns != preferences.dns
+                    || previous.proxy_address() != preferences.proxy_address()
                     || previous.port != preferences.port
                     || previous.ultra_low_usage != preferences.ultra_low_usage
                     || previous.system_proxy != preferences.system_proxy

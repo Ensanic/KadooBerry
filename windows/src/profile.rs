@@ -229,10 +229,12 @@ pub struct Preferences {
     pub login: bool,
     pub tray: bool,
     pub timer: u16,
-    pub accent: String,
     pub url_test: bool,
     pub ping_url: String,
     pub tun: bool,
+    pub tun_proxy: bool,
+    pub tun_lan: bool,
+    pub local_lan: bool,
     pub port: u16,
     pub theme: String,
     pub ultra_low_usage: bool,
@@ -240,6 +242,25 @@ pub struct Preferences {
     pub auto_failover: bool,
     pub sub_auto_refresh_hours: u16,
     pub rules: Rules,
+}
+
+impl Preferences {
+    pub fn proxy_address(&self) -> Option<std::net::Ipv4Addr> {
+        use std::net::Ipv4Addr;
+        if self.tun && !self.tun_proxy {
+            return None;
+        }
+        let shared = if self.tun {
+            self.tun_lan
+        } else {
+            self.local_lan
+        };
+        Some(if shared {
+            Ipv4Addr::UNSPECIFIED
+        } else {
+            Ipv4Addr::LOCALHOST
+        })
+    }
 }
 
 impl Default for Preferences {
@@ -253,10 +274,12 @@ impl Default for Preferences {
             login: false,
             tray: false,
             timer: 0,
-            accent: "indigo".into(),
             url_test: false,
             ping_url: "https://www.gstatic.com/generate_204".into(),
             tun: false,
+            tun_proxy: false,
+            tun_lan: false,
+            local_lan: false,
             port: 10808,
             theme: "system".into(),
             ultra_low_usage: false,

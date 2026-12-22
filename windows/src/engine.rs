@@ -10,7 +10,7 @@ use std::{
     collections::VecDeque,
     fs,
     io::{BufRead, BufReader, Write},
-    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
+    net::{Ipv4Addr, TcpListener},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
@@ -43,13 +43,14 @@ fn configure_hidden(cmd: &mut Command, new_group: bool) -> &mut Command {
     cmd
 }
 
-fn config(server: &Server, prefs: &Preferences, lan: bool, stats_port: Option<u16>) -> Value {
+fn config(server: &Server, prefs: &Preferences, stats_port: Option<u16>) -> Value {
     let p = prefs.port;
-    let listen = if lan { "0.0.0.0" } else { "127.0.0.1" };
-    let mut inbounds = vec![
-        json!({"tag":"socks","listen":listen,"port":p,"protocol":"socks","settings":{"udp":true}}),
-        json!({"tag":"http","listen":listen,"port":p+1,"protocol":"http","settings":{}}),
-    ];
+    let mut inbounds = Vec::new();
+    if let Some(listen) = prefs.proxy_address() {
+        inbounds.push(json!({"tag":"socks","listen":listen,"port":p,"protocol":"socks","settings":{"udp":true}}));
+        inbounds
+            .push(json!({"tag":"http","listen":listen,"port":p+1,"protocol":"http","settings":{}}));
+    }
     if let Some(api_port) = stats_port {
         inbounds.push(json!({
             "tag":"api-in","listen":"127.0.0.1","port":api_port,
@@ -374,15 +375,15 @@ impl Engine {
         server: &Server,
         prefs: &Preferences,
     ) -> Result<(), String> {
-        self.start_with_listen(folder, server, prefs, true)
+        self.start_core(folder, server, prefs, true)
     }
 
-    fn start_with_listen(
+    fn start_core(
         &mut self,
         folder: &Path,
         server: &Server,
         prefs: &Preferences,
-        lan: bool,
+        regular_session: bool,
     ) -> Result<(), String> {
         let exe = std::env::current_exe()
             .map_err(|e| e.to_string())?
@@ -408,17 +409,16 @@ impl Engine {
         }
         self.stop(false);
         self.failed = true;
-        let bind_ip = if lan {
-            Ipv4Addr::UNSPECIFIED
+        let guards = if let Some(bind_ip) = prefs.proxy_address() {
+            let bind = |port| {
+                TcpListener::bind((bind_ip, port))
+                    .map_err(|_| format!("Port {port} is already in use."))
+            };
+            Some((bind(prefs.port)?, bind(prefs.port + 1)?))
         } else {
-            Ipv4Addr::LOCALHOST
+            None
         };
-        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, prefs.port));
-        let guard_socks = TcpListener::bind((bind_ip, prefs.port))
-            .map_err(|_| format!("Port {} is already in use.", prefs.port))?;
-        let guard_http = TcpListener::bind((bind_ip, prefs.port + 1))
-            .map_err(|_| format!("Port {} is already in use.", prefs.port + 1))?;
-        let stats_port = if lan && !prefs.ultra_low_usage {
+        let stats_port = if regular_session && !prefs.ultra_low_usage {
             TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
                 .ok()
                 .and_then(|s| s.local_addr().ok())
@@ -426,9 +426,9 @@ impl Engine {
         } else {
             None
         };
-        drop((guard_socks, guard_http));
-        let bytes = serde_json::to_vec(&config(server, prefs, lan, stats_port))
-            .map_err(|e| e.to_string())?;
+        drop(guards);
+        let bytes =
+            serde_json::to_vec(&config(server, prefs, stats_port)).map_err(|e| e.to_string())?;
         let mut cmd = Command::new(&exe);
         cmd.current_dir(exe.parent().unwrap())
             .env("XRAY_LOCATION_ASSET", &assets)
@@ -439,8 +439,14 @@ impl Engine {
         let mut child = configure_hidden(&mut cmd, true)
             .spawn()
             .map_err(|e| format!("Xray could not start. {e}"))?;
-        read_log(child.stdout.take().unwrap(), self.logs.clone());
-        read_log(child.stderr.take().unwrap(), self.logs.clone());
+        // Each launch gets its own signal. A TUN-only session has no proxy port to probe.
+        let (ready, started) = std::sync::mpsc::channel();
+        read_log(
+            child.stdout.take().unwrap(),
+            self.logs.clone(),
+            ready.clone(),
+        );
+        read_log(child.stderr.take().unwrap(), self.logs.clone(), ready);
         // Write the configuration to the child's private pipe, never a command-line argument.
         if child.stdin.take().unwrap().write_all(&bytes).is_err() {
             terminate(&mut child);
@@ -456,12 +462,12 @@ impl Engine {
                 }
                 Ok(None) => {}
             }
-            if TcpStream::connect_timeout(&addr, Duration::from_millis(100)).is_ok() {
+            if started.try_recv().is_ok() {
                 break;
             }
             if Instant::now() >= deadline {
                 terminate(&mut child);
-                return Err("Xray did not open the local port. Check the log.".into());
+                return Err("Xray did not finish starting. Check the log.".into());
             }
             thread::sleep(Duration::from_millis(80));
         }
@@ -477,7 +483,7 @@ impl Engine {
         self.since = Some(Instant::now());
         self.timeout = (prefs.timer > 0).then(|| Duration::from_secs(u64::from(prefs.timer) * 60));
         self.failed = false;
-        if lan && prefs.system_proxy && !prefs.tun {
+        if regular_session && prefs.system_proxy && !prefs.tun {
             match system::SystemProxy::enable(prefs.port + 1) {
                 Ok(proxy) => self.system_proxy = Some(proxy),
                 Err(e) => self.record(format!("System proxy error: {e}")),
@@ -512,9 +518,16 @@ fn append(logs: &Mutex<VecDeque<String>>, line: String) {
     lines.push_back(line);
 }
 
-fn read_log(input: impl std::io::Read + Send + 'static, logs: Arc<Mutex<VecDeque<String>>>) {
+fn read_log(
+    input: impl std::io::Read + Send + 'static,
+    logs: Arc<Mutex<VecDeque<String>>>,
+    ready: std::sync::mpsc::Sender<()>,
+) {
     thread::spawn(move || {
         for line in BufReader::new(input).lines().map_while(Result::ok) {
+            if line.contains("core: Xray ") && line.trim_end().ends_with(" started") {
+                let _ = ready.send(());
+            }
             append(&logs, line.chars().take(1000).collect());
         }
     });
@@ -558,6 +571,53 @@ impl Drop for Engine {
 mod tests {
     use super::*;
     #[test]
+    fn proxy_access_requires_explicit_consent_for_each_mode() {
+        let server = crate::profile::parse("socks5://example.invalid:1080")
+            .unwrap()
+            .remove(0);
+        // Migrating profiles created before the proxy switches must close LAN ports.
+        let mut prefs: Preferences =
+            serde_json::from_str(r#"{"tun":true,"accent":"teal"}"#).unwrap();
+        assert!(prefs.proxy_address().is_none());
+        prefs.tun = false;
+        assert_eq!(prefs.proxy_address(), Some(Ipv4Addr::LOCALHOST));
+        for tun in [false, true] {
+            for tun_proxy in [false, true] {
+                for tun_lan in [false, true] {
+                    for local_lan in [false, true] {
+                        let prefs = Preferences {
+                            tun,
+                            tun_proxy,
+                            tun_lan,
+                            local_lan,
+                            ..Default::default()
+                        };
+                        let cfg = config(&server, &prefs, Some(18080));
+                        let inputs = cfg["inbounds"].as_array().unwrap();
+                        let lookup = |tag: &str| inputs.iter().find(|item| item["tag"] == tag);
+                        assert_eq!(lookup("tun").is_some(), tun);
+                        assert_eq!(lookup("api-in").unwrap()["listen"], "127.0.0.1");
+                        assert!(cfg.get("stats").is_some());
+                        let shared = if tun { tun_lan } else { local_lan };
+                        for (tag, port) in [("socks", 10808), ("http", 10809)] {
+                            if tun && !tun_proxy {
+                                assert!(lookup(tag).is_none());
+                            } else {
+                                let input = lookup(tag).unwrap();
+                                assert_eq!(
+                                    input["listen"],
+                                    if shared { "0.0.0.0" } else { "127.0.0.1" }
+                                );
+                                assert_eq!(input["port"], port);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn bypass_precedes_proxy_and_includes_both_families() {
         let server = crate::profile::parse("socks5://example.invalid:1080")
             .unwrap()
@@ -565,21 +625,7 @@ mod tests {
         let mut prefs = Preferences::default();
         prefs.rules.countries.insert("DE".into());
         prefs.rules.networks.insert("2001:db8::/32".into());
-        let cfg = config(&server, &prefs, true, None);
-        let inbounds = cfg["inbounds"].as_array().unwrap();
-        assert_eq!(inbounds[0]["listen"], "0.0.0.0");
-        assert_eq!(inbounds[1]["listen"], "0.0.0.0");
-        let mut tun_prefs = prefs.clone();
-        tun_prefs.tun = true;
-        let tun_cfg = config(&server, &tun_prefs, true, Some(18080));
-        let tun_inbounds = tun_cfg["inbounds"].as_array().unwrap();
-        assert_eq!(tun_inbounds[0]["tag"], "socks");
-        assert_eq!(tun_inbounds[0]["listen"], "0.0.0.0");
-        assert_eq!(tun_inbounds[1]["tag"], "http");
-        assert_eq!(tun_inbounds[1]["listen"], "0.0.0.0");
-        assert_eq!(tun_inbounds[2]["tag"], "api-in");
-        assert_eq!(tun_inbounds[3]["tag"], "tun");
-        assert!(tun_cfg.get("stats").is_some());
+        let cfg = config(&server, &prefs, None);
         let rules = cfg["routing"]["rules"].as_array().unwrap();
         assert_eq!(cfg["routing"]["domainStrategy"], "IPOnDemand");
         assert_eq!(rules[2]["ip"], json!(["geoip:de", "2001:db8::/32"]));
@@ -598,18 +644,18 @@ mod tests {
         separate.rules.bypass_apps.insert("chrome.exe".into());
         separate.rules.only_apps.insert("discord.exe".into());
         separate.rules.only_listed = false;
-        let bypass_cfg = config(&server, &separate, true, None).to_string();
+        let bypass_cfg = config(&server, &separate, None).to_string();
         assert!(bypass_cfg.contains("chrome"));
         assert!(!bypass_cfg.contains("discord"));
         assert!(bypass_cfg.contains("doubleclick.net"));
         separate.rules.only_listed = true;
-        let only_cfg = config(&server, &separate, true, None).to_string();
+        let only_cfg = config(&server, &separate, None).to_string();
         assert!(only_cfg.contains("discord"));
         assert!(!only_cfg.contains("chrome"));
         separate.rules.ip_enabled = false;
         separate.rules.domains_enabled = false;
         separate.rules.apps_enabled = false;
-        let off_cfg = config(&server, &separate, true, None).to_string();
+        let off_cfg = config(&server, &separate, None).to_string();
         assert!(!off_cfg.contains("geoip:de"));
         assert!(!off_cfg.contains("domain:example.com"));
         assert!(!off_cfg.contains("doubleclick.net"));
@@ -629,7 +675,7 @@ pub fn delay(folder: &Path, server: &Server, prefs: &Preferences) -> Result<u64,
         ipv6: prefs.ipv6,
         ..Default::default()
     };
-    engine.start_with_listen(folder, server, &test, false)?;
+    engine.start_core(folder, server, &test, false)?;
     let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{}", port + 1))
         .map_err(|_| "Invalid proxy port.")?;
     let client = reqwest::blocking::Client::builder()
@@ -710,7 +756,7 @@ mod integration {
                 )
                 .unwrap();
         });
-        let mut sock = TcpStream::connect(("127.0.0.1", port + 1)).unwrap();
+        let mut sock = std::net::TcpStream::connect(("127.0.0.1", port + 1)).unwrap();
         sock.set_read_timeout(Some(Duration::from_secs(6))).unwrap();
         sock.write_all(
             b"GET http://8.8.8.8/check HTTP/1.1\r\nHost: 8.8.8.8\r\nConnection: close\r\n\r\n",

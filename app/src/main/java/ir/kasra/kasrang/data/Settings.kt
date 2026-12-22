@@ -41,12 +41,31 @@ class Settings(context: Context) {
 
     var theme by mutableStateOf(ThemeMode.valueOf(prefs.getString("theme", "DEFAULT")!!))
         private set
-    var accentIndex by mutableStateOf(prefs.getInt("accent", 8))
-        private set
     var pingMethod by mutableStateOf(PingMethod.valueOf(prefs.getString("pingMethod", "URL_TEST")!!))
         private set
     var pingUrl by mutableStateOf(prefs.getString("pingUrl", "https://www.gstatic.com/generate_204")!!)
         private set
+    var tunProxy by mutableStateOf(prefs.getBoolean("tunProxy", false))
+        private set
+    var tunLan by mutableStateOf(tunProxy && prefs.getBoolean("tunLan", false))
+        private set
+    var localLan by mutableStateOf(prefs.getBoolean("localLan", false))
+        private set
+
+    fun proxyAddress(mode: ConnMode): String? = when {
+        mode == ConnMode.TUN && !tunProxy -> null
+        if (mode == ConnMode.TUN) tunLan else localLan -> "0.0.0.0"
+        else -> "127.0.0.1"
+    }
+
+    fun updateProxyAccess(tunProxy: Boolean, tunLan: Boolean, localLan: Boolean) {
+        this.tunProxy = tunProxy
+        this.tunLan = tunProxy && tunLan
+        this.localLan = localLan
+        prefs.edit().putBoolean("tunProxy", tunProxy)
+            .putBoolean("tunLan", this.tunLan).putBoolean("localLan", localLan).apply()
+    }
+
     var proxyPort by mutableStateOf(prefs.getInt("proxyPort", 10808))
         private set
     var dnsServer by mutableStateOf(prefs.getString("dns", "1.1.1.1")!!)
@@ -109,7 +128,6 @@ class Settings(context: Context) {
         }
 
     fun updateTheme(v: ThemeMode) { theme = v; prefs.edit().putString("theme", v.name).apply() }
-    fun updateAccent(v: Int) { accentIndex = v; prefs.edit().putInt("accent", v).apply() }
     fun updatePingMethod(v: PingMethod) { pingMethod = v; prefs.edit().putString("pingMethod", v.name).apply() }
     fun updatePingUrl(v: String) { pingUrl = v; prefs.edit().putString("pingUrl", v).apply() }
     fun updateProxyPort(v: Int) { proxyPort = v; prefs.edit().putInt("proxyPort", v).apply() }

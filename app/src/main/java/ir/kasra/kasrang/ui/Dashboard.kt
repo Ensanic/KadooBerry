@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.outlined.Delete
@@ -213,7 +216,20 @@ internal fun Dashboard(state: AppState, server: ServerConfig?, running: Boolean)
             Text(if (last == null) "Waiting for traffic" else
                 "Session  ↓ ${formatBytes(last.downBytes)}   ↑ ${formatBytes(last.upBytes)}\nPeak  ↓ ${formatBytes(graph.peakDownBps)}/s   ↑ ${formatBytes(graph.peakUpBps)}/s",
                 style = KasraTypography.bodySmall, color = p.muted)
-            SegmentedControl(listOf("1 min", "5 min", "Session"), range) { range = it }
+            Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.Center) {
+                listOf("1 min", "5 min", "Session").forEachIndexed { index, label ->
+                    val active = index == range
+                    Box(
+                        Modifier.weight(1f).selectable(active, role = Role.Tab) { range = index }
+                            .heightIn(min = 48.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(label, color = if (active) p.accent else p.muted, style = KasraTypography.labelMedium,
+                            modifier = Modifier.background(if (active) p.tonal else Color.Transparent, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 6.dp))
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(18.dp))
     }

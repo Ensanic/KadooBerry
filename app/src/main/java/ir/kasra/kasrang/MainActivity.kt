@@ -200,7 +200,7 @@ class MainActivity : ComponentActivity() {
         BackHandler(detail != null || tab != Tab.Home) {
             if (detail != null) goBack() else tab = Tab.Home
         }
-        KasraTheme(state.settings.theme, state.settings.accentIndex) {
+        KasraTheme(state.settings.theme) {
             val dark = LocalPalette.current.dark
             LaunchedEffect(dark) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)

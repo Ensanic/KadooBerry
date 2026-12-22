@@ -62,6 +62,7 @@ import ir.kasra.kasrang.data.ServerConfig
 import kotlinx.coroutines.delay
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     state: AppState,
@@ -103,9 +104,9 @@ fun HomeScreen(
             ToolbarButton(Icons.Outlined.Terminal, "Open log", onClick = onLog)
             ToolbarButton(Icons.Rounded.Add, "Import servers", onClick = onImportClick)
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(12.dp))
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
                 .background(if (running) lerp(p.card, p.success, .14f) else p.tonal)
                 .semantics { liveRegion = LiveRegionMode.Polite },
         ) {
@@ -123,40 +124,37 @@ fun HomeScreen(
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = p.muted, style = KasraTypography.bodyMedium,
                 )
-            }
-            Spacer(Modifier.height(14.dp))
-            RouteLandscape(running)
-        }
-        Spacer(Modifier.height(14.dp))
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ActionButton(
-                when {
-                    running -> "Disconnect"
-                    paused -> "Resume"
-                    session.busy -> phase.title + "…"
-                    server == null -> "Import server"
-                    phase == Phase.Failed -> "Try again"
-                    else -> "Connect"
-                },
-                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                icon = when {
-                    paused -> Icons.Rounded.PlayArrow
-                    server == null -> Icons.Rounded.Add
-                    else -> Icons.Rounded.PowerSettingsNew
-                },
-                primary = true, enabled = !session.busy,
-                onClick = if (server == null) onImportClick else onToggleConnect,
-            )
-            if (running || paused) {
-                ActionButton(
-                    if (running) "Pause" else "Disconnect",
-                    modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                    icon = if (running) Icons.Rounded.Pause else Icons.Rounded.PowerSettingsNew,
-                ) {
-                    if (running) pauseDialog = true else ConnectionController.control(context, ConnectionController.DISCONNECT)
+                Spacer(Modifier.height(10.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton(
+                        when {
+                            running -> "Disconnect"
+                            paused -> "Resume"
+                            session.busy -> phase.title + "…"
+                            server == null -> "Import server"
+                            phase == Phase.Failed -> "Try again"
+                            else -> "Connect"
+                        },
+                        icon = when {
+                            paused -> Icons.Rounded.PlayArrow
+                            server == null -> Icons.Rounded.Add
+                            else -> Icons.Rounded.PowerSettingsNew
+                        },
+                        primary = true, enabled = !session.busy,
+                        onClick = if (server == null) onImportClick else onToggleConnect,
+                    )
+                    if (running || paused) {
+                        ActionButton(
+                            if (running) "Pause" else "Disconnect",
+                            icon = if (running) Icons.Rounded.Pause else Icons.Rounded.PowerSettingsNew,
+                        ) {
+                            if (running) pauseDialog = true else ConnectionController.control(context, ConnectionController.DISCONNECT)
+                        }
+                    }
                 }
             }
+            Spacer(Modifier.height(4.dp))
+            RouteLandscape(running)
         }
         session.resumeAtMs?.takeIf { paused }?.let { Countdown(it) }
         if (phase == Phase.Failed) {
@@ -167,7 +165,7 @@ fun HomeScreen(
                 Icons.Outlined.NotificationsOff) { Notifications.openSettings(context) }
         }
         Row(
-            Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 22.dp),
+            Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Metric(Modifier.weight(1f), Icons.Outlined.AccessTime, "Duration") {
@@ -195,6 +193,13 @@ fun HomeScreen(
             state.settings.updateMode(ConnMode.entries[it])
             if (state.settings.pinnedNotification) Notifications.pinned(context)
         }
+        val settings = state.settings
+        settings.proxyAddress(mode)?.let { host ->
+            val access = if (host == "0.0.0.0") "LAN sharing on" else "This device only"
+            Spacer(Modifier.height(8.dp))
+            Text("$access · SOCKS5 ${settings.proxyPort} · HTTP ${settings.proxyPort + 1}",
+                color = p.muted, style = KasraTypography.bodySmall)
+        }
     }
 }
 
@@ -203,7 +208,7 @@ fun HomeScreen(
 private fun RouteLandscape(connected: Boolean) {
     val p = LocalPalette.current
     val ink = if (connected) p.success else p.accent
-    Box(Modifier.fillMaxWidth().height(107.dp).drawWithCache {
+    Box(Modifier.fillMaxWidth().height(84.dp).drawWithCache {
         val w = size.width
         val h = size.height
         fun ridge(vararg points: Pair<Float, Float>) = Path().apply {

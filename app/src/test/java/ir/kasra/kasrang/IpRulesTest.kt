@@ -86,30 +86,43 @@ class IpRulesTest {
         assertFalse(test.contains("geoip:de"))
     }
 
-    @Test fun tunAvoidsNetlinkAndExposesLanProxiesInAllModes() {
+    @Test fun proxyListenersArePrivateByDefaultAndLanIsOptInPerMode() {
         val app = RuntimeEnvironment.getApplication()
         val settings = Settings(app)
-        for (mode in ConnMode.entries) {
-            val config = JSONObject(XrayConfig.build(testServer("Home"), settings, mode))
-            val inbounds = config.getJSONArray("inbounds")
-            val byTag = (0 until inbounds.length()).associate {
-                val obj = inbounds.getJSONObject(it)
-                obj.getString("tag") to obj
-            }
-            val socks = requireNotNull(byTag["socks-in"])
-            val http = requireNotNull(byTag["http-in"])
-            assertEquals("0.0.0.0", socks.getString("listen"))
-            assertEquals(settings.proxyPort, socks.getInt("port"))
-            assertEquals("0.0.0.0", http.getString("listen"))
-            assertEquals(settings.proxyPort + 1, http.getInt("port"))
-            if (mode == ConnMode.TUN) {
-                val tunSettings = requireNotNull(byTag["tun"]).getJSONObject("settings")
-                assertEquals("kasrang0", tunSettings.getString("name"))
-                assertFalse(tunSettings.has("autoSystemRoutingTable"))
-                assertFalse(tunSettings.has("gateway"))
-                assertFalse(tunSettings.has("dns"))
-            } else {
-                assertNull(byTag["tun"])
+        assertNull(settings.proxyAddress(ConnMode.TUN))
+        assertEquals("127.0.0.1", settings.proxyAddress(ConnMode.LOCAL_PROXY))
+        val flags = listOf(false, true)
+        for (tun in flags) for (shareTun in flags) for (shareLocal in flags) {
+            settings.updateProxyAccess(tun, shareTun, shareLocal)
+            assertEquals(tun && shareTun, Settings(app).tunLan)
+            for (mode in ConnMode.entries) {
+                val config = JSONObject(XrayConfig.build(testServer("Home"), settings, mode))
+                val inbounds = config.getJSONArray("inbounds")
+                val byTag = (0 until inbounds.length()).associate {
+                    val obj = inbounds.getJSONObject(it)
+                    obj.getString("tag") to obj
+                }
+                if (mode == ConnMode.TUN) {
+                    val tunSettings = requireNotNull(byTag["tun"]).getJSONObject("settings")
+                    assertEquals("kasrang0", tunSettings.getString("name"))
+                    assertFalse(tunSettings.has("autoSystemRoutingTable"))
+                    assertFalse(tunSettings.has("gateway"))
+                    assertFalse(tunSettings.has("dns"))
+                } else {
+                    assertNull(byTag["tun"])
+                }
+                if (mode == ConnMode.TUN && !tun) {
+                    assertEquals(setOf("tun"), byTag.keys)
+                    continue
+                }
+                val shared = if (mode == ConnMode.TUN) shareTun else shareLocal
+                val address = if (shared) "0.0.0.0" else "127.0.0.1"
+                val socks = requireNotNull(byTag["socks-in"])
+                val http = requireNotNull(byTag["http-in"])
+                assertEquals(address, socks.getString("listen"))
+                assertEquals(settings.proxyPort, socks.getInt("port"))
+                assertEquals(address, http.getString("listen"))
+                assertEquals(settings.proxyPort + 1, http.getInt("port"))
             }
         }
         val pingConfig = JSONObject(XrayConfig.build(testServer("Home"), settings, ConnMode.TUN, forPing = true))

@@ -188,6 +188,8 @@ class AppState(context: Context) {
             if (p.has("timer")) settings.updateTimer(p.getInt("timer"))
             if (p.has("pingUrl")) settings.updatePingUrl(p.getString("pingUrl"))
             if (p.has("tun")) settings.updateMode(if (p.getBoolean("tun")) ir.kasra.kasrang.data.ConnMode.TUN else ir.kasra.kasrang.data.ConnMode.LOCAL_PROXY)
+            // Backups must never grant permission to expose a proxy.
+            settings.updateProxyAccess(false, false, false)
             if (p.has("port")) settings.updateProxyPort(p.getInt("port"))
             if (p.has("ultraLowUsage")) settings.updateUltraLowUsage(p.getBoolean("ultraLowUsage"))
             if (p.has("autoFailover")) settings.updateAutoFailover(p.getBoolean("autoFailover"))

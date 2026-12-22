@@ -256,26 +256,62 @@
       </section>
 
       <section id="settings" hidden>
-        <div class="panel">
+        <div class="panel appearance">
           <h3><i data-icon="palette"></i>Appearance</h3>
-          <div class="tools"><label for="accent">Accent</label><select id="accent"><option value="indigo">Indigo</option><option value="teal">Teal</option><option value="blue">Ocean</option><option value="rose">Rose</option><option value="purple">Violet</option></select></div>
           <div class="segments tabs"><button data-theme-choice="system"><i data-icon="monitor"></i>System</button><button data-theme-choice="light"><i data-icon="sun"></i>Light</button><button data-theme-choice="dark"><i data-icon="moon"></i>Dark</button></div>
         </div>
-        <div class="panel">
-          <h3><i data-icon="signal"></i>Data and automation</h3>
-          <label class="tools switch"><input type="checkbox" id="ultraLowUsage">Ultra Low Usage</label>
+        <details class="panel preference">
+          <summary>
+            <i data-icon="power"></i>
+            <span><strong>Start &amp; stop</strong><small><span id="session-summary"></span></small></span>
+          </summary>
+          <div class="preference-body">
+            <label class="tools switch"><input type="checkbox" id="autoConnect">Connect when KadooBerry opens</label>
+          <label class="tools switch"><input type="checkbox" id="login">Open at sign-in</label>
+          <label class="tools switch"><input type="checkbox" id="tray">Keep running in the tray when closed</label>
+          <div class="tools"><label for="timer">Disconnect timer</label><select id="timer"><option value="0">Off</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option></select></div>
+          <p class="note">The timer resets when you connect or resume. Traffic may go directly when it ends.</p>
+          </div>
+        </details>
+        <details class="panel preference">
+          <summary>
+            <i data-icon="refresh"></i>
+            <span><strong>Data &amp; automation</strong><small><span id="data-summary"></span></small></span>
+          </summary>
+          <div class="preference-body">
+            <label class="tools switch"><input type="checkbox" id="ultraLowUsage">Ultra Low Usage</label>
           <p class="note">Pauses speed tracking, budgets, latency tests, failover and scheduled refresh. Changing this setting restarts an active connection.</p>
           <label class="tools switch"><input type="checkbox" id="autoFailover">Switch servers if the connection drops</label>
           <div class="tools"><label for="subAutoRefreshHours">Refresh subscriptions</label>
             <select id="subAutoRefreshHours"><option value="0">Manually</option><option value="6">Every 6 hours</option><option value="12">Every 12 hours</option><option value="24">Daily</option></select>
           </div>
-          <label class="tools switch"><input type="checkbox" id="systemProxy">Use Windows system proxy in local proxy mode</label>
-        </div>
-        <div class="panel">
-          <h3><i data-icon="router"></i>Network</h3>
-          <p>Listens on all interfaces (0.0.0.0 / LAN) in both TUN and local proxy modes. HTTP uses the next port after SOCKS5.</p>
-          <form id="port-form">
-            <div class="tools"><label for="port">SOCKS5 port</label><input id="port" type="number" min="1024" max="65534" required></div>
+          </div>
+        </details>
+        <details class="panel preference">
+          <summary>
+            <i data-icon="router"></i>
+            <span><strong>Proxy access</strong><small><span id="proxy-summary"></span></small></span>
+          </summary>
+          <div class="preference-body">
+            <p class="note">LAN sharing has no password and listens on all IPv4 interfaces. Use only on a trusted network. Changes to the active proxy reconnect your session.</p>
+            <label class="tools switch"><input type="checkbox" id="tunProxy">Run SOCKS5 and HTTP in TUN mode</label>
+            <label class="tools switch" id="tun-lan-row" hidden><input type="checkbox" id="tunLan">Share TUN proxy on LAN</label>
+            <label class="tools switch"><input type="checkbox" id="localLan">Share in Local proxy mode</label>
+            <label class="tools switch"><input type="checkbox" id="systemProxy">Use Windows system proxy in local proxy mode</label>
+            <form id="proxy-port-form">
+              <div class="tools"><label for="port">SOCKS5 port</label><input id="port" type="number" min="1024" max="65534" required></div>
+              <p class="note" id="http-port"></p>
+              <button class="primary" id="save-proxy-port">Save port</button>
+            </form>
+          </div>
+        </details>
+        <details class="panel preference">
+          <summary>
+            <i data-icon="globe"></i>
+            <span><strong>Network &amp; latency</strong><small><span id="dns-summary"></span></small></span>
+          </summary>
+          <div class="preference-body">
+            <form id="port-form">
             <div class="tools"><label for="dns">DNS server</label><input id="dns" required></div>
             <div class="tools"><label for="method">Latency test</label><select id="method"><option value="tcp">TCP connection</option><option value="url">URL through server</option></select></div>
             <div class="tools"><label for="url">Test URL</label><input id="url" type="url" required></div>
@@ -284,20 +320,18 @@
             <label class="tools switch"><input type="checkbox" id="verbose">Detailed activity log</label>
             <button class="primary" id="save-port">Save</button>
           </form>
-        </div>
-        <div class="panel">
-          <h3><i data-icon="clock"></i>Behavior</h3>
-          <label class="tools switch"><input type="checkbox" id="autoConnect">Connect when KadooBerry opens</label>
-          <label class="tools switch"><input type="checkbox" id="login">Open at sign-in</label>
-          <label class="tools switch"><input type="checkbox" id="tray">Keep running in the tray when closed</label>
-          <div class="tools"><label for="timer">Disconnect timer</label><select id="timer"><option value="0">Off</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option></select></div>
-          <p class="note">Starts on each connection or resume. Traffic can go directly after the timer ends.</p>
-        </div>
-        <div class="panel">
-          <h3>Encrypted backup</h3>
-          <p>Move servers, subscriptions, routing rules, profiles and budgets between Android, Windows and Linux.</p>
+          </div>
+        </details>
+        <details class="panel preference">
+          <summary>
+            <i data-icon="shield"></i>
+            <span><strong>Encrypted backup</strong><small>Transfer your setup between devices</small></span>
+          </summary>
+          <div class="preference-body">
+            <p>Move servers, subscriptions, routing rules, profiles and budgets between Android, Windows and Linux. Restoring a backup turns off TUN proxy and LAN sharing.</p>
           <div class="tools"><button id="backup" class="secondary">Save backup</button><button id="restore" class="plain">Restore from file</button></div>
-        </div>
+          </div>
+        </details>
         <div class="panel about">
           <svg class="logo" viewBox="0 0 64 64" width="44" height="44" fill="none" aria-hidden="true">
             <rect class="logo-bg" x="2" y="2" width="60" height="60" rx="14" fill="#0B0B0E"/>

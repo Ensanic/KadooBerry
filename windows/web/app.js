@@ -199,18 +199,28 @@ function render() {
   $("current").onclick = server ? ()=>go("servers") : openImport;
   pressed("[data-mode]","mode",prefs.tun?"tun":"proxy");
   pressed("[data-theme-choice]","themeChoice",prefs.theme);
-  $("mode-help").textContent = prefs.tun ? "Device traffic via TUN · Administrator access required" :
-    "Local proxy · SOCKS5 "+prefs.port+" · HTTP "+(prefs.port+1);
+  const proxyOn=!prefs.tun || prefs.tunProxy;
+  const lan=proxyOn && (prefs.tun ? prefs.tunLan : prefs.localLan);
+  const proxySummary=proxyOn ? (lan ? "LAN sharing on" : "This device only")+" · SOCKS5 "+prefs.port+" · HTTP "+(prefs.port+1) : "TUN · Proxy off";
+  $("mode-help").textContent=prefs.tun ? "Device traffic via TUN · Administrator access required"+(proxyOn ? " · "+proxySummary : "") : proxySummary;
+  $("lan").hidden=!lan;
+  $("proxy-summary").textContent=proxySummary;
+  $("session-summary").textContent=(prefs.autoConnect?"Connect on launch":"Manual start")+" · "+(prefs.timer?"Stop after "+prefs.timer+" min":"No timer");
+  $("data-summary").textContent=prefs.ultraLowUsage ? "Ultra Low Usage · Tracking paused" :
+    (prefs.autoFailover?"Failover on":"Failover off")+" · "+(prefs.subAutoRefreshHours?"Refresh every "+prefs.subAutoRefreshHours+" h":"Manual refresh");
+  $("dns-summary").textContent="DNS "+prefs.dns+" · "+(prefs.urlTest?"HTTPS through the server":"TCP handshake");
+  $("tun-lan-row").hidden=!prefs.tunProxy;
+  for(const id of ["tunProxy","tunLan","localLan"]) $(id).checked=!!prefs[id];
+  $("save-proxy-port").textContent=isLive() && proxyOn ? "Save port and reconnect" : "Save port";
   renderDashboard();
   $("port").value = prefs.port;
+  updateHttpPort();
   $("dns").value = prefs.dns;
   $("method").value=prefs.urlTest?"url":"tcp";
   $("latency-label").textContent=prefs.urlTest?"URL latency":"TCP latency";
   $("url").value=prefs.pingUrl;
   for(const key of ["ipv6","blockQuic","verbose","autoConnect","login","tray"]) $(key).checked=prefs[key];
   $("timer").value=prefs.timer;
-  $("accent").value=prefs.accent;
-  document.documentElement.dataset.accent=prefs.accent;
   $("save-port").textContent = isLive() ? "Save and reconnect" : "Save";
   if (page === "servers") listServers();
   if (page === "log") activityView();
@@ -366,9 +376,27 @@ function configure(changes) {
 }
 document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>configure({tun:b.dataset.mode==="tun"}));
 document.querySelectorAll("[data-theme-choice]").forEach(b=>b.onclick=()=>configure({theme:b.dataset.themeChoice}));
+function updateHttpPort() {
+  $("http-port").textContent=$("port").validity.valid
+    ? "HTTP uses port "+(Number($("port").value)+1)+". Both modes use the same pair of ports."
+    : "Choose a SOCKS5 port from 1024 to 65534.";
+}
+$("port").oninput=updateHttpPort;
+$("proxy-port-form").onsubmit=async e=>{
+  e.preventDefault();
+  if(await configure({port:Number($("port").value)})) notice("Proxy port saved");
+};
+for(const id of ["tunProxy","tunLan","localLan"]) $(id).onchange=async()=>{
+  const changes={[id]:$(id).checked};
+  if(id==="tunProxy") changes.tunLan=false;
+  const toggles=["tunProxy","tunLan","localLan"].map(key=>$(key));
+  toggles.forEach(button=>button.disabled=true);
+  try { if(!await configure(changes)) render(); }
+  finally { toggles.forEach(button=>button.disabled=false); }
+};
 $("port-form").onsubmit=async e=>{
   e.preventDefault();
-  if(await configure({port:Number($("port").value),dns:$("dns").value.trim(),
+  if(await configure({dns:$("dns").value.trim(),
     urlTest:$("method").value==="url",pingUrl:$("url").value.trim(),
     ipv6:$("ipv6").checked,verbose:$("verbose").checked,blockQuic:$("blockQuic").checked})) {
     delays.clear();notice("Network settings saved");
@@ -376,7 +404,6 @@ $("port-form").onsubmit=async e=>{
 };
 for (const key of ["autoConnect","login","tray"]) $(key).onchange=()=>configure({[key]:$(key).checked});
 $("timer").onchange=()=>configure({timer:Number($("timer").value)});
-$("accent").onchange=()=>configure({accent:$("accent").value});
 
 function showTab(next) {
   pressed("[data-tab]","tab",next);
