@@ -36,6 +36,8 @@ class KasraApp : Application() {
         privacy = getSharedPreferences("dashboard", 0).getBoolean("privacy", false)
         ir.kasra.kasrang.core.LogBus.pause(getSharedPreferences("dashboard", 0).getBoolean("noHistory", false))
         state = AppState(this)
+        ir.kasra.kasrang.service.Peer.start(this)
+        ir.kasra.kasrang.core.Automation.start(this,appScope)
         Language.load(this, state.settings.language)
         Notifications.ensureChannel(this)
         if (state.settings.pinnedNotification &&

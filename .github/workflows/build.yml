@@ -1,7 +1,7 @@
 name: Build installers
 on:
   push:
-    branches: [main, codex/v3-beta]
+    branches: [main, beta]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -86,11 +86,12 @@ jobs:
       - name: Fetch verified core and test Android
         run: |
           bash scripts/download-core.sh
-          bash gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+          bash gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease :app:assembleWatch :app:lintWatch
+          cp app/build/outputs/apk/watch/app-watch-unsigned.apk app/build/outputs/apk/release/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-apk
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          path: app/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
   sign:
     needs: android
@@ -115,12 +116,17 @@ jobs:
           "$tools/zipalign" -c -P 16 4 app-release-unsigned.apk
           "$tools/apksigner" sign --ks "$key" --ks-key-alias kasrang --ks-pass env:PASS --out KadooBerry-Android-Universal.apk app-release-unsigned.apk
           "$tools/apksigner" verify --verbose --print-certs KadooBerry-Android-Universal.apk
+          "$tools/zipalign" -c -P 16 4 app-watch-unsigned.apk
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias kasrang --ks-pass env:PASS --out KadooBerry-WearOS.apk app-watch-unsigned.apk
+          "$tools/apksigner" verify --verbose --print-certs KadooBerry-WearOS.apk
+          watch=$("$tools/aapt" dump badging KadooBerry-WearOS.apk)
+          grep -F "android.hardware.type.watch" <<< "$watch"
           badging=$("$tools/aapt" dump badging KadooBerry-Android-Universal.apk)
           grep -F "package: name='com.kadooberry.app' " <<< "$badging"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android
-          path: KadooBerry-Android-Universal.apk
+          path: KadooBerry-*.apk
           compression-level: 0
 
   windows:
@@ -273,7 +279,7 @@ jobs:
         run: |
           shopt -s nullglob
           deltas=(*.kdp.gz)
-          sha256sum KadooBerry-Android-Universal.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Windows-x64-Portable.zip KadooBerry-macOS-Universal.dmg KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz "${deltas[@]}" > SHA256SUMS.txt
+          sha256sum KadooBerry-Android-Universal.apk KadooBerry-WearOS.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Windows-x64-Portable.zip KadooBerry-macOS-Universal.dmg KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz "${deltas[@]}" > SHA256SUMS.txt
           flags=()
           [[ "$GITHUB_REF_NAME" != *-* ]] || flags+=(--prerelease --latest=false)
-          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --generate-notes KadooBerry-Android-Universal.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Windows-x64-Portable.zip KadooBerry-macOS-Universal.dmg KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz SHA256SUMS.txt "${deltas[@]}"
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --generate-notes KadooBerry-Android-Universal.apk KadooBerry-WearOS.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Windows-x64-Portable.zip KadooBerry-macOS-Universal.dmg KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz SHA256SUMS.txt "${deltas[@]}"

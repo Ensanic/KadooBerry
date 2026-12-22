@@ -314,6 +314,14 @@ class IpRulesTest {
             provider.metaData.getInt("android.support.FILE_PROVIDER_PATHS"))
     }
 
+    @Test fun scheduleAcceptsLocalClockValues() {
+        val planner = ir.kasra.kasrang.core.Automation
+        assertTrue(planner.valid("00:00"))
+        assertTrue(planner.valid("23:59"))
+        assertFalse(planner.valid("24:01"))
+        assertFalse(planner.valid("03:5"))
+    }
+
     @Test fun betaAndProgress() {
         val tools = ir.kasra.kasrang.core.ServerTools
         assertFalse(tools.isNewer("2.1.0", "3.0.0-beta.1"))

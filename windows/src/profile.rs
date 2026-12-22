@@ -672,7 +672,7 @@ fn unescape(value: &str) -> String {
     percent_decode_str(value).decode_utf8_lossy().into_owned()
 }
 
-fn outbound(mut raw: Value, label: &str) -> Result<Server, String> {
+pub(crate) fn outbound(mut raw: Value, label: &str) -> Result<Server, String> {
     let protocol = raw["protocol"]
         .as_str()
         .ok_or("Missing outbound protocol.")?;

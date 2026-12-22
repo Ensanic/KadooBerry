@@ -234,14 +234,20 @@ class MainActivity : ComponentActivity() {
 
     private fun connect(server: ServerConfig) {
         val state = (application as KasraApp).state
-        val prepare = ConnectionController.connect(this, server, state.settings.mode)
-        if (prepare != null) {
-            requestedServerId = server.id
-            vpnPermissionLauncher.launch(prepare)
+        runCatching {
+            val prepare = ConnectionController.connect(this, server, state.settings.mode)
+            if (prepare != null) {
+                requestedServerId = server.id
+                vpnPermissionLauncher.launch(prepare)
+            }
+        }.onFailure {
+            requestedServerId = null
+            toast("VPN permission is unavailable on this device.")
         }
     }
 
     private fun toggleConnect() {
+        window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
         val current = ConnectionController.session
         when {
             current.busy -> return
@@ -300,7 +306,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 Box(Modifier.fillMaxSize().background(LocalPalette.current.background), contentAlignment = Alignment.TopCenter) {
                     Column(
-                        Modifier.safeDrawingPadding().imePadding().widthIn(max = 640.dp).fillMaxSize(),
+                        Modifier.safeDrawingPadding().imePadding().widthIn(max = if (tab == Tab.Home) 720.dp else 920.dp).fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         if (appLock.locked) {
@@ -317,6 +323,10 @@ class MainActivity : ComponentActivity() {
                                 onDismiss = { showImport = false; pendingImportText = null },
                                 onMessage = ::toast,
                             )
+                            return@Column
+                        }
+                        if (ir.kasra.kasrang.service.Peer.watch(this@MainActivity)) {
+                            WatchDashboard(state, ::toggleConnect, ::connect, ::toast, openImport)
                             return@Column
                         }
                         UpdateNotice(this@MainActivity, state.settings.ultraLowUsage, progress, ::installUpdate)

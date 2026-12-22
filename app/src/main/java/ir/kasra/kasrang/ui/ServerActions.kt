@@ -66,7 +66,7 @@ internal fun ServerMenu(state: AppState, server: ServerConfig, onDelete: () -> U
     Box {
         ToolbarButton(Icons.Rounded.MoreHoriz, "Manage ${server.name}") { setMenu(true) }
         DropdownMenu(expanded = menu, onDismissRequest = { setMenu(false) }) {
-            listOf("Edit server", "Data budget", "Health", "Share", "Duplicate", "Delete").forEach { title ->
+            listOf("Edit server", "Xray outbound", "Data budget", "Health", "Share", "Duplicate", "Delete").forEach { title ->
                 DropdownMenuItem(text = { Text(title, color = if (title == "Delete") LocalPalette.current.danger else LocalPalette.current.text) },
                     onClick = {
                         setMenu(false)
@@ -81,6 +81,38 @@ internal fun ServerMenu(state: AppState, server: ServerConfig, onDelete: () -> U
     }
     when (selected) {
         "Edit server" -> EditDialog(state, server, close)
+        "Xray outbound" -> {
+            var raw by remember { mutableStateOf(org.json.JSONObject(server.outboundJson).toString(2)) }
+            var busy by remember { mutableStateOf(false) }
+            val valid = remember(raw) { runCatching {
+                require(raw.length <= 131072)
+                val obj = org.json.JSONObject(raw)
+                require(obj.has("protocol") && obj.has("settings") && !obj.has("outbounds"))
+                Parser.parseText(obj.toString(),server.group).servers.single()
+            }.getOrNull() }
+            val active = ConnectionController.session.server?.id == server.id
+            ToolDialog("Xray outbound",close) {
+                Hint("Contains credentials. Edit only a trusted server. Disconnect it before saving.")
+                InputField(raw, { raw=it }, "JSON", mono=true, singleLine=false, minHeight=170.dp)
+                if (valid == null) Hint("Invalid outbound",LocalPalette.current.danger)
+                ActionButton("Save changes", enabled=valid!=null && !active && !busy) {
+                    if (valid != null) scope.launch {
+                        busy=true
+                        val i=state.servers.indexOf(server)
+                        if (i>=0 && ConnectionController.session.server?.id!=server.id) {
+                            val change=valid.copy(id=server.id,name=server.name,notes=server.notes)
+                            state.servers[i]=change
+                            try {state.persist(); close()}
+                            catch (error: Exception) {
+                                if(state.servers.getOrNull(i)===change)state.servers[i]=server
+                                onMessage("Could not save changes")
+                            }
+                        }
+                        busy=false
+                    }
+                }
+            }
+        }
         "Data budget" -> BudgetDialog(state, server, close)
         "Health" -> ToolDialog("Server health", close) {
             HealthDetails(state.features.serverHealth(listOf(server)).first())
@@ -121,9 +153,16 @@ private fun EditDialog(state: AppState, server: ServerConfig, close: () -> Unit)
                 InputField(values[6 + index], { values[6 + index] = it }, text, secret = index == 1)
             }
         }
-        if (error.isNotEmpty()) Hint(error, LocalPalette.current.danger)
+        val invalid = when {
+            values[0].isBlank() -> "Enter a server name."
+            values[1].isBlank() || values[1].any(Char::isWhitespace) -> "Enter a valid host."
+            (values[2].toIntOrNull() ?: 0) !in 1..65535 -> "Use a port from 1 to 65535."
+            else -> null
+        }
+        if (invalid != null) Hint(invalid, LocalPalette.current.danger)
+        else if (error.isNotEmpty()) Hint(error, LocalPalette.current.danger)
         ActionButton(if (active && session.phase == Phase.Connected) "Save and reconnect" else "Save changes",
-            Modifier.fillMaxWidth(), primary = true, enabled = !busy && !session.busy) {
+            Modifier.fillMaxWidth(), primary = true, enabled = !busy && !session.busy && invalid == null) {
             busy = true
             scope.launch {
                 try {

@@ -126,8 +126,12 @@ fun KasraTheme(themeMode: ThemeMode, content: @Composable () -> Unit) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val accent = if (dark) Color(0xFFB69BFF) else Color(0xFF7040CF)
-    val palette = remember(dark) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val options = remember(context) { Appearance(context) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val scaled = androidx.compose.ui.unit.Density(density.density, density.fontScale * options.scale / 100f)
+    val accent = options.ink(dark)
+    val palette = remember(dark, accent) {
         if (dark) Palette(
             accent, Color(0xFF0E0E13), Color(0xFF17171F), Color(0xFFEEF0FF),
             Color(0xFFB1B5D0), Color(0xFF9498B6), true,
@@ -147,7 +151,8 @@ fun KasraTheme(themeMode: ThemeMode, content: @Composable () -> Unit) {
             outline = lerp(palette.hairline, palette.faint, .35f), outlineVariant = palette.hairline, error = palette.danger,
         )
     }
-    CompositionLocalProvider(LocalPalette provides palette) {
+    CompositionLocalProvider(LocalPalette provides palette, LocalAppearance provides options,
+        androidx.compose.ui.platform.LocalDensity provides scaled) {
         MaterialTheme(colorScheme = scheme, typography = KasraTypography, content = content)
     }
 }

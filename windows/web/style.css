@@ -543,3 +543,7 @@ body.quiet *,body.quiet *::before,body.quiet *::after {animation:none!important;
 #batch-bar {width:min(18vw,180px);accent-color:var(--primary)}
 #batch-count {font-variant-numeric:tabular-nums}
 #custom-rows .row {touch-action:pan-x}
+
+.simple :is([data-go=split],[data-go=resolver],#profiles,#mini){display:none}
+#sheet-body .tools button[aria-pressed=true]{background:var(--tonal);color:var(--primary);border-color:var(--primary)}
+@media (max-width:910px){.appearance {flex-wrap:wrap}}

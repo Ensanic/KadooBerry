@@ -90,6 +90,78 @@
     if((e.ctrlKey||e.metaKey) && e.code==="KeyK"){e.preventDefault();commands();}
   });
 
+  let tokens;
+  const root=document.documentElement;
+  function applyStyle(){
+    const dark=root.dataset.theme==="dark", key=localStorage.getItem("accent")||"Berry";
+    const hue=Math.min(359,Math.max(0,Number(localStorage.getItem("hue"))||0));
+    const accent=key==="Custom"?"hsl("+hue+" 65% "+(dark?78:30)+"%)":tokens?.accents[key]?.[dark?1:0];
+    if(accent)root.style.setProperty("--primary",accent);
+    root.style.setProperty("--tonal","color-mix(in srgb,var(--primary) "+(dark?"18":"11")+"%,var(--surface))");
+    const zoom=Number(localStorage.getItem("scale"));
+    document.body.style.zoom=tokens?.textScale.includes(zoom)?String(zoom/100):"1";
+    root.classList.toggle("simple",localStorage.getItem("simple")==="1");
+  }
+  window.applyStyle=applyStyle;
+  fetch("i18n/tokens.json").then(r=>r.json()).then(data=>{tokens=data;applyStyle();}).catch(()=>{});
+  $("style-options").onclick=()=>{
+    if(!tokens)return;
+    const area=panel("Color & text size"),accents=node("div","tools"),sizes=node("div","tools");
+    const set=(k,v)=>{localStorage.setItem(k,v);applyStyle();};
+    const hue=node("input","wide");hue.type="range";hue.min=0;hue.max=359;hue.value=localStorage.getItem("hue")||260;
+    hue.setAttribute("aria-label",i18n.tr("Custom"));
+    hue.oninput=()=>set("hue",hue.value);
+    function update(){
+      for(const b of accents.children)b.setAttribute("aria-pressed",String(b.dataset.key===(localStorage.getItem("accent")||"Berry")));
+      for(const b of sizes.children)b.setAttribute("aria-pressed",String(b.dataset.key===(localStorage.getItem("scale")||"100")));
+      hue.hidden=localStorage.getItem("accent")!=="Custom";
+    }
+    for(const key of [...Object.keys(tokens.accents),"Custom"]){
+      const b=action(key,()=>{set("hue",hue.value);set("accent",key);update();});b.dataset.key=key;
+      if(key!=="Custom")b.style.borderInlineStart="7px solid "+tokens.accents[key][root.dataset.theme==="dark"?1:0];
+      accents.append(b);
+    }
+    for(const n of tokens.textScale){
+      const b=action(n+"%",()=>{set("scale",n);update();});b.dataset.key=n;sizes.append(b);
+    }
+    function toggle(label,key){
+      const row=node("label","tools switch"),check=node("input");check.type="checkbox";
+      check.checked=localStorage.getItem(key)==="1";
+      check.onchange=()=>set(key,check.checked?"1":"0");
+      row.append(check,node("span","",label));return row;
+    }
+    area.append(accents,hue,node("strong","","Text size"),sizes,toggle("Simple mode","simple"),
+      node("strong","","Floating dashboard"),toggle("Show traffic first","trafficFirst"),toggle("Hide route map","hideMiniMap"),
+      toggle("Hide server name","hideMiniName"),action("Reset to default",()=>{
+        for(const key of ["accent","scale","hue","simple","trafficFirst","hideMiniMap","hideMiniName"])localStorage.removeItem(key);
+        applyStyle();$("sheet").close();
+      }));
+    update();
+  };
+  const planned=key=>localStorage.getItem("daily-"+key);
+  $("schedule").onclick=()=>{
+    const area=panel("Connection schedule","Uses local time. Traffic may go directly after disconnecting.");
+    const row=node("label","tools switch"),check=node("input");
+    check.type="checkbox";check.checked=planned("enabled")==="1";
+    row.append(check,node("span","","Daily schedule"));area.append(row);
+    const start=field(area,"Connect at",planned("start")||"08:00","time");
+    const end=field(area,"Disconnect at",planned("end")||"22:00","time");
+    area.append(node("p","note","Keep KadooBerry running. Sleeping devices can miss scheduled changes."),
+      action("Save",()=>{
+        if(check.checked && (!start.value || !end.value || start.value===end.value))throw Error(i18n.tr("Use two different times in 24-hour format."));
+        localStorage.setItem("daily-start",start.value);localStorage.setItem("daily-end",end.value);
+        localStorage.setItem("daily-enabled",check.checked?"1":"0");$("sheet").close();
+      },"primary"));
+  };
+  let performed="";
+  setInterval(()=>{
+    if(!model || locked || planned("enabled")!=="1")return;
+    const now=new Date(),time=now.toTimeString().slice(0,5),key=now.toDateString()+time;
+    if(performed===key)return;
+    performed=key;
+    if(time===planned("start")&&model.selected&&["Disconnected","Failed"].includes(model.status.phase))change("connect");
+    if(time===planned("end")&&(isLive()||["Paused","Reconnecting","Blocked"].includes(model.status.phase)))change("disconnect");
+  },15000);
   const guideSteps=[
     ["home","Use + to import a server link or a subscription. You can do this later."],
     ["servers","Test your servers here. Find fastest selects the quickest reply."],

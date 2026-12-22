@@ -27,7 +27,7 @@ for cpu in aarch64 x86_64; do
 done
 lipo -create windows/target/{aarch64,x86_64}-apple-darwin/release/kadooberry -output "$bin/kadooberry"
 for exe in "$bin/kadooberry" "$bin/xray"; do
-  lipo -verify_arch x86_64 arm64 "$exe"
+  lipo "$exe" -verify_arch x86_64 arm64
 done
 mkdir -p build/icon.iconset
 for size in 16 32 128 256 512; do

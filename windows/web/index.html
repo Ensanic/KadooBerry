@@ -202,6 +202,7 @@
             <label class="tools switch"><input type="checkbox" id="domains-enabled" aria-label="Enable domain routing"></label>
           </div>
           <div id="domains-body">
+            <button type="button" class="secondary" id="services">Service rules</button>
             <label class="tools switch"><input id="block-ads" type="checkbox">Block ads and trackers</label>
             <form id="domain-form" class="tools">
               <input id="domain" placeholder="example.com" aria-label="Domain" required>
@@ -265,6 +266,7 @@
       <section id="settings" hidden>
         <input id="find-settings" type="search" class="wide" placeholder="Search settings" aria-label="Search settings">
         <div class="panel appearance">
+          <button class="secondary" id="style-options">Color &amp; text size</button>
           <div class="option"><h3><i data-icon="palette"></i>Appearance</h3>
             <div class="segments tabs"><button data-theme-choice="system"><i data-icon="monitor"></i>System</button><button data-theme-choice="light"><i data-icon="sun"></i>Light</button><button data-theme-choice="dark"><i data-icon="moon"></i>Dark</button></div>
           </div>
@@ -278,6 +280,7 @@
             <span><strong>Start &amp; stop</strong><small><span id="session-summary"></span></small></span>
           </summary>
           <div class="preference-body">
+            <button id="schedule" class="secondary">Connection schedule</button>
             <label class="tools switch"><input type="checkbox" id="autoConnect">Connect when KadooBerry opens</label>
           <label class="tools switch"><input type="checkbox" id="login">Open at sign-in</label>
           <label class="tools switch"><input type="checkbox" id="trayServers">Quick server selection in the tray</label>

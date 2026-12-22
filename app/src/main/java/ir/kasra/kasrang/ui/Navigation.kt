@@ -30,7 +30,8 @@ fun BottomNav(selected: Tab, onSelect: (Tab) -> Unit) {
         modifier = Modifier.height(76.dp), containerColor = LocalPalette.current.card,
         windowInsets = WindowInsets(0, 0, 0, 0),
     ) {
-        Tab.entries.forEach { tab ->
+        val tabs = if (LocalAppearance.current.simple) listOf(Tab.Home,Tab.Servers,Tab.Settings) else Tab.entries
+        tabs.forEach { tab ->
             NavigationBarItem(
                 selected = tab == selected, onClick = { onSelect(tab) },
                 icon = { Icon(tab.icon, null) }, label = { Text(tab.name, style = KasraTypography.labelMedium, maxLines = 1) },

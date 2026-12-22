@@ -124,6 +124,7 @@ fun SettingsScreen(
                 SegmentedControl(listOf("System", "English", "فارسی"), s.language.ordinal) {
                     (context.applicationContext as KasraApp).applyLanguage(AppLanguage.entries[it])
                 }
+                StyleOptions()
             }
         } else {
             ScreenTitle("Settings", onBack = { detail = null })
@@ -131,6 +132,7 @@ fun SettingsScreen(
         val start = if (s.connectAutomatically) "Connect on launch" else "Manual start"
         val stop = if (s.timerMinutes == 0) "No timer" else "Stop after ${s.timerMinutes} min"
         filter.SettingsGroup(Icons.Outlined.PowerSettingsNew, "Start & stop", "$start · $stop") {
+            ScheduleOptions()
             ToggleRow(t("connect_auto"), t("connect_auto_desc"), s.connectAutomatically) {
                 s.updateConnectAutomatically(it)
             }
@@ -187,6 +189,7 @@ fun SettingsScreen(
                 runCatching { context.startActivity(Intent(AndroidSettings.ACTION_VPN_SETTINGS)) }
                     .onFailure { onMessage("Open VPN settings") }
             }
+            PeerControls(state, onMessage)
             WidgetButton(onMessage)
             ToggleRow(t("pinned_notif"), t("pinned_notif_desc"), s.pinnedNotification) { v ->
                 s.updatePinnedNotification(v)

@@ -1,0 +1,37 @@
+{
+  "Netflix": [
+    "netflix.com",
+    "nflxvideo.net",
+    "nflximg.net",
+    "nflxext.com",
+    "nflxso.net"
+  ],
+  "YouTube": [
+    "youtube.com",
+    "youtu.be",
+    "googlevideo.com",
+    "ytimg.com",
+    "youtubei.googleapis.com"
+  ],
+  "Discord": [
+    "discord.com",
+    "discord.gg",
+    "discordapp.com",
+    "discordapp.net",
+    "discord.media"
+  ],
+  "GitHub": [
+    "github.com",
+    "githubusercontent.com",
+    "githubassets.com"
+  ],
+  "Iranian payments": [
+    "shaparak.ir",
+    "bmi.ir",
+    "bankmellat.ir",
+    "enbank.ir",
+    "bsi.ir",
+    "bpi.ir",
+    "tejaratbank.ir"
+  ]
+}

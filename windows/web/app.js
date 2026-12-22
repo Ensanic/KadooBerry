@@ -219,6 +219,7 @@ function renderStatus() {
 function theme() {
   const t = model?.preferences.theme || "system";
   document.documentElement.dataset.theme = t === "system" ? (osDark.matches?"dark":"light") : t;
+  window.applyStyle?.();
 }
 osDark.onchange = theme;
 function pressed(selector,key,value) {
@@ -767,6 +768,25 @@ $("app-form").onsubmit=e=>{
   const item=$("app").value.trim();
   if(item) toggleApp(item, true);
   $("app").value="";
+};
+$("services").onclick=async()=>{
+  const area=panel("Service rules","Direct traffic exposes your regular IP. Reconnect to apply.");
+  const groups=await fetch("i18n/services.json").then(r=>r.json());
+  const service=node("select"), domains=node("p","note");
+  for(const key of Object.keys(groups))service.append(new Option(i18n.tr(key),key));
+  service.onchange=()=>domains.textContent=groups[service.value].join(" · ");
+  service.onchange();
+  area.append(service,domains);
+  for(const [key,title] of [["direct","Direct"],["blocked","Block"],["remove","Remove rules"]]){
+    area.append(action(title,()=>{
+      const group=groups[service.value];
+      for(const target of ["direct","blocked"]){
+        draft[target]=draft[target].filter(x=>!group.includes(x));
+        if(key===target)draft[target].push(...group);
+      }
+      $("sheet").close();renderSplit();
+    }));
+  }
 };
 $("domain-form").onsubmit=e=>{
   e.preventDefault();

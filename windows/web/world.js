@@ -56,7 +56,7 @@ window.routeMap = (() => {
 
   function refresh() {
     cancelAnimationFrame(frame);
-    if(document.documentElement.classList.contains("private") || !atlas || typeof model==="undefined" || !model || page!=="home" || document.hidden) return;
+    if(document.getElementById("route-map")?.classList.contains("hidden-card") || document.documentElement.classList.contains("private") || !atlas || typeof model==="undefined" || !model || page!=="home" || document.hidden) return;
     phase = document.body.dataset.transition || model.status.phase;
     const live = phase==="Connected", paused = phase==="Paused";
     const waiting = ["Connecting","Switching server","Reconnecting"].includes(phase);

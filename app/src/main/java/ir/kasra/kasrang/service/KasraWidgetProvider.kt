@@ -35,6 +35,13 @@ class KasraWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         when (intent.action) {
+            ACTION_PEER -> {
+                val app = context.applicationContext as KasraApp
+                if (!app.privacy && !app.state.settings.appLock) {
+                    val pending = goAsync()
+                    Peer.toggle(context) { pending?.finish() }
+                }
+            }
             ACTION_TOGGLE -> {
                 val session = ConnectionController.session
                 if (session.wanted || session.phase == Phase.Paused) {
@@ -58,6 +65,7 @@ class KasraWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
+        const val ACTION_PEER = "${BuildConfig.APPLICATION_ID}.WIDGET_PEER"
         const val ACTION_TOGGLE = "${BuildConfig.APPLICATION_ID}.WIDGET_TOGGLE"
         const val ACTION_PAUSE_15 = "${BuildConfig.APPLICATION_ID}.WIDGET_PAUSE_15"
 
@@ -99,6 +107,15 @@ class KasraWidgetProvider : AppWidgetProvider() {
             val paused = session.phase == Phase.Paused
             fun show(id: Int, visible: Boolean) {
                 views.setViewVisibility(id, if (visible) android.view.View.VISIBLE else android.view.View.GONE)
+            }
+            val linked = large && Peer.node.isNotEmpty() && !privacy && app?.state?.settings?.appLock == false
+            show(R.id.widget_peer,linked)
+            if (linked) {
+                val peer = if (Peer.watch(context)) "Phone" else "Watch"
+                views.setTextViewText(R.id.widget_peer,tr(peer)+" · "+tr(Peer.phase?.title ?: "Refresh"))
+                views.setOnClickPendingIntent(R.id.widget_peer,PendingIntent.getBroadcast(context,111,
+                    Intent(context,KasraWidgetProvider::class.java).setAction(ACTION_PEER),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             }
             show(R.id.widget_identity, !compact)
             show(R.id.widget_data, !compact)

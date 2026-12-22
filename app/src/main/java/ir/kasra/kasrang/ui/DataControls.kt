@@ -166,3 +166,35 @@ internal fun BackupControls(state: AppState, message: (String) -> Unit) {
         }
     }
 }
+
+@Composable
+internal fun ScheduleOptions() {
+    val prefs=LocalContext.current.getSharedPreferences("automation",0)
+    var dialog by remember { mutableStateOf(false) }
+    ActionButton("Connection schedule") { dialog=true }
+    if (!dialog) return
+    ToolDialog("Connection schedule",{dialog=false}) {
+        var wifi by remember { mutableStateOf(prefs.getBoolean("wifi",false)) }
+        var mobile by remember { mutableStateOf(prefs.getBoolean("mobile",false)) }
+        var daily by remember { mutableStateOf(prefs.getBoolean("daily",false)) }
+        var start by remember { mutableStateOf(prefs.getString("start","08:00").orEmpty()) }
+        var end by remember { mutableStateOf(prefs.getString("end","22:00").orEmpty()) }
+        Hint("Runs while KadooBerry is open. Android may delay it in the background. Grant VPN permission first. App lock pauses automation.")
+        ToggleRow("Wi-Fi","Connect when this network becomes active.",wifi){wifi=it}
+        ToggleRow("Mobile data","Connect when this network becomes active.",mobile){mobile=it}
+        ToggleRow("Daily schedule","Uses local time. Traffic may go directly after disconnecting.",daily){daily=it}
+        if (daily) {
+            Hint("Connect at")
+            InputField(start,{start=it},"HH:mm")
+            Hint("Disconnect at")
+            InputField(end,{end=it},"HH:mm")
+        }
+        val valid=!daily || (Automation.valid(start) && Automation.valid(end) && start!=end)
+        if (!valid) Hint("Use two different times in 24-hour format.",LocalPalette.current.danger)
+        ActionButton("Save",enabled=valid,primary=true){
+            prefs.edit().putBoolean("wifi",wifi).putBoolean("mobile",mobile).putBoolean("daily",daily)
+                .putString("start",start).putString("end",end).apply()
+            dialog=false
+        }
+    }
+}

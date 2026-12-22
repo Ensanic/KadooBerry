@@ -108,6 +108,10 @@ enum Request {
     Favorite {
         id: String,
     },
+    EditOutbound {
+        id: String,
+        data: String,
+    },
     EditServer {
         edit: profile::ServerEdit,
     },
@@ -547,6 +551,26 @@ impl Desktop {
                 server.favorite = !server.favorite;
                 self.commit(next)?;
             }
+            Request::EditOutbound { id, data } => {
+                if self.in_session() && self.profile.selected.as_ref() == Some(&id) {
+                    return Err("Disconnect before editing this server.".into());
+                }
+                if data.len() > 131072 {
+                    return Err("Invalid outbound".into());
+                }
+                let mut next = self.profile.clone();
+                let old = next
+                    .servers
+                    .iter_mut()
+                    .find(|s| s.id == id)
+                    .ok_or("Unknown server.")?;
+                let raw = serde_json::from_str(&data).map_err(|_| "Invalid outbound")?;
+                let parsed = profile::outbound(raw, &old.name)?;
+                old.outbound = parsed.outbound;
+                old.host = parsed.host;
+                old.port = parsed.port;
+                self.commit(next)?;
+            }
             Request::EditServer { edit } => {
                 let mut next = self.profile.clone();
                 let is_active = next.selected.as_deref() == Some(edit.id.as_str());
@@ -873,6 +897,7 @@ fn export_server(id: String, state: State<'_, Shared>) -> Result<Value, String> 
         "qr":qr,
         "id": server.id,
         "name": server.name,
+        "outbound": server.outbound,
         "shareLink": link,
         "qrPayload": link,
     }))

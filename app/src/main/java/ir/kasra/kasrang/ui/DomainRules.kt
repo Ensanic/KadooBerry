@@ -58,6 +58,28 @@ internal fun DomainRules(s: Settings) {
         }
         item { SegmentedControl(listOf("Direct", "Block"), if (block) 1 else 0) { block = it == 1 } }
         item {
+            val services = remember { assets.open("i18n/services.json").bufferedReader().use { org.json.JSONObject(it.readText()) } }
+            var selection by remember { mutableStateOf("") }
+            ActionButton("Service rules") { selection = services.keys().next() }
+            if (selection.isNotEmpty()) ToolDialog("Service rules", { selection = "" }) {
+                val list = services.getJSONArray(selection)
+                val domains = List(list.length()) { list.getString(it) }.toSet()
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(services.keys().asSequence().toList()) { key -> Chip(key, key == selection) { selection = key } }
+                }
+                Hint(domains.joinToString(" · "), translate = false)
+                Hint("Direct traffic exposes your regular IP. Reconnect to apply.")
+                listOf("Direct", "Block", "Remove rules").forEach { action ->
+                    ActionButton(action, Modifier.fillMaxWidth()) {
+                        s.applyPreset(rules.copy(
+                            direct = if (action == "Direct") rules.direct + domains else rules.direct - domains,
+                            blocked = if (action == "Block") rules.blocked + domains else rules.blocked - domains))
+                        selection = ""
+                    }
+                }
+            }
+        }
+        item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 InputField(input, { input = it; hint = "" }, "example.com", modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(10.dp))

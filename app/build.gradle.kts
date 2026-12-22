@@ -38,6 +38,10 @@ android {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        create("watch") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -85,6 +89,11 @@ dependencies {
     implementation("org.yaml:snakeyaml:2.2")
     // Xray-core via AndroidLibXrayLite (downloaded by scripts/download-core.sh, not committed)
     implementation(files("libs/libv2ray.aar"))
+    implementation("com.google.android.gms:play-services-wearable:18.2.0")
+    implementation("androidx.fragment:fragment:1.8.5")
+    implementation("androidx.concurrent:concurrent-futures:1.1.0")
+    implementation("androidx.wear.tiles:tiles:1.4.1")
+    implementation("androidx.wear.protolayout:protolayout:1.2.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.compose.ui:ui-test-junit4")

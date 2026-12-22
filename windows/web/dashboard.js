@@ -83,6 +83,21 @@ function serverActions(s){
   verbatim($("sheet-title"));
   if(s.notes)area.append(verbatim(node("p","memo",s.notes)));
   option(area,"Edit server","Address, TLS settings and notes",()=>editor(s));
+  option(area,"Xray outbound","JSON",async()=>{
+    const data=await invoke("export_server",{id:s.id});
+    const el=panel("Xray outbound","Contains credentials. Edit only a trusted server. Disconnect it before saving.");
+    const code=node("textarea","wide");code.rows=12;code.dir="ltr";code.spellcheck=false;
+    code.maxLength=131072;code.value=JSON.stringify(data.outbound,null,2);
+    const save=action("Save changes",async()=>{
+      if(await submit("editOutbound",{id:s.id,data:code.value},"Changes saved"))delays.delete(s.id);
+    },"primary");
+    code.oninput=()=>{
+      let valid=false;
+      try {const x=JSON.parse(code.value);valid=!!x.protocol&&!!x.settings&&!x.outbounds;}catch{}
+      $("sheet-error").textContent=valid?"":"Invalid outbound";save.disabled=!valid;
+    };
+    el.append(code,save);
+  });
   option(area,"Data budget","Set a limit or reset usage",()=>budgetDialog(s));
   option(area,"Server health","Latency, jitter and reliability",async()=>{
     const el=panel(s.name,"Server health");
@@ -112,6 +127,13 @@ function editor(s){
   const account=proxy?{username:"Username",password:"Password"}:{};
   for(const [key,title] of Object.entries({name:"Name",host:"Host",port:"Port",...account,sni:"Server name (SNI)",fingerprint:"TLS fingerprint",notes:"Notes"}))
     fields[key]=field(area,title,s[key],{port:"number",password:"password"}[key]||"text");
+  const validate=()=>{
+    const ok=!!fields.name.value.trim()&&!!fields.host.value.trim()&&!/\s/.test(fields.host.value.trim())&&
+      Number.isInteger(fields.port.valueAsNumber)&&fields.port.valueAsNumber>=1&&fields.port.valueAsNumber<=65535;
+    $("sheet-error").textContent=ok?"":"Enter a name, host and port between 1 and 65535.";
+    area.querySelector(".primary").disabled=!ok;
+  };
+  for(const field of Object.values(fields))field.oninput=validate;
   area.append(action("Save changes",async()=>{
     const edit={id:s.id};
     for(const [key,el] of Object.entries(fields))edit[key]=key in account?el.value:el.value.trim();
