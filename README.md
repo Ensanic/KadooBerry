@@ -159,5 +159,5 @@ KadooBerry’s original code is licensed under the [GNU GPL version 3 or later](
 
 - Developed by [Kasra Borjloo](https://github.com/Kasra-Borjloo) and [Sadra Khosravi](https://github.com/Sadra-Khosravi).
 - [Xray-core](https://github.com/XTLS/Xray-core) and [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite) power the network engine.
-- [DB-IP](https://db-ip.com/) provides the [country data](IP-DATA.md). [Twemoji contributors](windows/web/flags/CREDITS.txt) provide the flag artwork. Both use [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The Lion and Sun variant for Iran is credited separately in the flag notes.
+- [DB-IP](https://db-ip.com/) provides the [country data](IP-DATA.md). [Twemoji contributors](windows/web/flags/CREDITS.txt) provide the flag artwork. Both use [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The Iran flag is modified to plain stripes, as described in the flag notes.
 - [Inter](licenses/FONT-LICENSE-Inter.txt), [Dastkhat](licenses/FONT-LICENSE-Dastkhat.txt) and [JetBrains Mono](licenses/FONT-LICENSE-JetBrainsMono.txt) are bundled under the SIL Open Font License.
