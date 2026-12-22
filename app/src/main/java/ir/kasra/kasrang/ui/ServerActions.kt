@@ -100,7 +100,9 @@ private fun EditDialog(state: AppState, server: ServerConfig, close: () -> Unit)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val values = remember { mutableStateListOf(server.name, server.address, server.port.toString(),
-        ServerTools.sniOf(server), ServerTools.fingerprintOf(server), server.notes) }
+        ServerTools.sniOf(server), ServerTools.fingerprintOf(server), server.notes,
+        ServerTools.accountOf(server).first, ServerTools.accountOf(server).second) }
+    val proxy = remember(server) { ServerTools.isProxy(server) }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val session = ConnectionController.session
@@ -114,6 +116,12 @@ private fun EditDialog(state: AppState, server: ServerConfig, close: () -> Unit)
                 }
             }
         }
+        if (proxy) listOf("Username", "Password").forEachIndexed { index, text ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Hint(text)
+                InputField(values[6 + index], { values[6 + index] = it }, text, secret = index == 1)
+            }
+        }
         if (error.isNotEmpty()) Hint(error, LocalPalette.current.danger)
         ActionButton(if (active && session.phase == Phase.Connected) "Save and reconnect" else "Save changes",
             Modifier.fillMaxWidth(), primary = true, enabled = !busy && !session.busy) {
@@ -121,7 +129,8 @@ private fun EditDialog(state: AppState, server: ServerConfig, close: () -> Unit)
             scope.launch {
                 try {
                     state.updateServer(ServerEdit(server.id, values[0], values[5], values[1],
-                        values[2].toIntOrNull() ?: 0, values[3], values[4]))
+                        values[2].toIntOrNull() ?: 0, values[3], values[4],
+                        values[6].takeIf { proxy }, values[7].takeIf { proxy }))
                     val updated = state.servers.first { it.id == server.id }
                     val current = ConnectionController.session
                     if (current.server?.id == server.id) {

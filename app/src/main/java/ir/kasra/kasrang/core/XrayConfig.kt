@@ -8,8 +8,9 @@ import org.json.JSONObject
 
 object XrayConfig {
 
-    fun build(server: ServerConfig, settings: Settings, mode: ConnMode, forPing: Boolean = false): String {
-        val socksPort = if (forPing) 0 else settings.proxyPort
+    fun build(server: ServerConfig, settings: Settings, mode: ConnMode, forPing: Boolean = false,
+              dns: List<String> = settings.vpnDns, pingPort: Int = 0): String {
+        val socksPort = if (forPing) pingPort else settings.proxyPort
         val inbounds = JSONArray()
         val direct = if (forPing || !settings.ipRulesEnabled) emptyList() else
             settings.directCountries.sorted().map { "geoip:${it.lowercase()}" } +
@@ -129,7 +130,7 @@ object XrayConfig {
                 put("access", "none")
             })
             put("dns", JSONObject().apply {
-                put("servers", JSONArray(listOf(settings.dnsServer)))
+                put("servers", JSONArray(dns))
                 put("queryStrategy", if (settings.ipv6) "UseIP" else "UseIPv4")
                 put("tag", "dns-in")
             })
@@ -156,7 +157,19 @@ object XrayConfig {
                 }
             })
         }
+        if (ServerTools.isProxy(server)) dnsWithoutUdp(root.getJSONObject("dns"))
         return root.toString()
+    }
+
+    /**
+     * HTTP proxies cannot carry UDP and many SOCKS proxies refuse it, so names are
+     * looked up over TCP. DNS over HTTPS covers proxies that only allow port 443.
+     */
+    private fun dnsWithoutUdp(dns: JSONObject) {
+        val servers = dns.getJSONArray("servers")
+        val hosts = (0 until servers.length()).map { servers.getString(it) }.map { if (':' in it) "[$it]" else it }
+        dns.put("servers", JSONArray(hosts.flatMap { listOf("tcp://$it", "https://$it/dns-query") }))
+        dns.put("enableParallelQuery", true)
     }
 
     private fun sniffing() = JSONObject().apply {
@@ -181,6 +194,8 @@ object XrayConfig {
                 "Hysteria2: encrypted QUIC-based tunnel, fast on lossy networks."
             server.protocol == "SS" -> "Encrypted" to
                 "Shadowsocks (${server.summary}): encrypted, but no TLS camouflage."
+            server.protocol == "HTTP" || server.protocol == "SOCKS" -> "Not encrypted" to
+                "This proxy does not encrypt your traffic. Only sites and apps that use HTTPS stay private."
             else -> "Not camouflaged" to
                 "This server has no TLS/Reality layer; traffic is proxied but easier to fingerprint."
         }

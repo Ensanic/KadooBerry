@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    fun toast(msg: String) = runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
 
     private fun connect(server: ServerConfig) {
         val state = (application as KasraApp).state
@@ -236,6 +236,7 @@ class MainActivity : ComponentActivity() {
                                         )
                                         Tab.Servers -> ServersScreen(state, openImport, ::toast, ::connect)
                                         Tab.Split -> SplitScreen(state)
+                                        Tab.DNS -> DnsScreen(state, ::toast)
                                         Tab.Settings -> SettingsScreen(
                                             state, onMessage = ::toast,
                                             onLog = { detail = Detail.Log },

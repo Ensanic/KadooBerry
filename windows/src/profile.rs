@@ -222,6 +222,7 @@ impl Rules {
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
     pub dns: String,
+    pub dns_servers: Vec<crate::dns::DnsServer>,
     pub ipv6: bool,
     pub block_quic: bool,
     pub verbose: bool,
@@ -245,6 +246,11 @@ pub struct Preferences {
 }
 
 impl Preferences {
+    /// DNS servers used inside the VPN, in order.
+    pub fn vpn_dns(&self) -> Vec<String> {
+        crate::dns::inside_vpn(&self.dns, &self.dns_servers, self.ipv6)
+    }
+
     pub fn proxy_address(&self) -> Option<std::net::Ipv4Addr> {
         use std::net::Ipv4Addr;
         if self.tun && !self.tun_proxy {
@@ -267,6 +273,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             dns: "1.1.1.1".into(),
+            dns_servers: crate::dns::defaults(),
             ipv6: true,
             block_quic: true,
             verbose: false,
@@ -319,6 +326,10 @@ pub struct ServerEdit {
     pub sni: Option<String>,
     #[serde(default)]
     pub fingerprint: Option<String>,
+    #[serde(default)]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub password: Option<String>,
 }
 
 impl Server {
@@ -338,6 +349,50 @@ impl Server {
             .or_else(|| ss["realitySettings"]["fingerprint"].as_str())
             .unwrap_or("")
             .to_owned()
+    }
+
+    /// HTTP and SOCKS proxies, the only servers with an optional username and password.
+    pub fn is_proxy(&self) -> bool {
+        matches!(self.outbound["protocol"].as_str(), Some("http" | "socks"))
+    }
+
+    pub fn account(&self) -> (String, String) {
+        if !self.is_proxy() {
+            return Default::default();
+        }
+        let settings = &self.outbound["settings"];
+        let account = if settings["servers"].is_array() {
+            &settings["servers"][0]["users"][0]
+        } else {
+            settings
+        };
+        let get = |key: &str| account[key].as_str().unwrap_or("").to_owned();
+        (get("user"), get("pass"))
+    }
+
+    fn set_account(&mut self, user: &str, pass: &str) {
+        let settings = &mut self.outbound["settings"];
+        let nested = settings["servers"].is_array();
+        let target = if nested {
+            &mut settings["servers"][0]
+        } else {
+            settings
+        };
+        let Some(target) = target.as_object_mut() else {
+            return;
+        };
+        for key in ["users", "user", "pass"] {
+            target.remove(key);
+        }
+        if user.is_empty() && pass.is_empty() {
+            return;
+        }
+        if nested {
+            target.insert("users".into(), json!([{"user":user,"pass":pass}]));
+        } else {
+            target.insert("user".into(), json!(user));
+            target.insert("pass".into(), json!(pass));
+        }
     }
 
     pub fn apply_edit(&mut self, edit: &ServerEdit) -> Result<(), String> {
@@ -391,6 +446,13 @@ impl Server {
             }
             _ => {}
         }
+        if self.is_proxy() && (edit.username.is_some() || edit.password.is_some()) {
+            let (user, pass) = self.account();
+            self.set_account(
+                edit.username.as_deref().unwrap_or(&user),
+                edit.password.as_deref().unwrap_or(&pass),
+            );
+        }
         if let Some(sni) = &edit.sni {
             let sni = sni.trim();
             if let Some(ss) = self.outbound.get_mut("streamSettings") {
@@ -439,7 +501,11 @@ impl Server {
         if !matches!(ss["network"].as_str(), None | Some("tcp" | "raw"))
             || ss["tlsSettings"]["alpn"].is_array()
             || settings["port"].is_number()
-            || (proto == "socks" && settings["servers"][0]["users"].is_array())
+            || (proto == "socks" && ss["security"] == "tls")
+            || (proto == "http"
+                && (settings["headers"].is_object()
+                    || !self.fingerprint().is_empty()
+                    || !(self.sni().is_empty() || self.sni() == self.host)))
             || (proto == "trojan"
                 && (ss["security"] == "reality" || !self.fingerprint().is_empty()))
             || (proto == "vless"
@@ -535,7 +601,22 @@ impl Server {
                 let creds = URL_SAFE_NO_PAD.encode(format!("{method}:{pw}"));
                 format!("ss://{creds}@{host_fmt}:{}#{label}", self.port)
             }
-            "socks" => format!("socks5://{host_fmt}:{}#{label}", self.port),
+            "socks" | "http" => {
+                let scheme = match (proto, ss["security"].as_str()) {
+                    ("socks", _) => "socks5",
+                    (_, Some("tls")) => "https",
+                    _ => "http",
+                };
+                let encode = |text: &str| {
+                    percent_encoding::utf8_percent_encode(text, percent_encoding::NON_ALPHANUMERIC)
+                        .to_string()
+                };
+                let auth = match self.account() {
+                    (user, pass) if user.is_empty() && pass.is_empty() => String::new(),
+                    (user, pass) => format!("{}:{}@", encode(&user), encode(&pass)),
+                };
+                format!("{scheme}://{auth}{host_fmt}:{}#{label}", self.port)
+            }
             _ => fallback(),
         }
     }
@@ -707,6 +788,24 @@ fn vmess(value: &str) -> Result<Server, String> {
     )
 }
 
+/// Subscriptions and HTTP proxies share a scheme. An address that is only a host
+/// with a port or credentials is a proxy; anything with a path is a subscription.
+pub fn is_http_proxy(line: &str) -> bool {
+    let line = line.trim();
+    let line = line.split_once('#').map_or(line, |(address, _)| address);
+    let Some((scheme, rest)) = line.split_once("://") else {
+        return false;
+    };
+    let rest = match scheme.to_ascii_lowercase().as_str() {
+        "http" => rest.strip_suffix('/').unwrap_or(rest),
+        "https" => rest,
+        _ => return false,
+    };
+    let port = rest.rsplit_once(':').map_or("", |(_, port)| port);
+    !rest.contains(['/', '?', ' '])
+        && (rest.contains('@') || (!port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())))
+}
+
 fn link(line: &str) -> Result<Server, String> {
     if let Some(value) = line.strip_prefix("vmess://") {
         return vmess(value);
@@ -719,7 +818,11 @@ fn link(line: &str) -> Result<Server, String> {
     let user = unescape(u.username());
     let password = u.password().map(unescape);
     let params: BTreeMap<String, String> = u.query_pairs().into_owned().collect();
-    let port = u.port().unwrap_or(443);
+    let port = u.port().unwrap_or(match u.scheme() {
+        "http" => 80,
+        "socks" | "socks5" | "socks5h" => 1080,
+        _ => 443,
+    });
     let mut remote = json!({"address":host, "port":port});
     let mut raw = json!({});
     match u.scheme() {
@@ -739,10 +842,30 @@ fn link(line: &str) -> Result<Server, String> {
             raw["settings"] = json!({"servers":[remote]});
             raw["streamSettings"] = stream(&params, "tls")?;
         }
-        "socks" | "socks5" => {
+        "socks" | "socks5" | "socks5h" => {
             raw["protocol"] = json!("socks");
-            if !user.is_empty() {
-                remote["users"] = json!([{"user":user, "pass":password.unwrap_or_default()}]);
+            // Some clients share socks://base64(user:password)@host:port.
+            let (user, password) = match password {
+                Some(password) => (user, password),
+                None => decode(&user)
+                    .ok()
+                    .and_then(|s| s.split_once(':').map(|(u, p)| (u.to_owned(), p.to_owned())))
+                    .unwrap_or((user, String::new())),
+            };
+            if !user.is_empty() || !password.is_empty() {
+                remote["users"] = json!([{"user":user, "pass":password}]);
+            }
+            raw["settings"] = json!({"servers":[remote]});
+        }
+        "http" | "https" if is_http_proxy(line) => {
+            raw["protocol"] = json!("http");
+            let password = password.unwrap_or_default();
+            if !user.is_empty() || !password.is_empty() {
+                remote["users"] = json!([{"user":user, "pass":password}]);
+            }
+            if u.scheme() == "https" {
+                raw["streamSettings"] =
+                    json!({"network":"tcp","security":"tls","tlsSettings":{"serverName":host}});
             }
             raw["settings"] = json!({"servers":[remote]});
         }
@@ -867,6 +990,72 @@ mod tests {
         assert!(rules.networks.contains("192.0.2.0/24"));
         rules.networks.insert("bad/900".into());
         assert!(rules.validate().is_err());
+    }
+
+    #[test]
+    fn tells_proxies_from_subscriptions() {
+        for proxy in [
+            "http://192.0.2.1:8080",
+            "http://192.0.2.1:80/",
+            "http://user:pass@example.com",
+            "https://example.com:443#My proxy",
+            "https://user:p%40ss@example.com:8443",
+            "http://[2001:db8::1]:3128",
+        ] {
+            assert!(is_http_proxy(proxy), "{proxy}");
+            assert_eq!(parse(proxy).unwrap()[0].outbound["protocol"], "http");
+        }
+        for other in [
+            "https://example.com",
+            "https://example.com:8443/",
+            "https://example.com:8443/sub?token=1",
+            "https://user:pass@example.com/sub",
+            "http://[2001:db8::1]",
+            "socks5://192.0.2.1:1080",
+        ] {
+            assert!(!is_http_proxy(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn proxies_keep_credentials_through_import_edit_and_share() {
+        let text = "http://us%20er:p%40ss%3A%2Bw@192.0.2.1:80#Office\n\
+                    https://example.com:8443#TLS\n\
+                    socks5h://[2001:db8::1]\n\
+                    socks://dXNlcjpwYXNz@192.0.2.2:1081";
+        let mut servers = parse(text).unwrap();
+        assert_eq!(servers.len(), 4);
+        assert_eq!(servers[0].account(), ("us er".into(), "p@ss:+w".into()));
+        assert_eq!((servers[0].name.as_str(), servers[0].port), ("Office", 80));
+        assert_eq!(servers[1].sni(), "example.com");
+        assert_eq!(
+            (servers[2].host.as_str(), servers[2].port),
+            ("2001:db8::1", 1080)
+        );
+        assert_eq!(servers[3].account(), ("user".into(), "pass".into()));
+        for server in &servers {
+            let link = server.export_share_link();
+            assert!(link.contains("://"), "{link}");
+            assert_eq!(parse(&link).unwrap()[0].outbound, server.outbound);
+        }
+        let mut edit = ServerEdit {
+            id: String::new(),
+            name: "Renamed".into(),
+            notes: String::new(),
+            host: "192.0.2.9".into(),
+            port: 3128,
+            sni: None,
+            fingerprint: None,
+            username: Some("new".into()),
+            password: None,
+        };
+        servers[0].apply_edit(&edit).unwrap();
+        assert_eq!(servers[0].account(), ("new".into(), "p@ss:+w".into()));
+        edit.username = Some(String::new());
+        edit.password = Some(String::new());
+        servers[0].apply_edit(&edit).unwrap();
+        assert!(servers[0].outbound["settings"]["servers"][0]["users"].is_null());
+        assert_eq!(servers[0].outbound["settings"]["servers"][0]["port"], 3128);
     }
 }
 fn convert_entries(entries: &[Value]) -> Result<Vec<Server>, String> {
