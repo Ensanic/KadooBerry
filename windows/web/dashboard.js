@@ -21,6 +21,7 @@ function action(text,fn,cls="secondary"){
 }
 function panel(title,description){
   $("sheet-title").textContent=title;
+  $("sheet-title").removeAttribute("translate");
   $("sheet-error").textContent="";
   const area=node("div","stack");
   if(description)area.append(node("p","",description));
@@ -68,25 +69,26 @@ async function profiles(){
     const server=model.servers.find(s=>s.id===p.serverId);
     const summary=[server?.name,p.tun?"TUN":"Local proxy",p.ultraLowUsage?"Low usage":null,p.blockAds?"Ad blocking":null,p.dns].filter(Boolean).join(" · ");
     option(row,p.name,summary,async()=>{
-      if(confirm("Apply "+p.name+" and replace the current routing rules?"+(isLive()?" This reconnects the session.":"")))
+      if(await ask("Apply "+p.name+" and replace the current routing rules?"+(isLive()?" This reconnects the session.":""),"Apply profile"))
         await submit("applyProfile",{id:p.id},"Applied "+p.name);
     });
     if(list.custom.includes(p))row.append(button("bare remove","trash","Delete "+p.name,async()=>{
-      if(confirm("Delete "+p.name+"?")&&await change("deleteProfile",{id:p.id}))profiles().catch(message);
+      if(await ask("Delete "+p.name+"?","Delete")&&await change("deleteProfile",{id:p.id}))profiles().catch(message);
     }));
     area.append(row);
   }
 }
 function serverActions(s){
   const area=panel(s.name,detail(s));
-  if(s.notes)area.append(node("p","memo",s.notes));
+  verbatim($("sheet-title"));
+  if(s.notes)area.append(verbatim(node("p","memo",s.notes)));
   option(area,"Edit server","Address, TLS settings and notes",()=>editor(s));
   option(area,"Data budget","Set a limit or reset usage",()=>budgetDialog(s));
   option(area,"Server health","Latency, jitter and reliability",async()=>{
     const el=panel(s.name,"Server health");
     el.append(healthRow(await invoke("server_health",{id:s.id})));
     el.append(action("Clear history",async()=>{
-      if(confirm("Clear this server’s measurements?")){
+      if(await ask("Clear this server’s measurements?","Clear")){
         await invoke("clear_server_health",{id:s.id});$("sheet").close();
       }
     }));
@@ -100,7 +102,7 @@ function serverActions(s){
   });
   option(area,"Duplicate","Create an independent copy",()=>submit("duplicateServer",{id:s.id},"Server duplicated"));
   area.append(action("Delete server",async()=>{
-    if(confirm("Delete "+s.name+"?"))await submit("remove",{id:s.id});
+    if(await ask("Delete "+s.name+"?","Delete"))await submit("remove",{id:s.id});
   },"plain remove"));
 }
 function editor(s){
@@ -141,7 +143,7 @@ async function budgetDialog(s){
     await submit("setDataBudget",{serverId:s.id,limitMb,enabled:check.checked},"Budget saved");
   },"primary"));
   if(b)area.append(action("Reset usage",async()=>{
-    if(confirm("Reset usage for "+s.name+"?"))await submit("resetDataBudget",{serverId:s.id});
+    if(await ask("Reset usage for "+s.name+"?","Reset usage"))await submit("resetDataBudget",{serverId:s.id});
   },"plain"));
 }
 function dnsEditor(dns){
@@ -159,8 +161,8 @@ async function connectDns(dns,leaveVpn=false){
   if(!await change("connectDns",{id:dns.id,leaveVpn}))return;
   const conflict=model.dnsConflict;
   if(conflict){
-    if(confirm(dns.name+" can’t run together with the VPN. "+conflict.reason+
-      "\n\nDisconnect the VPN and use this DNS on its own?"))await connectDns(dns,true);
+    if(await ask(dns.name+" can’t run together with the VPN. "+conflict.reason+
+      "\n\nDisconnect the VPN and use this DNS on its own?","Disconnect VPN and use DNS"))await connectDns(dns,true);
   }else if(model.dns.vpn)notice(dns.name+" now works inside the VPN");
   else if(model.dns.active===dns.id)notice(dns.name+" is on, without the VPN");
 }
@@ -185,10 +187,10 @@ function renderDns(){
       ()=>dns===alone?change("disconnectDns"):connectDns(dns),on?"secondary":"primary");
     connect.disabled=locked||dns===shared;
     connect.setAttribute("aria-label",connect.textContent+" "+dns.name);
-    row.append(badge,info(dns.name,[dns.address,dns.secondary].filter(Boolean).join(" · ")),pill,connect);
+    row.append(badge,verbatim(info(dns.name,[dns.address,dns.secondary].filter(Boolean).join(" · "))),pill,connect);
     const edit=button("bare","more","Edit "+dns.name,()=>dnsEditor(dns));
-    const remove=button("bare remove","trash","Delete "+dns.name,()=>{
-      if(confirm("Delete "+dns.name+"?"))change("deleteDns",{id:dns.id});
+    const remove=button("bare remove","trash","Delete "+dns.name,async()=>{
+      if(await ask("Delete "+dns.name+"?","Delete"))change("deleteDns",{id:dns.id});
     });
     edit.disabled=remove.disabled=locked||on;
     row.append(edit,remove);
@@ -238,7 +240,7 @@ function backupDialog(restore){
       const f=file.files[0];
       if(!f)throw Error("Select an encrypted backup.");
       if(isLive()||model.status.phase==="Paused")throw Error("Disconnect before restoring.");
-      if(confirm("Replace current data with this backup?"))await submit("importBackup",{data:await f.text(),password:password.value},"Backup restored");
+      if(await ask("Replace current data with this backup?","Replace"))await submit("importBackup",{data:await f.text(),password:password.value},"Backup restored");
     }else{
       if(password.value!==repeat.value)throw Error("Passwords don’t match.");
       if(await invoke("save_backup",{password:password.value})){$("sheet").close();notice("Encrypted backup saved");}
@@ -372,7 +374,7 @@ function healthRow(h){
   const measured=h.attempts>0||h.samples.length>0;
   const ms=v=>v==null?"—":v+" ms";
   const head=node("div","between");
-  head.append(node("b","",h.serverName),node("span","result proxy",measured?h.reliabilityScore+"/100":"No data"));
+  head.append(verbatim(node("b","",h.serverName)),node("span","result proxy",measured?h.reliabilityScore+"/100":"No data"));
   row.append(head);
   if(!measured){row.append(node("p","note","Connect or run a latency test to start."));return row;}
   const trace=node("div","trace");
@@ -392,7 +394,7 @@ async function activityView(clear=false){
   pressed("[data-activity]","activity",activity);
   $("events").hidden=raw;$("lines").hidden=!raw;
   syncThumbs();
-  if(clear&&!confirm("Clear "+(raw?"log entries":health?"all health measurements":"the timeline")+"?"))return;
+  if(clear&&!await ask("Clear "+(raw?"log entries":health?"all health measurements":"the timeline")+"?","Clear"))return;
   if(raw)return readLog(clear);
   try{
     if(clear)await invoke(health?"clear_server_health":"clear_timeline");

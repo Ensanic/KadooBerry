@@ -1,6 +1,6 @@
 {
   "productName": "KadooBerry",
-  "version": "1.6.0",
+  "version": "2.0.0",
   "identifier": "ir.kasra.kasrang",
   "build": {
     "frontendDist": "web"
@@ -19,7 +19,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'"
     }
   },
   "bundle": {

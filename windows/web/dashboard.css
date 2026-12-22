@@ -6,7 +6,7 @@
 .stack>* {min-width:0}
 .entry {display:grid;gap:6px;color:var(--muted);font-size:13px;font-weight:600}
 .entry input,.entry select {color:var(--text);font-weight:400;font-size:15px;background:var(--surface-2)}
-.choice {flex:1;justify-content:space-between;text-align:left;background:var(--surface-2);padding:14px 16px}
+.choice {flex:1;justify-content:space-between;text-align:start;background:var(--surface-2);padding:12px 16px;border-radius:12px}
 .choice b,.choice small,.memo,#sheet-title {white-space:pre-wrap;overflow-wrap:anywhere}
 .choice .grow {min-width:0}
 #sheet {max-height:90vh;overflow-y:auto}
@@ -18,7 +18,7 @@
 .qr {display:block;width:min(100%,300px);margin:auto;border-radius:12px;image-rendering:pixelated}
 .flag {width:34px;height:34px;object-fit:contain;flex-shrink:0}
 .badge .flag {width:30px}
-#meter {padding:18px 22px}
+#meter {padding:16px 18px}
 .rates {gap:clamp(20px,4vw,48px);font-size:13px;font-weight:600}
 .down,.direct {color:var(--good)}
 .up,.proxy {color:var(--primary)}
@@ -31,7 +31,7 @@
 .chart-info {font-variant-numeric:tabular-nums;color:var(--muted);font-size:12px;flex-wrap:wrap}
 #timed-pause {padding:12px 16px;background:var(--tonal);color:var(--primary);font-weight:600;border-radius:12px;margin-top:12px}
 #home-budget {margin-bottom:20px;justify-content:space-between;gap:16px;background:var(--surface);border:1px solid var(--line);padding:16px 20px}
-.budget {display:grid;gap:10px;font-size:14px;flex:1;text-align:left}
+.budget {display:grid;gap:10px;font-size:14px;flex:1;text-align:start}
 .budget progress {width:100%;height:7px;accent-color:var(--primary)}
 .budget.warning progress {accent-color:var(--danger)}
 #lan {flex-shrink:0}
@@ -41,13 +41,14 @@
 [data-tab] small {margin:0;color:inherit;font-weight:600}
 #split .tabs button {min-width:0}
 #log>.tools {margin-bottom:18px}
-.health {background:var(--surface);padding:18px 20px;border-radius:18px;border:1px solid var(--line);margin-bottom:10px;overflow-wrap:anywhere}
+.health {background:var(--surface);padding:18px 20px;border-radius:var(--r-card);border:1px solid var(--line);margin-bottom:10px;overflow-wrap:anywhere}
 .health .result {flex-shrink:0}
 .health .note {margin:10px 0 0}
 .trace {gap:3px;height:38px;align-items:end;margin-top:10px}
 .trace progress {writing-mode:vertical-lr;direction:rtl;accent-color:var(--good);height:34px;width:8px;flex:0 1 8px;min-width:0}
 .trace .miss {accent-color:var(--danger)}
 .event {position:relative;gap:20px;background:linear-gradient(var(--line),var(--line)) 90px center/2px 100% no-repeat;padding:13px 0}
+[dir=rtl] .event {background-position:right 90px center}
 .event time {width:65px;font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);flex-shrink:0}
 .event::before {content:"";width:12px;height:12px;background:var(--primary);border:3px solid var(--bg);border-radius:50%;box-sizing:border-box;flex-shrink:0}
 .event.connected::before,.event.resumed::before {background:var(--good)}
@@ -62,10 +63,10 @@
  #split .tabs button {padding-inline:10px;gap:6px}
  .summary .result {padding:6px 8px}
 }
-#subtitle .flag {width:23px;height:23px;vertical-align:middle;margin-right:8px}
+#subtitle .flag {width:23px;height:23px;vertical-align:middle;margin-inline-end:8px}
 
 #update-notice {
-  background:var(--tonal);color:var(--primary);padding:8px 10px 8px 18px;
+  background:var(--tonal);color:var(--primary);padding-block:8px;padding-inline:18px 10px;
   margin:0 0 18px;border-radius:16px;font-size:14px;font-weight:600;
   animation:update-in .32s var(--out);
 }

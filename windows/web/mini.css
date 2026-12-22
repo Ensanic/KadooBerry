@@ -1,11 +1,11 @@
-*{box-sizing:border-box}body{margin:0;padding:12px 16px;background:#141728;color:#eef0ff;font:14px/1.35 "Segoe UI",sans-serif;user-select:none;overflow:hidden}
+*{box-sizing:border-box}body{margin:0;padding:12px 16px;background:#141728;color:#eef0ff;font:14px/1.35 var(--text-font);user-select:none;overflow:hidden}
 header,footer{display:flex;align-items:center;gap:9px}
 header{cursor:move}header b{font-size:16px;flex:1}body[data-live=true] b{color:#5fe0bf}
 time,#name{color:#b4bbd6;font-variant-numeric:tabular-nums}
-#name .flag{width:20px;height:18px;vertical-align:middle;object-fit:contain;margin-right:6px}
+#name .flag{width:20px;height:18px;vertical-align:middle;object-fit:contain}
 #name,#traffic{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #traffic{margin:8px 0 10px;font-size:13px;color:#c3bfff}
-button{color:inherit;border:0;border-radius:10px;padding:9px;font:600 13px "Segoe UI";background:#30344c;cursor:pointer}
+button{color:inherit;border:0;border-radius:10px;padding:9px;font:600 13px var(--text-font);background:#30344c;cursor:pointer}
 #hide{background:none;font-size:21px;padding:0 3px}
 footer button{flex:1}#toggle{background:#b8b6ff;color:#15172a}
 button:hover{filter:brightness(1.14)}

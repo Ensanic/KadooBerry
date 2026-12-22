@@ -46,6 +46,7 @@ install -m755 "$BIN" "$DEB_ROOT/usr/lib/kadooberry/kadooberry"
 install -m755 "$XRAY" "$DEB_ROOT/usr/lib/kadooberry/xray"
 cp -f build/xray-linux/LICENSE* IP-DATA.md "$DEB_ROOT/usr/lib/kadooberry/licenses/" 2>/dev/null || true
 install -m644 LICENSE "$DEB_ROOT/usr/lib/kadooberry/licenses/KadooBerry-GPL.txt"
+install -m644 licenses/FONT-LICENSE-*.txt "$DEB_ROOT/usr/lib/kadooberry/licenses/"
 ln -sf /usr/lib/kadooberry/kadooberry "$DEB_ROOT/usr/bin/kadooberry"
 printf '%s' "$DESKTOP_ENTRY" > "$DEB_ROOT/usr/share/applications/kadooberry.desktop"
 install -m644 "$ICON" "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/kadooberry.png"
@@ -73,6 +74,7 @@ install -m755 "$XRAY" "$TAR_ROOT/xray"
 install -m644 "$ICON" "$TAR_ROOT/kadooberry.png"
 cp -f build/xray-linux/LICENSE* IP-DATA.md "$TAR_ROOT/licenses/" 2>/dev/null || true
 install -m644 LICENSE "$TAR_ROOT/licenses/KadooBerry-GPL.txt"
+install -m644 licenses/FONT-LICENSE-*.txt "$TAR_ROOT/licenses/"
 cat > "$TAR_ROOT/install.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -104,6 +106,7 @@ APPDIR="build/KadooBerry.AppDir"
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
 install -Dm644 LICENSE "$APPDIR/usr/share/licenses/kadooberry/LICENSE"
+install -m644 licenses/FONT-LICENSE-*.txt "$APPDIR/usr/share/licenses/kadooberry/"
 install -m755 "$BIN" "$APPDIR/usr/bin/kadooberry"
 install -m755 "$XRAY" "$APPDIR/usr/bin/xray"
 install -m644 "$ICON" "$APPDIR/kadooberry.png"
@@ -153,6 +156,7 @@ KadooBerry Xray-core VPN client for Linux.
 %install
 mkdir -p %{buildroot}/usr/lib/kadooberry/licenses %{buildroot}/usr/bin %{buildroot}/usr/share/applications %{buildroot}/usr/share/icons/hicolor/256x256/apps
 install -m644 $(realpath LICENSE) %{buildroot}/usr/lib/kadooberry/licenses/KadooBerry-GPL.txt
+install -m644 $(realpath licenses/FONT-LICENSE-*.txt | tr '\n' ' ') %{buildroot}/usr/lib/kadooberry/licenses/
 install -m755 $(realpath "$BIN") %{buildroot}/usr/lib/kadooberry/kadooberry
 install -m755 $(realpath "$XRAY") %{buildroot}/usr/lib/kadooberry/xray
 ln -sf /usr/lib/kadooberry/kadooberry %{buildroot}/usr/bin/kadooberry

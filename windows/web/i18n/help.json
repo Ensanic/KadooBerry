@@ -1,0 +1,255 @@
+[
+ {
+  "for": [
+   "Appearance"
+  ],
+  "en": "Choose a light or dark look. System follows your device and switches with it.",
+  "fa": "ظاهر روشن یا تیره را انتخاب کنید. «سیستم» با تنظیم خود دستگاه هماهنگ می‌ماند."
+ },
+ {
+  "for": [
+   "Language"
+  ],
+  "en": "Changes the language of the whole app. System uses Persian when your device does. Server names and logs stay as they are.",
+  "fa": "زبان کل برنامه را عوض می‌کند. «سیستم» اگر زبان دستگاه فارسی باشد، برنامه را هم فارسی نشان می‌دهد. نام سرورها و لاگ‌ها تغییر نمی‌کنند."
+ },
+ {
+  "for": [
+   "Connection mode"
+  ],
+  "en": "TUN sends the traffic of the whole device through the server. Local proxy only opens a proxy address, and the apps you set up yourself use it. If you are not sure, choose TUN.",
+  "fa": "در TUN ترافیک کل دستگاه از سرور رد می‌شود. «پراکسی محلی» فقط یک آدرس پراکسی باز می‌کند و برنامه‌هایی از آن استفاده می‌کنند که خودتان تنظیمشان کنید. اگر مطمئن نیستید، TUN را انتخاب کنید."
+ },
+ {
+  "for": [
+   "Connect when KadooBerry opens",
+   "Connect on launch"
+  ],
+  "en": "Connects to your last selected server as soon as the app opens, so you don't have to press Connect.",
+  "fa": "با باز شدن برنامه، خودش به آخرین سرور انتخابی وصل می‌شود و لازم نیست دکمهٔ اتصال را بزنید."
+ },
+ {
+  "for": [
+   "Open at sign-in"
+  ],
+  "en": "Starts KadooBerry when you sign in to your computer. To also connect, turn on automatic connection.",
+  "fa": "وقتی وارد سیستم می‌شوید، KadooBerry هم باز می‌شود. اگر می‌خواهید وصل هم بشود، اتصال خودکار را روشن کنید."
+ },
+ {
+  "for": [
+   "Keep running in the tray when closed"
+  ],
+  "en": "Closing the window only hides it. The connection stays up and you can reach the app from its icon next to the clock.",
+  "fa": "با بستن پنجره، برنامه فقط پنهان می‌شود. اتصال برقرار می‌ماند و از آیکون کنار ساعت دوباره بازش می‌کنید."
+ },
+ {
+  "for": [
+   "Connect after restart"
+  ],
+  "en": "Connects by itself after the phone restarts. Connect once by hand first, so Android can ask for the VPN permission.",
+  "fa": "بعد از روشن شدن دوبارهٔ گوشی، خودش وصل می‌شود. قبلش یک بار دستی وصل شوید تا اندروید اجازهٔ VPN را بگیرد."
+ },
+ {
+  "for": [
+   "Disconnect timer"
+  ],
+  "en": "Ends the connection after the time you choose, which helps when you have limited traffic. After that, apps use your regular connection.",
+  "fa": "بعد از زمانی که انتخاب می‌کنید اتصال را قطع می‌کند؛ برای وقتی که حجم محدودی دارید مناسب است. بعد از آن، برنامه‌ها از اینترنت معمولی استفاده می‌کنند."
+ },
+ {
+  "for": [
+   "Ultra Low Usage"
+  ],
+  "en": "Turns off everything that uses extra traffic or battery: speed graph, latency tests, data budgets and automatic checks. The connection itself works as usual.",
+  "fa": "هر چیزی را که ترافیک یا باتری اضافه مصرف می‌کند خاموش می‌کند: نمودار سرعت، تست پینگ، سقف مصرف و بررسی‌های خودکار. خود اتصال مثل قبل کار می‌کند."
+ },
+ {
+  "for": [
+   "Switch servers if the connection drops",
+   "Automatic failover"
+  ],
+  "en": "If your server stops responding, the app moves to the next one in your list. Useful when you have several servers.",
+  "fa": "اگر سرور از کار بیفتد، برنامه سراغ سرور بعدی لیست می‌رود. وقتی چند سرور دارید به‌درد می‌خورد."
+ },
+ {
+  "for": [
+   "Refresh subscriptions"
+  ],
+  "en": "How often the app downloads your subscription links again to pick up new or changed servers.",
+  "fa": "مشخص می‌کند برنامه هر چند وقت یک بار لینک اشتراک را دوباره بگیرد تا سرورهای جدید یا تغییرکرده اضافه شوند."
+ },
+ {
+  "for": [
+   "Run SOCKS5 and HTTP in TUN mode",
+   "Proxy in TUN mode"
+  ],
+  "en": "Opens a proxy on this device next to the VPN. Turn it on only if an app needs a proxy address. Most people can leave it off.",
+  "fa": "کنار VPN یک پراکسی هم روی همین دستگاه باز می‌کند. فقط وقتی روشنش کنید که برنامه‌ای آدرس پراکسی می‌خواهد. معمولاً لازم نیست."
+ },
+ {
+  "for": [
+   "Share TUN proxy on LAN"
+  ],
+  "en": "Lets a TV, console or another phone on the same Wi-Fi use this connection. There is no password, so avoid it on public networks.",
+  "fa": "تلویزیون، کنسول یا گوشی دیگری روی همان وای‌فای می‌تواند از این اتصال استفاده کند. رمز ندارد، پس در شبکه‌های عمومی روشنش نکنید."
+ },
+ {
+  "for": [
+   "Share in Local proxy mode"
+  ],
+  "en": "The same sharing, for when the app runs in Local proxy mode. Every device on your network can use it without a password.",
+  "fa": "همان اشتراک‌گذاری، ولی برای حالت «پراکسی محلی». هر دستگاهی در شبکهٔ شما بدون رمز می‌تواند از آن استفاده کند."
+ },
+ {
+  "for": [
+   "Use Windows system proxy in local proxy mode"
+  ],
+  "en": "Sets the Windows proxy while you are connected, so browsers and many apps use it without setup. It is cleared when you disconnect.",
+  "fa": "تا وقتی وصل هستید، پراکسی ویندوز را تنظیم می‌کند تا مرورگرها و خیلی از برنامه‌ها خودشان از آن استفاده کنند. با قطع اتصال، به حالت قبل برمی‌گردد."
+ },
+ {
+  "for": [
+   "SOCKS5 port"
+  ],
+  "en": "The port number other apps enter to use the proxy. HTTP uses the next number. Change it only if another program already uses this port.",
+  "fa": "شمارهٔ پورتی که در برنامه‌های دیگر وارد می‌کنید. HTTP از شمارهٔ بعدی استفاده می‌کند. فقط اگر برنامهٔ دیگری این پورت را گرفته، عوضش کنید."
+ },
+ {
+  "for": [
+   "DNS server inside the VPN",
+   "DNS server"
+  ],
+  "en": "DNS turns names like example.com into IP addresses. This one is used while the VPN is on. 1.1.1.1 works well for most people.",
+  "fa": "DNS اسم سایت‌ها مثل example.com را به IP تبدیل می‌کند. این DNS وقتی VPN روشن است استفاده می‌شود. برای بیشتر افراد 1.1.1.1 خوب است."
+ },
+ {
+  "for": [
+   "Latency test",
+   "Latency tests"
+  ],
+  "en": "TCP measures only the way to the server and is quick. The URL test opens a real address through the server, so it shows better whether the server works.",
+  "fa": "تست TCP فقط فاصله تا سرور را می‌سنجد و سریع است. تست URL یک آدرس واقعی را از طریق سرور باز می‌کند و دقیق‌تر نشان می‌دهد سرور کار می‌کند یا نه."
+ },
+ {
+  "for": [
+   "Test URL"
+  ],
+  "en": "The address opened during a URL test. Keep the default unless it is blocked on your server.",
+  "fa": "آدرسی که در تست URL باز می‌شود. اگر روی سرور شما بسته نیست، همان پیش‌فرض را نگه دارید."
+ },
+ {
+  "for": [
+   "Enable IPv6",
+   "IPv6"
+  ],
+  "en": "IPv6 is the newer kind of internet address. If your server does not support it, some sites open slowly or not at all, so turn this off.",
+  "fa": "IPv6 نسل جدید آدرس‌های اینترنتی است. اگر سرورتان پشتیبانی نکند، بعضی سایت‌ها کند باز می‌شوند یا اصلاً باز نمی‌شوند؛ در این حالت خاموشش کنید."
+ },
+ {
+  "for": [
+   "Block QUIC on UDP port 443",
+   "Block QUIC (UDP 443)"
+  ],
+  "en": "QUIC is a fast protocol used by YouTube and Google. It is often slow or unstable through a VPN. When it is blocked, apps switch to regular HTTPS.",
+  "fa": "QUIC پروتکل سریعی است که یوتیوب و گوگل از آن استفاده می‌کنند، ولی از داخل VPN معمولاً کند یا ناپایدار می‌شود. با مسدود کردنش، برنامه‌ها سراغ HTTPS معمولی می‌روند."
+ },
+ {
+  "for": [
+   "Detailed activity log"
+  ],
+  "en": "Writes more detail to the log. Turn it on when something does not work, and off again afterwards. The log can contain the addresses you visit.",
+  "fa": "جزئیات بیشتری در لاگ می‌نویسد. وقتی مشکلی دارید روشنش کنید و بعد خاموش کنید. آدرس سایت‌هایی که باز می‌کنید ممکن است در لاگ بیاید."
+ },
+ {
+  "for": [
+   "Encrypted backup",
+   "Encrypted backup file"
+  ],
+  "en": "One file with your servers, subscriptions and rules, locked with your password. If you forget the password, nobody can open the file.",
+  "fa": "یک فایل شامل سرورها، اشتراک‌ها و قوانین شما که با رمز خودتان قفل می‌شود. اگر رمز را فراموش کنید، هیچ‌کس نمی‌تواند فایل را باز کند."
+ },
+ {
+  "for": [
+   "Encrypt saved servers"
+  ],
+  "en": "Keeps server addresses and passwords locked on the phone, so other apps or a copied file cannot reveal them. Leave this on.",
+  "fa": "آدرس و رمز سرورها را روی گوشی قفل نگه می‌دارد تا برنامه‌های دیگر یا کپی فایل‌ها آن‌ها را لو ندهند. بهتر است روشن بماند."
+ },
+ {
+  "for": [
+   "Keep a shortcut when offline"
+  ],
+  "en": "Keeps a quiet notification in the shade, so you can connect without opening the app.",
+  "fa": "یک اعلان بی‌صدا همیشه در نوار اعلان می‌ماند تا بدون باز کردن برنامه وصل شوید."
+ },
+ {
+  "for": [
+   "Quick Settings"
+  ],
+  "en": "Adds a button to the panel you open by swiping down, next to Wi-Fi and Bluetooth.",
+  "fa": "دکمه‌ای به پنل بالای گوشی، کنار وای‌فای و بلوتوث، اضافه می‌کند."
+ },
+ {
+  "for": [
+   "Notifications"
+  ],
+  "en": "Shows the connection state and lets you pause or disconnect without opening the app.",
+  "fa": "وضعیت اتصال را نشان می‌دهد و می‌توانید بدون باز کردن برنامه، آن را متوقف یا قطع کنید."
+ },
+ {
+  "for": [
+   "Battery optimization"
+  ],
+  "en": "Android sometimes closes apps in the background to save battery, and then the VPN drops. This exception prevents that.",
+  "fa": "اندروید گاهی برای صرفه‌جویی در باتری برنامه‌های پس‌زمینه را می‌بندد و VPN قطع می‌شود. این استثنا جلوی آن را می‌گیرد."
+ },
+ {
+  "for": [
+   "Always-on VPN"
+  ],
+  "en": "An Android feature that reconnects the VPN by itself. You can also block all traffic without the VPN there.",
+  "fa": "قابلیت خود اندروید که VPN را خودکار دوباره وصل می‌کند. همان‌جا می‌توانید اینترنت بدون VPN را هم کامل ببندید."
+ },
+ {
+  "for": [
+   "Share my connection on Discord"
+  ],
+  "en": "Shows your friends on Discord that you are connected. You choose which details appear, and server addresses are never shown.",
+  "fa": "در Discord به دوستانتان نشان می‌دهد که وصل هستید. خودتان انتخاب می‌کنید چه چیزهایی دیده شود و آدرس سرور هیچ‌وقت نمایش داده نمی‌شود."
+ },
+ {
+  "for": [
+   "Bypass the VPN"
+  ],
+  "en": "Choose countries or IP ranges that should open without the VPN, for example banking sites in your own country.",
+  "fa": "کشورها یا IPهایی را انتخاب کنید که باید بدون VPN باز شوند، مثلاً سایت بانک‌های ایران."
+ },
+ {
+  "for": [
+   "Domain routing"
+  ],
+  "en": "Decide for single sites: Direct opens the site without the VPN, Block stops it completely.",
+  "fa": "برای هر سایت جداگانه تصمیم بگیرید: «مستقیم» سایت را بدون VPN باز می‌کند و «مسدود» کاملاً جلویش را می‌گیرد."
+ },
+ {
+  "for": [
+   "Block ads and trackers"
+  ],
+  "en": "Stops connections to known advertising and tracking addresses in every app. If a site breaks, turn it off.",
+  "fa": "جلوی اتصال به آدرس‌های شناخته‌شدهٔ تبلیغات و ردیابی را در همهٔ برنامه‌ها می‌گیرد. اگر سایتی درست کار نکرد، خاموشش کنید."
+ },
+ {
+  "for": [
+   "App routing"
+  ],
+  "en": "Choose which apps use the VPN. For example, keep a banking app on your regular connection.",
+  "fa": "انتخاب کنید کدام برنامه‌ها از VPN استفاده کنند. مثلاً برنامهٔ بانک را روی اینترنت معمولی نگه دارید."
+ },
+ {
+  "for": [
+   "Enforce budget"
+  ],
+  "en": "Counts the traffic of this server. The app warns you at 80% and disconnects at 100%.",
+  "fa": "مصرف این سرور را حساب می‌کند، در ۸۰٪ هشدار می‌دهد و در ۱۰۰٪ اتصال را قطع می‌کند."
+ }
+]

@@ -1,14 +1,17 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="loading">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>KadooBerry</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="dashboard.css">
+  <link rel="stylesheet" href="locale.css">
+  <script defer src="i18n.js"></script>
   <script defer src="flags.js"></script>
   <script defer src="dashboard.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="help.js"></script>
 </head>
 <body>
   <aside>
@@ -268,8 +271,12 @@
 
       <section id="settings" hidden>
         <div class="panel appearance">
-          <h3><i data-icon="palette"></i>Appearance</h3>
-          <div class="segments tabs"><button data-theme-choice="system"><i data-icon="monitor"></i>System</button><button data-theme-choice="light"><i data-icon="sun"></i>Light</button><button data-theme-choice="dark"><i data-icon="moon"></i>Dark</button></div>
+          <div class="option"><h3><i data-icon="palette"></i>Appearance</h3>
+            <div class="segments tabs"><button data-theme-choice="system"><i data-icon="monitor"></i>System</button><button data-theme-choice="light"><i data-icon="sun"></i>Light</button><button data-theme-choice="dark"><i data-icon="moon"></i>Dark</button></div>
+          </div>
+          <div class="option"><h3><i data-icon="language"></i>Language</h3>
+            <div class="segments tabs"><button data-language="system"><i data-icon="monitor"></i>System</button><button data-language="en" translate="no" lang="en">English</button><button data-language="fa" translate="no" lang="fa">فارسی</button></div>
+          </div>
         </div>
         <details class="panel preference" id="presence">
           <summary><i data-icon="signal"></i><span><strong>Discord Rich Presence</strong><small id="rpc-status">Off</small></span></summary>
@@ -280,7 +287,7 @@
               <div>
                 <label class="tools switch"><input type="checkbox" data-rpc="country">Country and flag</label>
                 <label class="tools switch"><input type="checkbox" data-rpc="latency">Recent latency</label>
-                <label class="tools switch"><input type="checkbox" data-rpc="mode">Connection mode</label>
+                <label class="tools switch" data-helped><input type="checkbox" data-rpc="mode">Connection mode</label>
                 <label class="tools switch"><input type="checkbox" data-rpc="duration">Session duration</label>
                 <label class="tools switch"><input type="checkbox" data-rpc="traffic">Live download and upload</label>
                 <label class="tools switch"><input type="checkbox" data-rpc="button">Get KadooBerry button</label>
@@ -288,7 +295,7 @@
               </div>
               <div class="rpc-preview">
                 <div id="rpc-label">Preview</div>
-                <div class="rpc-card">
+                <div class="rpc-card" translate="no" dir="ltr">
                   <div class="rpc-logo"><img src="discord/kadooberry.png" alt=""><img id="rpc-icon" src="discord/connected.png" alt=""></div>
                   <div><strong>KadooBerry</strong>
                     <div id="rpc-details"></div>
@@ -296,7 +303,7 @@
                     <div id="rpc-time"></div>
                   </div>
                 </div>
-                <div id="rpc-get">Get KadooBerry</div>
+                <div id="rpc-get" translate="no">Get KadooBerry</div>
               </div>
             </div>
             <p class="note">Country comes from the server label. Latency appears after a successful test. Ultra Low Usage hides latency and traffic.</p>
@@ -401,6 +408,10 @@
   <dialog id="sheet" aria-labelledby="sheet-title">
     <div class="between"><h2 id="sheet-title"></h2><button class="bare" id="close-sheet" aria-label="Close"><i data-icon="close"></i></button></div>
     <div id="sheet-body"></div><p role="alert" class="error" id="sheet-error"></p>
+  </dialog>
+  <dialog id="ask" aria-labelledby="ask-text">
+    <p id="ask-text"></p>
+    <div class="tools"><button type="button" class="secondary" id="ask-no">Cancel</button><button type="button" class="primary" id="ask-yes">Continue</button></div>
   </dialog>
   <dialog id="import-dialog">
     <form id="import-form">

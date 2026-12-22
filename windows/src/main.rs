@@ -998,6 +998,11 @@ async fn ping(id: String, state: State<'_, Shared>) -> Result<u64, String> {
     .map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+fn set_language(app: tauri::AppHandle, persian: bool) {
+    system::set_language(&app, persian);
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -1066,6 +1071,7 @@ fn main() {
             clear_server_health,
             export_backup,
             save_backup,
+            set_language,
             check_update,
             updates::install_update
         ])

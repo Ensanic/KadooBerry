@@ -1,0 +1,51 @@
+/* Fonts, right-to-left layout and the help button. Loaded after style.css and dashboard.css. */
+@font-face {font-family:"Inter";src:url(fonts/inter-regular.woff2) format("woff2");font-weight:400;font-display:block}
+@font-face {font-family:"Inter";src:url(fonts/inter-medium.woff2) format("woff2");font-weight:500;font-display:block}
+@font-face {font-family:"Inter";src:url(fonts/inter-semibold.woff2) format("woff2");font-weight:600;font-display:block}
+@font-face {font-family:"Inter";src:url(fonts/inter-bold.woff2) format("woff2");font-weight:700;font-display:block}
+@font-face {font-family:"Dastkhat";src:url(fonts/dastkhat.woff2) format("woff2");font-weight:100 900;font-display:block}
+html.loading body {visibility:hidden}
+
+:root {--text-font:"Inter","Dastkhat","Segoe UI",system-ui,sans-serif}
+:root:lang(fa) {--text-font:"Dastkhat","Inter","Segoe UI",system-ui,sans-serif;line-height:1.65}
+[data-language=fa] {font-family:"Dastkhat",sans-serif}
+/* Tracking breaks the joins between Persian letters. */
+:lang(fa), :lang(fa) * {letter-spacing:0!important}
+:lang(fa) :is(h1,h2,h3,.brand) {line-height:1.45}
+:lang(fa) .brand {font-family:"Inter",sans-serif;direction:ltr;justify-content:flex-end}
+:lang(fa) small {font-size:12.5px}
+
+/* Names, addresses and readings keep their own direction and still line up with the page. */
+[translate=no], #latency, #traffic, #elapsed, #rx, #tx, .pill {unicode-bidi:plaintext}
+[dir=rtl] .grow[translate=no] :is(b,small) {unicode-bidi:plaintext}
+[dir=rtl] :is(.grow[translate=no] :is(b,small),.grow > [translate=no],#latency,#elapsed,#rx,#tx,#name,#traffic) {text-align:right}
+[dir=rtl] #subtitle[translate=no] {direction:ltr;text-align:right}
+[dir=rtl] :is(#dns,#url,#port,#network,#domain,#app,#proxy-host,#proxy-port,#proxy-user,#proxy-pass,#source):not(:placeholder-shown) {direction:ltr;text-align:right}
+[dir=rtl] .preference-body .tools > input:not([type=checkbox],:placeholder-shown) {margin-inline:0 auto}
+[dir=rtl] #source:not(:placeholder-shown) {text-align:left}
+:lang(fa) #source::placeholder {font-family:var(--text-font)}
+[dir=rtl] pre {direction:ltr;text-align:left}
+[dir=rtl] select {background-position:left 12px center}
+
+/* Pictures that point somewhere are mirrored, and so is the scenery behind the text. */
+[dir=rtl] :is(.ic-arrow,.ic-route,.ic-log) svg {scale:-1 1}
+[dir=rtl] .art {scale:-1 1}
+[dir=rtl] .switch input[type=checkbox]:checked::after {transform:translateX(-18px)}
+[dir=rtl] .switch:active input[type=checkbox]:checked::after {transform:translateX(-14px)}
+[dir=rtl] .title-swap {animation-name:titleInEnd}
+@keyframes titleInEnd {from {opacity:0;transform:translateX(8px)}}
+
+/* Help */
+.help {
+  flex:none;width:18px;height:18px;min-height:0;padding:0;border-radius:50%;overflow:visible;
+  font:600 11px/1 Georgia,"Times New Roman",serif;color:var(--muted);box-shadow:inset 0 0 0 1.4px currentColor;opacity:.75;
+}
+.help::after {content:"";position:absolute;inset:-9px}
+.help:hover, .help[aria-describedby] {color:var(--primary);opacity:1;background:var(--tonal)}
+#tip {
+  position:fixed;inset:auto;margin:0;width:max-content;max-width:min(320px,calc(100vw - 24px));padding:12px 14px;border:1px solid var(--line-strong);
+  border-radius:12px;background:var(--raised);color:var(--text);box-shadow:var(--shadow-lg);font-size:13px;line-height:1.55;
+  pointer-events:none;z-index:9;text-align:start;
+}
+:lang(fa) #tip {line-height:1.8}
+#tip:popover-open {animation:enter .18s var(--out)}

@@ -16,9 +16,9 @@ async function run(kind){
     $("clock").textContent=paused&&!s.resumeAtMs?"":[Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(n=>String(n).padStart(2,"0")).join(":");
     if(lastName!==s.serverName){
       lastName=s.serverName;
-      $("name").textContent=lastName?cleanLabel(lastName):"Choose a server in KadooBerry";
+      $("name").textContent=lastName?cleanLabel(lastName):i18n.tr("Choose a server in KadooBerry");
       const flag=serverFlag(lastName||"");
-      if(flag)$("name").prepend(flag);
+      if(flag)$("name").prepend(flag,"\u2002");
     }
     $("traffic").textContent=!live?(paused?"Traffic can go directly":"No active session"):s.ultraLowUsage?"Ultra Low Usage":
       "↓ "+speed(s.downBps)+"    ↑ "+speed(s.upBps)+(s.budgetPercent==null?"":" · "+Math.floor(s.budgetPercent)+"% used");
@@ -34,4 +34,5 @@ async function run(kind){
 $("hide").onclick=()=>invoke("toggle_mini_window",{show:false});
 document.onvisibilitychange=()=>run();
 invoke("countries").then(items=>{catalog=items;lastName=undefined;}).catch(()=>{}).finally(()=>run());
+addEventListener("languagechanged",()=>{lastName=undefined;run();});
 setInterval(()=>run(),1000);

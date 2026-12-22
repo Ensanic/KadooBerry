@@ -1,7 +1,7 @@
 [Setup]
 AppId=ir.kasra.kasrang
 AppName=KadooBerry
-AppVersion=1.6.0
+AppVersion=2.0.0
 AppPublisher=Kasra-Borjloo
 DefaultDirName={autopf}\KadooBerry
 DisableProgramGroupPage=yes
@@ -41,6 +41,7 @@ Source: "..\build\xray\xray.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\xray\wintun.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\xray\LICENSE*"; DestDir: "{app}\licenses"
 Source: "..\IP-DATA.md"; DestDir: "{app}\licenses"
+Source: "..\licenses\FONT-LICENSE-*.txt"; DestDir: "{app}\licenses"
 
 [Icons]
 Name: "{autodesktop}\KadooBerry"; Filename: "{app}\kadooberry.exe"; Tasks: desktopicon
