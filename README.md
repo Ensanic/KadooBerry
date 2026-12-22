@@ -49,6 +49,15 @@ Open **Settings → Proxy access**. TUN leaves SOCKS5 and HTTP off by default. E
 
 Each mode has its own LAN switch. Sharing opens both ports on all IPv4 interfaces without a password. Use it only on a trusted network. Turning off the TUN proxy clears its LAN permission. Restoring a backup turns off the TUN proxy and both LAN switches.
 
+### Custom DNS
+
+Open **DNS**, choose **Add DNS** and enter a name and a primary IPv4 or IPv6 address. A secondary address is optional. Then select **Connect** next to a saved server.
+
+- **With TUN on**, KadooBerry tests the DNS through your VPN server and uses it inside the VPN if it answers. If it cannot work there, as with a router address such as `192.168.1.1`, the app explains why and offers to disconnect the VPN.
+- **With the VPN off or in Local proxy mode**, the DNS runs on its own. Only name lookups change: your IP address stays the same and your traffic is not encrypted.
+
+On its own, a DNS needs administrator approval on Windows and Linux. Linux also needs systemd-resolved. DNS over HTTPS and DNS over TLS addresses are not supported.
+
 ## Choose what goes through the tunnel
 
 For example, to reach German IP ranges directly, open **Split → IP ranges**, select **Germany (DE)** for bypass, save if prompted and reconnect. The rest of your traffic follows your other rules. Use **Test route** to check a destination.
@@ -108,6 +117,7 @@ Include your OS, app version and steps to reproduce when [reporting a bug](https
 
 KadooBerry’s original code is licensed under the [GNU GPL version 3 or later](LICENSE). Third-party code, fonts and data retain their own licenses.
 
+- Developed by [Kasra Borjloo](https://github.com/Kasra-Borjloo) and [Sadra Khosravi](https://github.com/Sadra-Khosravi).
 - [Xray-core](https://github.com/XTLS/Xray-core) and [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite) power the network engine.
 - [DB-IP](https://db-ip.com/) provides the [country data](IP-DATA.md). [Twemoji contributors](windows/web/flags/CREDITS.txt) provide the flag artwork. Both use [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The Lion and Sun variant for Iran is credited separately in the flag notes.
-- [Inter](FONT-LICENSE-Inter.txt) and [JetBrains Mono](FONT-LICENSE-JetBrainsMono.txt) are bundled under the SIL Open Font License.
+- [Inter](licenses/FONT-LICENSE-Inter.txt) and [JetBrains Mono](licenses/FONT-LICENSE-JetBrainsMono.txt) are bundled under the SIL Open Font License.

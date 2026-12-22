@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Download KadooBerry for Android, Windows and Linux</title>
-  <meta name="description" content="Get KadooBerry, an Xray-core VPN client for Android, Windows and Linux. Use your own servers, split tunneling and offline country routing.">
+  <meta name="description" content="Get KadooBerry, an Xray-core VPN client for Android, Windows and Linux. Use your own servers, split tunneling, custom DNS and offline country routing.">
   <link rel="canonical" href="https://kasra-borjloo.github.io/KadooBerry/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Download KadooBerry">
@@ -39,6 +39,7 @@
   <symbol id="activity" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
   <symbol id="route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M9 18h8.8a3 3 0 0 0 0-6H6.2a3 3 0 0 1 0-6H15"/></symbol>
   <symbol id="filter" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><g fill="var(--paper)"><circle cx="9" cy="6" r="2.3"/><circle cx="16" cy="12" r="2.3"/><circle cx="9" cy="18" r="2.3"/></g></symbol>
+  <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9c2.5-2.6 3.8-5.6 3.8-9S14.5 5.6 12 3Z"/></symbol>
   <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
   <symbol id="expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
   <symbol id="menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
@@ -149,7 +150,7 @@
     <section id="features" class="container feature-section" aria-labelledby="features-title">
       <div class="feature-copy">
         <h2 id="features-title">Inside KadooBerry</h2>
-        <p>Bring your own servers or subscription. Use a full-device tunnel or a local proxy, with no KadooBerry account required.</p>
+        <p>Bring your own servers or subscription, or add an HTTP or SOCKS proxy by hand. Use a full-device tunnel or a local proxy, with no KadooBerry account required.</p>
         <div class="feature-list">
           <div class="feature">
             <h3><button type="button" aria-expanded="true" aria-controls="info-desktop" data-screen="desktop"><svg class="icon" aria-hidden="true"><use href="#activity"/></svg>Live traffic<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button></h3>
@@ -164,6 +165,10 @@
             <div class="feature-detail"><div><p id="info-domains">Send specific domains through the VPN, connect directly, or block them. Preview how your saved domain rules handle an address.</p></div></div>
           </div>
           <div class="feature">
+            <h3><button type="button" aria-expanded="false" aria-controls="info-dns" data-screen="dns"><svg class="icon" aria-hidden="true"><use href="#globe"/></svg>Custom DNS<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button></h3>
+            <div class="feature-detail"><div><p id="info-dns">Save your own DNS servers and switch between them. Use one inside the VPN, or on its own to change only name lookups.</p></div></div>
+          </div>
+          <div class="feature">
             <h3><button type="button" aria-expanded="false" aria-controls="info-proxy" data-screen="proxy"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>Proxy access<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button></h3>
             <div class="feature-detail"><div><p id="info-proxy">Run a SOCKS5 and HTTP proxy alongside TUN when you need it. Keep it on your device or share it with others on a trusted network.</p></div></div>
           </div>
@@ -174,6 +179,7 @@
           <img id="desktop" class="screen active" src="assets/desktop.png" loading="lazy" alt="KadooBerry desktop dashboard with connection time, latency and traffic graph" width="1090" height="800">
           <img id="routing" class="screen" src="assets/routing.png" loading="lazy" alt="Split tunneling by country and custom IP range" width="1090" height="800" aria-hidden="true">
           <img id="domains" class="screen" src="assets/domains.png" loading="lazy" alt="Direct and blocked domain rules" width="1090" height="800" aria-hidden="true">
+          <img id="dns" class="screen" src="assets/dns.png" loading="lazy" alt="Saved DNS servers with one in use inside the VPN" width="1090" height="800" aria-hidden="true">
           <img id="proxy" class="screen" src="assets/proxy.png" loading="lazy" alt="KadooBerry proxy access settings with TUN proxy enabled and LAN sharing off" width="1090" height="800" aria-hidden="true">
           <svg class="icon" aria-hidden="true"><use href="#expand"/></svg>
         </button>
@@ -236,7 +242,7 @@
   <footer class="container">
     <a class="brand" href="#downloads"><img src="assets/mark.svg" alt="" width="38" height="38">KadooBerry</a>
     <a class="fa-guide" href="https://github.com/Kasra-Borjloo/KadooBerry/blob/main/README.fa.md" lang="fa" dir="rtl">راهنمای فارسی</a>
-    <span>by <a href="https://github.com/Kasra-Borjloo">Kasra Borjloo</a></span>
+    <span>by <a href="https://github.com/Kasra-Borjloo">Kasra Borjloo</a> and <a href="https://github.com/Sadra-Khosravi">Sadra Khosravi</a></span>
     <a href="https://github.com/Kasra-Borjloo/KadooBerry/actions/workflows/build.yml">Builds on GitHub Actions <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
   </footer>
 </body>
