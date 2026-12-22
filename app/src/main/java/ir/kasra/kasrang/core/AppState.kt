@@ -247,7 +247,7 @@ class AppState(context: Context) {
                 return@withContext parsed.servers.size to null
             }
             val t = text.trim()
-            if (t.startsWith("http://") || t.startsWith("https://")) {
+            if ((t.startsWith("http://") || t.startsWith("https://")) && t.lines().none(Parser::isHttpProxy)) {
                 // a bare URL pasted in the main box = subscription
                 return@withContext import("", t, groupName)
             }

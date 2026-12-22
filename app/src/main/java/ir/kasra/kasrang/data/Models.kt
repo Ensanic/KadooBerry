@@ -9,7 +9,7 @@ import java.util.UUID
 data class ServerConfig(
     val id: String = UUID.randomUUID().toString(),
     var name: String,
-    val protocol: String, // VLESS, VMESS, TROJAN, SS, SOCKS, HYSTERIA2, WIREGUARD
+    val protocol: String, // VLESS, VMESS, TROJAN, SS, HTTP, SOCKS, HYSTERIA2, WIREGUARD
     val address: String,
     val port: Int,
     val summary: String, // e.g. "Reality, TCP"

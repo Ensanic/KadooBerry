@@ -10,7 +10,7 @@ use std::{
     collections::VecDeque,
     fs,
     io::{BufRead, BufReader, Write},
-    net::{Ipv4Addr, TcpListener},
+    net::{IpAddr, Ipv4Addr, TcpListener, ToSocketAddrs},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
@@ -43,7 +43,40 @@ fn configure_hidden(cmd: &mut Command, new_group: bool) -> &mut Command {
     cmd
 }
 
-fn config(server: &Server, prefs: &Preferences, stats_port: Option<u16>) -> Value {
+/// HTTP proxies cannot carry UDP and many SOCKS proxies refuse it, so names are
+/// looked up over TCP. DNS over HTTPS covers proxies that only allow port 443.
+fn dns_servers(server: &Server, dns: &str) -> Vec<String> {
+    if !server.is_proxy() {
+        return vec![dns.to_owned()];
+    }
+    let host = if dns.contains(':') {
+        format!("[{dns}]")
+    } else {
+        dns.to_owned()
+    };
+    vec![format!("tcp://{host}"), format!("https://{host}/dns-query")]
+}
+
+/// Resolve the server before TUN captures DNS. Otherwise finding the server
+/// would need a lookup through that same server.
+fn server_addresses(server: &Server) -> Vec<IpAddr> {
+    if server.host.parse::<IpAddr>().is_ok() {
+        return Vec::new();
+    }
+    let mut found: Vec<IpAddr> = (server.host.as_str(), server.port)
+        .to_socket_addrs()
+        .map(|list| list.map(|a| a.ip()).collect())
+        .unwrap_or_default();
+    found.dedup();
+    found
+}
+
+fn config(
+    server: &Server,
+    prefs: &Preferences,
+    stats_port: Option<u16>,
+    addresses: &[IpAddr],
+) -> Value {
     let p = prefs.port;
     let mut inbounds = Vec::new();
     if let Some(listen) = prefs.proxy_address() {
@@ -157,12 +190,15 @@ fn config(server: &Server, prefs: &Preferences, stats_port: Option<u16>) -> Valu
     routes.push(json!({"type":"field","network":"tcp,udp","outboundTag":"proxy"}));
     let mut cfg = json!({
         "log":{"loglevel":if prefs.verbose {"debug"} else {"warning"},"access":"none"},
-        "dns":{"tag":"dns-in","servers":[prefs.dns],"queryStrategy":if prefs.ipv6 {"UseIP"} else {"UseIPv4"}},
+        "dns":{"tag":"dns-in","servers":dns_servers(server,&prefs.dns),"enableParallelQuery":server.is_proxy(),"queryStrategy":if prefs.ipv6 {"UseIP"} else {"UseIPv4"}},
         "inbounds":inbounds,
         "outbounds":[server.outbound,{"tag":"direct","protocol":"freedom","settings":{"domainStrategy":"UseIP"}},
             {"tag":"dns-out","protocol":"dns"},{"tag":"block","protocol":"blackhole"}],
         "routing":{"domainStrategy":if destinations.is_empty() {"IPIfNonMatch"} else {"IPOnDemand"},"rules":routes}
     });
+    if !addresses.is_empty() {
+        cfg["dns"]["hosts"] = json!({format!("full:{}", server.host): addresses});
+    }
     if stats_port.is_some() {
         cfg["stats"] = json!({});
         cfg["api"] = json!({"tag":"api","services":["StatsService"]});
@@ -432,8 +468,13 @@ impl Engine {
             None
         };
         drop(guards);
-        let bytes =
-            serde_json::to_vec(&config(server, prefs, stats_port)).map_err(|e| e.to_string())?;
+        let addresses = if prefs.tun {
+            server_addresses(server)
+        } else {
+            Vec::new()
+        };
+        let bytes = serde_json::to_vec(&config(server, prefs, stats_port, &addresses))
+            .map_err(|e| e.to_string())?;
         let mut cmd = Command::new(&exe);
         cmd.current_dir(exe.parent().unwrap())
             .env("XRAY_LOCATION_ASSET", &assets)
@@ -598,7 +639,7 @@ mod tests {
                             local_lan,
                             ..Default::default()
                         };
-                        let cfg = config(&server, &prefs, Some(18080));
+                        let cfg = config(&server, &prefs, Some(18080), &[]);
                         let inputs = cfg["inbounds"].as_array().unwrap();
                         let lookup = |tag: &str| inputs.iter().find(|item| item["tag"] == tag);
                         assert_eq!(lookup("tun").is_some(), tun);
@@ -624,6 +665,39 @@ mod tests {
     }
 
     #[test]
+    fn proxies_resolve_names_without_udp() {
+        let dns = |link: &str, dns: &str| {
+            let server = crate::profile::parse(link).unwrap().remove(0);
+            let prefs = Preferences {
+                tun: true,
+                dns: dns.into(),
+                ..Default::default()
+            };
+            config(&server, &prefs, None, &["192.0.2.1".parse().unwrap()])["dns"].clone()
+        };
+        for link in ["http://example.invalid:8080", "socks5://example.invalid"] {
+            let value = dns(link, "1.1.1.1");
+            assert_eq!(
+                value["servers"],
+                json!(["tcp://1.1.1.1", "https://1.1.1.1/dns-query"])
+            );
+            assert_eq!(value["enableParallelQuery"], true);
+            assert_eq!(
+                value["hosts"],
+                json!({"full:example.invalid":["192.0.2.1"]})
+            );
+            assert_eq!(
+                dns(link, "2001:db8::1")["servers"][0],
+                "tcp://[2001:db8::1]"
+            );
+        }
+        assert_eq!(
+            dns("trojan://x@example.invalid:443", "1.1.1.1")["servers"],
+            json!(["1.1.1.1"])
+        );
+    }
+
+    #[test]
     fn bypass_precedes_proxy_and_includes_both_families() {
         let server = crate::profile::parse("socks5://example.invalid:1080")
             .unwrap()
@@ -631,7 +705,7 @@ mod tests {
         let mut prefs = Preferences::default();
         prefs.rules.countries.insert("DE".into());
         prefs.rules.networks.insert("2001:db8::/32".into());
-        let cfg = config(&server, &prefs, None);
+        let cfg = config(&server, &prefs, None, &[]);
         let rules = cfg["routing"]["rules"].as_array().unwrap();
         assert_eq!(cfg["routing"]["domainStrategy"], "IPOnDemand");
         assert_eq!(rules[2]["ip"], json!(["geoip:de", "2001:db8::/32"]));
@@ -650,18 +724,18 @@ mod tests {
         separate.rules.bypass_apps.insert("chrome.exe".into());
         separate.rules.only_apps.insert("discord.exe".into());
         separate.rules.only_listed = false;
-        let bypass_cfg = config(&server, &separate, None).to_string();
+        let bypass_cfg = config(&server, &separate, None, &[]).to_string();
         assert!(bypass_cfg.contains("chrome"));
         assert!(!bypass_cfg.contains("discord"));
         assert!(bypass_cfg.contains("doubleclick.net"));
         separate.rules.only_listed = true;
-        let only_cfg = config(&server, &separate, None).to_string();
+        let only_cfg = config(&server, &separate, None, &[]).to_string();
         assert!(only_cfg.contains("discord"));
         assert!(!only_cfg.contains("chrome"));
         separate.rules.ip_enabled = false;
         separate.rules.domains_enabled = false;
         separate.rules.apps_enabled = false;
-        let off_cfg = config(&server, &separate, None).to_string();
+        let off_cfg = config(&server, &separate, None, &[]).to_string();
         assert!(!off_cfg.contains("geoip:de"));
         assert!(!off_cfg.contains("domain:example.com"));
         assert!(!off_cfg.contains("doubleclick.net"));

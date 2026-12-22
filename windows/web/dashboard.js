@@ -106,11 +106,13 @@ function serverActions(s){
 function editor(s){
   const area=panel("Edit server",isLive()&&model.selected===s.id?"Saving reconnects this server.":"");
   const fields={};
-  for(const [key,title] of Object.entries({name:"Name",host:"Host",port:"Port",sni:"Server name (SNI)",fingerprint:"TLS fingerprint",notes:"Notes"}))
-    fields[key]=field(area,title,s[key],key==="port"?"number":"text");
+  const proxy=s.protocol==="http"||s.protocol==="socks";
+  const account=proxy?{username:"Username",password:"Password"}:{};
+  for(const [key,title] of Object.entries({name:"Name",host:"Host",port:"Port",...account,sni:"Server name (SNI)",fingerprint:"TLS fingerprint",notes:"Notes"}))
+    fields[key]=field(area,title,s[key],{port:"number",password:"password"}[key]||"text");
   area.append(action("Save changes",async()=>{
     const edit={id:s.id};
-    for(const [key,el] of Object.entries(fields))edit[key]=el.value.trim();
+    for(const [key,el] of Object.entries(fields))edit[key]=key in account?el.value:el.value.trim();
     edit.port=Number(edit.port);
     if(!edit.name||!edit.host||!Number.isInteger(edit.port)||edit.port<1||edit.port>65535)
       throw Error("Enter a name, host and port between 1 and 65535.");

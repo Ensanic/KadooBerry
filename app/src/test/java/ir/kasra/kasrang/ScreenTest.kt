@@ -75,6 +75,25 @@ class ScreenTest {
         compose.onNodeWithText("Appearance").assertIsDisplayed()
     }
 
+    @Test fun addsProxyByHand() {
+        compose.onNodeWithText("Import server").performClick()
+        compose.onNodeWithText("Manual proxy").performClick()
+        compose.onNodeWithText("HTTP").performClick()
+        val fields = compose.onAllNodes(hasSetTextAction())
+        listOf("Office", "192.0.2.1", "8080", "user", "p@ss:+w").forEachIndexed { index, text ->
+            fields[index].performScrollTo().performTextInput(text)
+        }
+        capture("manual-proxy")
+        compose.onNodeWithText("Import").performScrollTo().performClick()
+        compose.waitUntil(5000) { state.servers.isNotEmpty() }
+        compose.runOnIdle {
+            val server = state.servers.single()
+            assertEquals(listOf("Office", "HTTP", "192.0.2.1", 8080),
+                listOf(server.name, server.protocol, server.address, server.port))
+            assertEquals("user" to "p@ss:+w", ir.kasra.kasrang.core.ServerTools.accountOf(server))
+        }
+    }
+
     @Test fun appearanceAndSettingsGroups() {
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Accent color").assertDoesNotExist()

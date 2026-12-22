@@ -129,7 +129,8 @@ object XrayConfig {
                 put("access", "none")
             })
             put("dns", JSONObject().apply {
-                put("servers", JSONArray(listOf(settings.dnsServer)))
+                put("servers", JSONArray(dnsServers(server, settings.dnsServer)))
+                if (ServerTools.isProxy(server)) put("enableParallelQuery", true)
                 put("queryStrategy", if (settings.ipv6) "UseIP" else "UseIPv4")
                 put("tag", "dns-in")
             })
@@ -159,6 +160,16 @@ object XrayConfig {
         return root.toString()
     }
 
+    /**
+     * HTTP proxies cannot carry UDP and many SOCKS proxies refuse it, so names are
+     * looked up over TCP. DNS over HTTPS covers proxies that only allow port 443.
+     */
+    private fun dnsServers(server: ServerConfig, dns: String): List<String> {
+        if (!ServerTools.isProxy(server)) return listOf(dns)
+        val host = if (':' in dns) "[$dns]" else dns
+        return listOf("tcp://$host", "https://$host/dns-query")
+    }
+
     private fun sniffing() = JSONObject().apply {
         put("enabled", true)
         put("destOverride", JSONArray(listOf("http", "tls", "quic")))
@@ -181,6 +192,8 @@ object XrayConfig {
                 "Hysteria2: encrypted QUIC-based tunnel, fast on lossy networks."
             server.protocol == "SS" -> "Encrypted" to
                 "Shadowsocks (${server.summary}): encrypted, but no TLS camouflage."
+            server.protocol == "HTTP" || server.protocol == "SOCKS" -> "Not encrypted" to
+                "This proxy does not encrypt your traffic. Only sites and apps that use HTTPS stay private."
             else -> "Not camouflaged" to
                 "This server has no TLS/Reality layer; traffic is proxied but easier to fingerprint."
         }

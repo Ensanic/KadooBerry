@@ -7,6 +7,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Search
@@ -21,6 +22,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -186,6 +190,8 @@ fun InputField(
     mono: Boolean = false,
     singleLine: Boolean = true,
     minHeight: Dp = 50.dp,
+    secret: Boolean = false,
+    numeric: Boolean = false,
 ) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(16.dp)
@@ -198,6 +204,12 @@ fun InputField(
             fontWeight = FontWeight.Medium,
         ),
         cursorBrush = SolidColor(p.accent),
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = when {
+            secret -> KeyboardOptions(keyboardType = KeyboardType.Password)
+            numeric -> KeyboardOptions(keyboardType = KeyboardType.Number)
+            else -> KeyboardOptions.Default
+        },
         modifier = modifier.fillMaxWidth().clip(shape).background(p.fieldFill)
             .heightIn(min = minHeight),
         decorationBox = { input ->
