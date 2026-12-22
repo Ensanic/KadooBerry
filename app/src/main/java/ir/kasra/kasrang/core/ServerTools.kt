@@ -279,6 +279,6 @@ object ServerTools {
             file.optString("digest").takeIf { it.matches(Regex("sha256:[0-9a-f]{64}")) }?.removePrefix("sha256:")
         }
         return UpdateInfo(current, latest, isNewer(latest, current), "$RELEASES/tag/$tag",
-            root.optString("body").take(4096), digest)
+            root.optString("body").take(32_768), digest)
     }
 }

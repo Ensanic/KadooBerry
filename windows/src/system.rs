@@ -666,6 +666,7 @@ pub fn toggle_mini_window(app: &AppHandle, show: Option<bool>) -> Result<bool, S
         .decorations(false)
         .always_on_top(true)
         .skip_taskbar(true)
+        .background_color(tauri::window::Color(20, 23, 40, 255))
         .build()
         .map_err(|e| e.to_string())?;
     Ok(true)
