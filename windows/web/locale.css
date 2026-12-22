@@ -12,7 +12,8 @@ html.loading body {visibility:hidden}
 /* Tracking breaks the joins between Persian letters. */
 :lang(fa), :lang(fa) * {letter-spacing:0!important}
 :lang(fa) :is(h1,h2,h3,.brand) {line-height:1.45}
-:lang(fa) .brand {font-family:"Inter",sans-serif;direction:ltr;justify-content:flex-end}
+.logo .persian, :root:lang(fa) .logo .latin {display:none}
+:root:lang(fa) .logo .persian {display:inline}
 :lang(fa) small {font-size:12.5px}
 
 /* Names, addresses and readings keep their own direction and still line up with the page. */
@@ -24,6 +25,7 @@ html.loading body {visibility:hidden}
 [dir=rtl] .preference-body .tools > input:not([type=checkbox],:placeholder-shown) {margin-inline:0 auto}
 [dir=rtl] #source:not(:placeholder-shown) {text-align:left}
 :lang(fa) #source::placeholder {font-family:var(--text-font)}
+.tags button {unicode-bidi:plaintext}
 [dir=rtl] pre {direction:ltr;text-align:left}
 [dir=rtl] select {background-position:left 12px center}
 

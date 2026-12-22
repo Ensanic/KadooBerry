@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">کدوبری</string>
+    <string name="import_to_app">افزودن به کدوبری</string>
+    <string name="widget_name">کدوبری</string>
+    <string name="widget_connect">اتصال</string>
+    <string name="widget_pause">توقف ۱۵ دقیقه‌ای</string>
+</resources>

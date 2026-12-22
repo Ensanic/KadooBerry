@@ -421,8 +421,8 @@ private fun requestAddTile(context: Context, onMessage: (String) -> Unit) {
         val sbm = context.getSystemService(StatusBarManager::class.java)
         sbm.requestAddTileService(
             ComponentName(context, KasraTileService::class.java),
-            "KadooBerry",
-            android.graphics.drawable.Icon.createWithResource(context, ir.kasra.kasrang.R.drawable.ic_tile),
+            Language.tr("KadooBerry"),
+            android.graphics.drawable.Icon.createWithResource(context, Language.icon),
             { it.run() },
             { result -> onMessage(if (result == 0) "Tile added" else "Tile request finished ($result)") }
         )

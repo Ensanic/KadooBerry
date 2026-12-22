@@ -7,6 +7,7 @@ import android.icu.util.ULocale
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import ir.kasra.kasrang.R
 import ir.kasra.kasrang.data.AppLanguage
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,6 +39,9 @@ object Language {
         if (wanted == persian) return
         book = if (wanted) Book(JSONObject(read(context, "i18n/fa.json"))) else null
     }
+
+    /** The logo as a one-colour icon: the Latin K, or the Persian kaf. */
+    val icon: Int get() = if (persian) R.drawable.ic_tile_fa else R.drawable.ic_tile
 
     fun tr(text: String): String = book?.translate(text) ?: text
 

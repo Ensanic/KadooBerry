@@ -1,4 +1,6 @@
 <resources>
+    <string name="app_name">KadooBerry</string>
+    <string name="import_to_app">Import to KadooBerry</string>
     <string name="widget_name">KadooBerry</string>
     <string name="widget_connect">Connect</string>
     <string name="widget_pause">Pause 15 min</string>

@@ -100,7 +100,7 @@ class KasraWidgetProvider : AppWidgetProvider() {
                     (snap.budgetPercent?.let { "   ·   ${it.toInt()}%" } ?: "")
             })
             views.setViewVisibility(R.id.widget_pause, if (live || paused) android.view.View.VISIBLE else android.view.View.GONE)
-            views.setTextViewText(R.id.widget_pause, tr(if (paused) "Resume" else context.getString(R.string.widget_pause)))
+            views.setTextViewText(R.id.widget_pause, tr(if (paused) "Resume" else "Pause 15 min"))
             views.setOnClickPendingIntent(R.id.widget_pause, PendingIntent.getBroadcast(context, 103,
                 Intent(context, KasraWidgetProvider::class.java).setAction(ACTION_PAUSE_15),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
@@ -110,7 +110,7 @@ class KasraWidgetProvider : AppWidgetProvider() {
                     session.wanted || paused -> "Disconnect"
                     session.busy -> session.phase.title
                     server == null -> "Add server"
-                    else -> context.getString(R.string.widget_connect)
+                    else -> "Connect"
                 }),
             )
             val toggleIntent = Intent(context, KasraWidgetProvider::class.java).setAction(ACTION_TOGGLE)

@@ -2,7 +2,6 @@ package ir.kasra.kasrang.ui
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
@@ -41,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -50,7 +48,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ir.kasra.kasrang.R
 import ir.kasra.kasrang.core.CoreManager
 import ir.kasra.kasrang.core.LogBus
 import ir.kasra.kasrang.core.LogEntry
@@ -177,7 +174,7 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
                         .border(2.5.dp, p.accent.copy(alpha = 0.85f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Image(painterResource(R.drawable.ic_logo), null, modifier = Modifier.size(72.dp))
+                    BrandMark(60.dp)
                 }
                 Spacer(Modifier.height(16.dp))
                 DEVELOPERS.forEachIndexed { index, (name, login) ->
@@ -216,7 +213,7 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
         Spacer(Modifier.height(16.dp))
         Card {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.drawable.ic_logo), null, modifier = Modifier.size(36.dp))
+                BrandMark()
                 Spacer(Modifier.size(12.dp))
                 Text("KadooBerry", color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
             }
