@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import ir.kasra.kasrang.data.ConnMode
+import ir.kasra.kasrang.data.DnsServer
 import ir.kasra.kasrang.data.PingMethod
 import ir.kasra.kasrang.data.ServerConfig
 import ir.kasra.kasrang.data.Settings
@@ -143,6 +144,51 @@ object CoreManager {
                 }
             }
         }
+    }
+
+    @Volatile private var dnsController: CoreController? = null
+
+    /** A separate core, so a DNS on its own can run next to the local proxy. */
+    @Synchronized
+    fun startDns(context: Context, dns: DnsServer, tun: ParcelFileDescriptor) {
+        ensureEnv(context)
+        val ctrl = Libv2ray.newCoreController(silent)
+        dnsController = ctrl
+        ctrl.startLoop(Dns.config(dns), tun.fd)
+        LogBus.add("DNS started -> ${dns.name}")
+    }
+
+    @Synchronized
+    fun stopDns() {
+        val old = dnsController ?: return
+        dnsController = null
+        runCatching { old.stopLoop() }
+        LogBus.add("DNS stopped")
+    }
+
+    /** Check that a DNS server answers from the VPN server's side, on a disposable core. */
+    suspend fun dnsWorksThrough(context: Context, server: ServerConfig, settings: Settings, dns: DnsServer): Boolean =
+        withContext(Dispatchers.IO) {
+            val usable = dns.addresses.filter { Dns.vpnBlock(it, settings.ipv6) == null }
+            val ctrl = Libv2ray.newCoreController(silent)
+            try {
+                ensureEnv(context)
+                val port = java.net.ServerSocket(0).use { it.localPort }
+                ctrl.startLoop(XrayConfig.build(server, settings, ConnMode.LOCAL_PROXY, forPing = true,
+                    dns = usable, pingPort = port), 0)
+                Dns.respondsThrough(port)
+            } catch (e: Exception) {
+                LogBus.add("DNS check failed: ${e.message}")
+                false
+            } finally {
+                runCatching { ctrl.stopLoop() }
+            }
+        }
+
+    private val silent = object : CoreCallbackHandler {
+        override fun startup(): Long = 0
+        override fun shutdown(): Long = 0
+        override fun onEmitStatus(code: Long, message: String?): Long = 0
     }
 
     @Synchronized

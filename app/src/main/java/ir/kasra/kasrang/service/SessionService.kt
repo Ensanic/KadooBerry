@@ -259,7 +259,7 @@ internal class SessionService(
         TileService.requestListeningState(service, ComponentName(service, KasraTileService::class.java))
     }
 
-    private companion object {
+    internal companion object {
         // Order stop/start across service instances without blocking Android's main thread.
         val worker = Dispatchers.IO.limitedParallelism(1)
     }

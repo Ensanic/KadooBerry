@@ -794,6 +794,7 @@ pub fn import_backup(password: &str, envelope_json: &str) -> Result<BackupPayloa
         return Err("Invalid backup preferences.".into());
     }
     payload.preferences.rules.validate()?;
+    crate::dns::clean(&mut payload.preferences.dns_servers);
     for p in &mut payload.profiles {
         p.rules.validate()?;
     }
@@ -835,9 +836,15 @@ mod tests {
     fn backup_roundtrip_and_wrong_password() {
         let mut p = Profile::default();
         p.preferences.dns = "9.9.9.9".into();
+        p.preferences.dns_servers.truncate(1);
+        p.preferences.dns_servers[0].name = "Mine".into();
         let exported = export_backup("secret123", &p).unwrap();
         let restored = import_backup("secret123", &exported).unwrap();
         assert_eq!(restored.preferences.dns, "9.9.9.9");
+        assert_eq!(
+            restored.preferences.dns_servers,
+            p.preferences.dns_servers
+        );
         assert!(import_backup("wrongpass", &exported).is_err());
     }
 
