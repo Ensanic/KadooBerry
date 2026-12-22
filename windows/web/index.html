@@ -242,10 +242,11 @@
           <div class="section-head">
             <div>
               <h3>App routing</h3>
-              <p>Applies in TUN mode. Country and IP exceptions take priority.</p>
+              <p>Choose which apps use the VPN. Country and IP exceptions take priority.</p>
             </div>
             <label class="tools switch"><input type="checkbox" id="apps-enabled" aria-label="Enable app routing"></label>
           </div>
+          <div class="between" id="apps-mode" hidden><p class="note">App routing needs TUN mode. In Local proxy mode, only apps you set up yourself use the VPN.</p><button type="button" class="secondary" id="apps-tun">Use TUN mode</button></div>
           <div id="apps-body">
             <div class="tools app-toolbar">
               <div class="segments tabs"><button data-apps="skip">Bypass listed</button><button data-apps="only">Tunnel only listed</button></div>
@@ -253,12 +254,12 @@
             </div>
             <div id="app-names" class="tags"></div>
             <div class="tools country-tools">
-              <h3>Running apps</h3>
+              <h3>Apps on this computer</h3>
               <span class="count" id="app-count"></span>
               <span class="grow"></span>
-              <button type="button" class="bare" id="refresh-apps" title="Refresh running apps" aria-label="Refresh running apps"><i data-icon="refresh"></i></button>
+              <button type="button" class="bare" id="refresh-apps" title="Refresh apps" aria-label="Refresh apps"><i data-icon="refresh"></i></button>
             </div>
-            <label class="search wide"><i data-icon="search"></i><input type="search" id="app-search" placeholder="Search running apps" aria-label="Search running apps"></label>
+            <label class="search wide"><i data-icon="search"></i><input type="search" id="app-search" placeholder="Search apps" aria-label="Search apps"></label>
             <div class="list" id="running-apps-list"></div>
             <details class="manual-app">
               <summary>Or enter an executable name manually</summary>
@@ -298,6 +299,18 @@
           <label class="tools switch"><input type="checkbox" id="tray">Keep running in the tray when closed</label>
           <div class="tools"><label for="timer">Disconnect timer</label><select id="timer"><option value="0">Off</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option></select></div>
           <p class="note">The timer resets when you connect or resume. Traffic may go directly when it ends.</p>
+          </div>
+        </details>
+        <details class="panel preference">
+          <summary>
+            <i data-icon="shield"></i>
+            <span><strong>Connection protection</strong><small><span id="protection-summary"></span></small></span>
+          </summary>
+          <div class="preference-body">
+            <label class="tools switch"><input type="checkbox" id="killSwitch">Kill Switch</label>
+            <p class="note">If the VPN drops in TUN mode, holds back all internet traffic until it returns or you disconnect. Your local network stays available.</p>
+            <label class="tools switch"><input type="checkbox" id="autoReconnect">Auto Reconnect</label>
+            <p class="note">Checks that the server still answers and connects again if it stops. Ultra Low Usage pauses the checks.</p>
           </div>
         </details>
         <details class="panel preference">

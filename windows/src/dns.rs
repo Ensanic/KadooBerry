@@ -195,14 +195,108 @@ pub fn config(dns: &DnsServer, windows: bool) -> Value {
 
 /// A query for the IPv4 address of a host name.
 pub fn query(id: u16, name: &str) -> Vec<u8> {
+    query_for(id, name, A).expect("a valid host name")
+}
+
+const A: u16 = 1;
+const AAAA: u16 = 28;
+
+fn query_for(id: u16, host: &str, kind: u16) -> Option<Vec<u8>> {
     let mut packet = id.to_be_bytes().to_vec();
     packet.extend([1, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
-    for label in name.split('.') {
+    for label in host.trim_end_matches('.').split('.') {
+        if label.is_empty() || label.len() > 63 || !label.is_ascii() {
+            return None;
+        }
         packet.push(label.len() as u8);
         packet.extend(label.as_bytes());
     }
-    packet.extend([0, 0, 1, 0, 1]);
-    packet
+    packet.push(0);
+    packet.extend(kind.to_be_bytes());
+    packet.extend([0, 1]);
+    Some(packet)
+}
+
+/// Addresses in a reply. None if it is cut short or malformed.
+fn addresses_in(reply: &[u8]) -> Option<Vec<IpAddr>> {
+    fn skip_name(reply: &[u8], mut at: usize) -> Option<usize> {
+        loop {
+            match *reply.get(at)? {
+                0 => return Some(at + 1),
+                length if length & 0xc0 == 0xc0 => return Some(at + 2),
+                length => at += usize::from(length) + 1,
+            }
+        }
+    }
+    let number = |at: usize| Some(u16::from_be_bytes([*reply.get(at)?, *reply.get(at + 1)?]));
+    let mut at = 12;
+    for _ in 0..number(4)? {
+        at = skip_name(reply, at)? + 4;
+    }
+    let mut found = Vec::new();
+    for _ in 0..number(6)? {
+        at = skip_name(reply, at)?;
+        let kind = number(at)?;
+        let length = usize::from(number(at + 8)?);
+        let data = reply.get(at + 10..at + 10 + length)?;
+        match kind {
+            A => found.push(IpAddr::from(<[u8; 4]>::try_from(data).ok()?)),
+            AAAA => found.push(IpAddr::from(<[u8; 16]>::try_from(data).ok()?)),
+            _ => {}
+        }
+        at += 10 + length;
+    }
+    Some(found)
+}
+
+/// Look a name up without the system's resolver, which the Kill Switch holds back.
+pub fn lookup(host: &str, servers: &[String]) -> Vec<IpAddr> {
+    let ask = |server: IpAddr, kind: u16| -> Option<Vec<IpAddr>> {
+        let bind = if server.is_ipv4() {
+            "0.0.0.0:0"
+        } else {
+            "[::]:0"
+        };
+        let socket = UdpSocket::bind(bind).ok()?;
+        #[cfg(not(target_os = "windows"))]
+        {
+            use std::os::fd::AsRawFd;
+            let mark = crate::killswitch::MARK;
+            // Without this, the firewall drops the query. That needs root, as TUN does.
+            unsafe {
+                libc::setsockopt(
+                    socket.as_raw_fd(),
+                    libc::SOL_SOCKET,
+                    libc::SO_MARK,
+                    &mark as *const u32 as *const libc::c_void,
+                    std::mem::size_of::<u32>() as libc::socklen_t,
+                );
+            }
+        }
+        socket.connect(SocketAddr::new(server, 53)).ok()?;
+        socket
+            .set_read_timeout(Some(Duration::from_millis(1500)))
+            .ok()?;
+        let id = query_id();
+        socket.send(&query_for(id, host, kind)?).ok()?;
+        let mut reply = [0; 1500];
+        let size = socket.recv(&mut reply).ok()?;
+        if !answered(id, &reply[..size]) {
+            return None;
+        }
+        let mut found = addresses_in(&reply[..size])?;
+        // A VPN server is never on a private network from here. Such answers are forged.
+        found.retain(|ip| !local_only(*ip) && !ip.is_loopback() && !ip.is_unspecified());
+        Some(found)
+    };
+    for kind in [A, AAAA] {
+        for server in servers.iter().filter_map(|s| s.parse().ok()) {
+            if let Some(found) = ask(server, kind).filter(|found| !found.is_empty()) {
+                return found;
+            }
+        }
+    }
+    Vec::new()
 }
 
 fn answered(id: u16, reply: &[u8]) -> bool {
@@ -369,6 +463,20 @@ mod tests {
             linux["outbounds"][1]["settings"]["rules"],
             json!([{"action":"direct"}])
         );
+    }
+
+    #[test]
+    fn addresses_are_read_past_aliases() {
+        let mut reply = query_for(7, "vpn.example.com", A).unwrap();
+        reply[2] = 0x81;
+        reply[7] = 2;
+        // An alias first, then its address. Both names point back into the question.
+        reply.extend([0xc0, 12, 0, 5, 0, 1, 0, 0, 0, 60, 0, 2, 0xc0, 16]);
+        reply.extend([0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 198, 51, 100, 7]);
+        let expected: IpAddr = "198.51.100.7".parse().unwrap();
+        assert_eq!(addresses_in(&reply), Some(vec![expected]));
+        assert_eq!(addresses_in(&reply[..reply.len() - 1]), None);
+        assert!(query_for(7, "a..b", A).is_none());
     }
 
     #[test]

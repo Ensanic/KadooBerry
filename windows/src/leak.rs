@@ -102,17 +102,34 @@ impl Tunnel {
     }
 }
 
+impl Tunnel {
+    fn proxy(&self) -> Result<reqwest::Proxy, String> {
+        reqwest::Proxy::all(format!("http://127.0.0.1:{}", self.port))
+            .map(|proxy| proxy.basic_auth(USER, &self.password))
+            .map_err(|e| e.to_string())
+    }
+
+    /// Whether the VPN server still passes traffic on.
+    pub fn works(&self, url: &str) -> bool {
+        self.proxy().is_ok_and(|proxy| {
+            reqwest::blocking::Client::builder()
+                .proxy(proxy)
+                .timeout(Duration::from_secs(8))
+                .build()
+                .and_then(|client| client.get(url).send())
+                .and_then(|reply| reply.error_for_status())
+                .is_ok()
+        })
+    }
+}
+
 /// Without a tunnel, ask over the regular connection and ignore any system proxy.
 fn get(tunnel: Option<&Tunnel>, url: &str) -> Result<String, String> {
     let builder = reqwest::blocking::Client::builder()
         .https_only(true)
         .timeout(Duration::from_secs(10));
     let client = match tunnel {
-        Some(tunnel) => {
-            let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{}", tunnel.port))
-                .map_err(|e| e.to_string())?;
-            builder.proxy(proxy.basic_auth(USER, &tunnel.password))
-        }
+        Some(tunnel) => builder.proxy(tunnel.proxy()?),
         None => builder.no_proxy(),
     }
     .build()

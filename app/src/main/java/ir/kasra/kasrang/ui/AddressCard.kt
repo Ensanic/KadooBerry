@@ -57,14 +57,19 @@ internal fun AddressCard(state: AppState) {
     var testing by remember { mutableStateOf(false) }
     val key = if (connected) session.since else "regular"
     if (testing) LeakDialog(names) { testing = false }
-    LaunchedEffect(key, session.busy, again, low) {
+    LaunchedEffect(key, session.busy, session.wanted, again, low) {
         val asked = again != answered
         answered = again
-        if (session.busy || (key == Address.key && !asked)) return@LaunchedEffect
+        if (session.busy || (key == Address.key && !asked && connected == session.wanted)) return@LaunchedEffect
         Address.key = null
         Address.found = null
         if (low && !asked) {
             Address.status = "Not checked"
+            return@LaunchedEffect
+        }
+        if (session.wanted && !connected) {
+            // The regular address would only be confusing here, and Kill Switch may be holding traffic back.
+            Address.status = "Not connected"
             return@LaunchedEffect
         }
         Address.status = "Checking…"

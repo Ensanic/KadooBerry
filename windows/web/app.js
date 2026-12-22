@@ -156,10 +156,13 @@ function label(el,name,text,action) {
 function renderStatus() {
   const {phase,elapsed} = model.status;
   const live = isLive(), paused = phase === "Paused", server = current();
+  const {blocked} = model.status, reconnecting = phase === "Reconnecting";
   document.body.dataset.phase = phase;
   $("side-status").textContent = phase;
   setPhase(phase);
   $("subtitle").textContent = paused ? "Traffic can now go directly." :
+    reconnecting ? (blocked ? "Kill Switch is holding traffic back." : "Trying to restore the VPN.") :
+    blocked ? "Kill Switch is blocking the internet." :
     phase === "Connection failed" ? "Open the activity log for details." :
     live ? cleanLabel(server?.name||"") : server ? "Ready to connect" : "Add your first server to get started.";
   if(live && server){
@@ -169,16 +172,20 @@ function renderStatus() {
   $("elapsed").textContent = clockText(elapsed);
   showLatency($("latency"), delays.get(model.selected) || "— ms");
   $("test-one").disabled = !server || model.preferences.ultraLowUsage || pending.has(model.selected);
-  $("alternate").hidden = !paused && !live;
+  $("alternate").hidden = !paused && !live && !(blocked && !reconnecting);
   if (live) {
     label($("power"),"power","Disconnect",()=>change("disconnect"));
     label($("alternate"),"pause","Pause",pauseOptions);
   } else if (paused) {
     label($("power"),"play","Resume",()=>change("resume"));
     label($("alternate"),"power","Disconnect",()=>change("disconnect"));
-  } else if (server) label($("power"),"power","Connect",()=>change("connect"));
-  else label($("power"),"plus","Import server",openImport);
-  document.querySelectorAll("[data-mode]").forEach(b=>b.disabled=locked||live||paused);
+  } else if (reconnecting) {
+    label($("power"),"power","Disconnect",()=>change("disconnect"));
+  } else if (server) {
+    label($("power"),"power","Connect",()=>change("connect"));
+    if (blocked) label($("alternate"),"close","Disconnect",()=>change("disconnect"));
+  } else label($("power"),"plus","Import server",openImport);
+  document.querySelectorAll("[data-mode]").forEach(b=>b.disabled=locked||live||paused||reconnecting||blocked);
 }
 
 function theme() {
@@ -206,6 +213,7 @@ function render() {
   $("lan").hidden=!lan;
   $("proxy-summary").textContent=proxySummary;
   $("session-summary").textContent=(prefs.autoConnect?"Connect on launch":"Manual start")+" · "+(prefs.timer?"Stop after "+prefs.timer+" min":"No timer");
+  $("protection-summary").textContent="Kill Switch "+(prefs.killSwitch?"on":"off")+" · Auto Reconnect "+(prefs.autoReconnect?"on":"off");
   $("data-summary").textContent=prefs.ultraLowUsage ? "Ultra Low Usage · Tracking paused" :
     (prefs.autoFailover?"Failover on":"Failover off")+" · "+(prefs.subAutoRefreshHours?"Refresh every "+prefs.subAutoRefreshHours+" h":"Manual refresh");
   $("dns-summary").textContent="DNS "+prefs.dns+" · "+(prefs.urlTest?"HTTPS through the server":"TCP handshake");
@@ -221,7 +229,7 @@ function render() {
   $("method").value=prefs.urlTest?"url":"tcp";
   $("latency-label").textContent=prefs.urlTest?"URL latency":"TCP latency";
   $("url").value=prefs.pingUrl;
-  for(const key of ["ipv6","blockQuic","autoConnect","login","tray"]) $(key).checked=prefs[key];
+  for(const key of ["ipv6","blockQuic","autoConnect","login","tray","killSwitch","autoReconnect"]) $(key).checked=prefs[key];
   $("timer").value=prefs.timer;
   $("logLevel").value=prefs.logLevel;
   $("save-port").textContent = isLive() ? "Save and reconnect" : "Save";
@@ -496,7 +504,7 @@ $("port-form").onsubmit=async e=>{
 };
 $("dns-add").onclick=()=>dnsEditor();
 $("dns-stop").onclick=()=>change("disconnectDns");
-for (const key of ["autoConnect","login","tray"]) $(key).onchange=()=>configure({[key]:$(key).checked});
+for (const key of ["autoConnect","login","tray","killSwitch","autoReconnect"]) $(key).onchange=()=>configure({[key]:$(key).checked});
 $("timer").onchange=()=>configure({timer:Number($("timer").value)});
 
 function showTab(next) {
@@ -553,7 +561,7 @@ async function loadRunningApps(announce) {
     const list = await invoke("running_apps");
     if (Array.isArray(list)) runningApps = list;
     renderRunningApps();
-    if (announce) notice("Running apps refreshed");
+    if (announce) notice("Apps refreshed");
   } catch (e) {
     if (announce) notice(String(e));
   }
@@ -573,15 +581,18 @@ function renderRunningApps() {
     box.onchange = () => toggleApp(app.exe, box.checked);
     const badge = node("span","badge");
     badge.append(icon(app.windowed ? "monitor" : "apps"));
-    row.append(badge, info(app.title, app.exe), box);
+    row.append(badge, info(app.title, app.running ? app.exe+" · Running" : app.exe), box);
     fragment.append(row);
   }
   if (!fragment.childNodes.length) {
-    fragment.append(node("p","note", runningApps.length ? "No matching running apps" : "No running apps detected. Use Browse app to choose an executable."));
+    fragment.append(node("p","note", runningApps.length ? "No matching apps" : "No apps found. Use Browse app to choose an executable."));
   }
   host.replaceChildren(fragment);
 }
 $("app-search").oninput = renderRunningApps;
+$("apps-tun").onclick = async () => {
+  if (await configure({tun:true})) notice("TUN mode is on for your next connection");
+};
 $("refresh-apps").onclick = () => loadRunningApps(true);
 $("browse-app").onclick = async () => {
   try {
@@ -610,6 +621,8 @@ function renderSplit() {
   $("destinations-body").classList.toggle("section-off",!draft.ipEnabled);
   $("domains-body").classList.toggle("section-off",!draft.domainsEnabled);
   $("apps-body").classList.toggle("section-off",!draft.appsEnabled);
+  $("apps-mode").hidden=model.preferences.tun;
+  $("apps-tun").disabled=locked||isLive()||model.status.phase==="Paused"||model.status.phase==="Reconnecting";
   pressed("[data-apps]","apps",draft.onlyListed?"only":"skip");
   const currentAppKey = appKey();
   for(const [key,target] of [["networks","networks"],[currentAppKey,"app-names"],["direct","direct"],["blocked","blocked"]]) {
@@ -731,7 +744,7 @@ async function watch() {
     try {
       const status=await call("status");
       if(prior===model && !locked) {
-        const changed=status.phase!==model.status.phase || JSON.stringify(status.dns)!==JSON.stringify(model.dns);
+        const changed=status.phase!==model.status.phase || status.blocked!==model.status.blocked || JSON.stringify(status.dns)!==JSON.stringify(model.dns);
         model.dns=status.dns;
         model.status=status;
         model.budget=status.budget;

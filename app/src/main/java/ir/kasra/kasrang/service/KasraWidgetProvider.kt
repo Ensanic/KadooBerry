@@ -30,7 +30,7 @@ class KasraWidgetProvider : AppWidgetProvider() {
         when (intent.action) {
             ACTION_TOGGLE -> {
                 val session = ConnectionController.session
-                if (session.phase == Phase.Connected || session.phase == Phase.Paused) {
+                if (session.wanted || session.phase == Phase.Paused) {
                     ConnectionController.control(context, ConnectionController.DISCONNECT)
                 } else {
                     val consent = ConnectionController.connectLast(context)
@@ -89,6 +89,7 @@ class KasraWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_server, if (icon != null) displayName(serverName) else serverName)
             views.setTextViewText(R.id.widget_data, when {
                 paused -> "Traffic can go directly"
+                session.phase == Phase.Blocked -> "Kill Switch is holding traffic back"
                 !live || snap == null -> "No active session"
                 snap.ultraLowUsage -> "Ultra Low Usage"
                 else -> "↓ ${ir.kasra.kasrang.ui.formatBytes(snap.downBps)}/s    ↑ ${ir.kasra.kasrang.ui.formatBytes(snap.upBps)}/s" +
@@ -102,7 +103,7 @@ class KasraWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(
                 R.id.widget_toggle,
                 when {
-                    live || paused -> "Disconnect"
+                    session.wanted || paused -> "Disconnect"
                     session.busy -> session.phase.title
                     server == null -> "Add server"
                     else -> context.getString(R.string.widget_connect)

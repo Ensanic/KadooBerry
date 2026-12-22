@@ -9,7 +9,7 @@ async function run(kind){
   try {
     if(kind)await invoke("dispatch",{request:{kind,minutes:15}});
     const s=await invoke("widget_state");
-    const live=s.phase==="Connected",paused=s.phase==="Paused";
+    const live=s.phase==="Connected",paused=s.phase==="Paused",waiting=s.phase==="Reconnecting";
     document.body.dataset.live=live;
     $("state").textContent=s.phase;
     const t=paused?s.pauseRemainingSec:s.elapsed;
@@ -20,11 +20,11 @@ async function run(kind){
       const flag=serverFlag(lastName||"");
       if(flag)$("name").prepend(flag);
     }
-    $("traffic").textContent=!live?(paused?"Traffic can go directly":"No active session"):s.ultraLowUsage?"Ultra Low Usage":
+    $("traffic").textContent=!live?(paused?"Traffic can go directly":s.blocked?"Kill Switch is holding traffic back":waiting?"Trying to bring the connection back":"No active session"):s.ultraLowUsage?"Ultra Low Usage":
       "↓ "+speed(s.downBps)+"    ↑ "+speed(s.upBps)+(s.budgetPercent==null?"":" · "+Math.floor(s.budgetPercent)+"% used");
     $("toggle").disabled=!s.serverId;
-    $("toggle").textContent=live?"Disconnect":paused?"Resume":"Connect";
-    $("toggle").onclick=()=>run(live?"disconnect":paused?"resume":"connect");
+    $("toggle").textContent=live||waiting?"Disconnect":paused?"Resume":"Connect";
+    $("toggle").onclick=()=>run(live||waiting?"disconnect":paused?"resume":"connect");
     $("pause").hidden=!live&&!paused;
     $("pause").textContent=paused?"Disconnect":"Pause 15 min";
     $("pause").onclick=()=>run(paused?"disconnect":"pauseFor");

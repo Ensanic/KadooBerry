@@ -118,7 +118,7 @@ fun ServersScreen(
                         best == null -> onMessage("None of these servers responded")
                         now.busy -> onMessage("Wait for the connection to finish")
                         now.phase == Phase.Paused -> ConnectionController.selectPaused(context, best)
-                        now.phase == Phase.Connected && now.server?.id != best.id -> onSwitch(best)
+                        now.wanted && now.server?.id != best.id -> onSwitch(best)
                         else -> state.select(best)
                     }
                     if (best != null && !now.busy) onMessage("Fastest • ${best.name} • ${best.pingMs} ms")
@@ -220,7 +220,7 @@ fun ServersScreen(
                 },
                 onSelect = {
                     when {
-                        session.phase == Phase.Connected && !active -> onSwitch(server)
+                        session.wanted && !active -> onSwitch(server)
                         session.phase == Phase.Paused && !active ->
                             ConnectionController.selectPaused(context, server)
                         else -> state.select(server)

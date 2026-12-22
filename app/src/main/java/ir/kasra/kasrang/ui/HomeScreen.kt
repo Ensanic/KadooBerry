@@ -79,6 +79,7 @@ fun HomeScreen(
     val context = LocalContext.current
     val running = phase == Phase.Connected
     val paused = phase == Phase.Paused
+    val blocked = phase == Phase.Blocked
     val ping = server?.pingMs
     var profiles by remember { mutableStateOf(false) }
     var pauseDialog by remember { mutableStateOf(false) }
@@ -117,6 +118,10 @@ fun HomeScreen(
                     when {
                         phase == Phase.Failed -> "Check the log for details."
                         paused -> "Traffic can go directly until you resume."
+                        blocked -> "Kill Switch is holding traffic back."
+                        phase == Phase.Reconnecting && mode == ConnMode.TUN && state.settings.killSwitch ->
+                            "Kill Switch is holding traffic back until the VPN returns."
+                        phase == Phase.Reconnecting -> "Trying to restore the connection."
                         session.active -> server?.let { displayName(it.name) }.orEmpty()
                         server == null -> "Add your first server to get started."
                         else -> "Ready to connect"
@@ -128,7 +133,8 @@ fun HomeScreen(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton(
                         when {
-                            running -> "Disconnect"
+                            running || phase == Phase.Reconnecting -> "Disconnect"
+                            blocked -> "Connect"
                             paused -> "Resume"
                             session.busy -> phase.title + "…"
                             server == null -> "Import server"
@@ -141,9 +147,13 @@ fun HomeScreen(
                             else -> Icons.Rounded.PowerSettingsNew
                         },
                         primary = true, enabled = !session.busy,
-                        onClick = if (server == null) onImportClick else onToggleConnect,
+                        onClick = when {
+                            server == null -> onImportClick
+                            blocked -> ({ ConnectionController.connect(context, server, mode); Unit })
+                            else -> onToggleConnect
+                        },
                     )
-                    if (running || paused) {
+                    if (running || paused || blocked) {
                         ActionButton(
                             if (running) "Pause" else "Disconnect",
                             icon = if (running) Icons.Rounded.Pause else Icons.Rounded.PowerSettingsNew,
@@ -251,7 +261,7 @@ private fun RouteLandscape(connected: Boolean) {
 }
 
 @Composable
-private fun BrandMark() {
+internal fun BrandMark() {
     val p = LocalPalette.current
     Canvas(Modifier.size(25.dp, 28.dp)) {
         val w = size.width
