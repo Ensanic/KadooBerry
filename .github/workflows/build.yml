@@ -29,6 +29,10 @@ jobs:
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      # The tests' SDK 34 jar for Robolectric 4.14.1. Update both lines when either version changes.
+      ROBOLECTRIC_ANDROID: 14-robolectric-10818077-i7
+      ROBOLECTRIC_ANDROID_SHA512: 7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,7 +41,38 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
+      # Unlike setup-java's own cache, this falls back to the last one when a build file changes.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Restore the Android jar for Robolectric
+        id: robolectric
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ env.ROBOLECTRIC_ANDROID }}
+      - name: Download the Android jar for Robolectric
+        if: steps.robolectric.outputs.cache-hit != 'true'
+        run: |
+          path="org/robolectric/android-all-instrumented/$ROBOLECTRIC_ANDROID/android-all-instrumented-$ROBOLECTRIC_ANDROID.jar"
+          jar="$RUNNER_TEMP/android-all.jar"
+          # The second address is Google's mirror of Maven Central, for when Central answers 429.
+          curl -fsSL --retry 3 -o "$jar" "https://repo.maven.apache.org/maven2/$path" ||
+            curl -fsSL --retry 3 -o "$jar" "https://maven-central.storage-download.googleapis.com/maven2/$path"
+          echo "$ROBOLECTRIC_ANDROID_SHA512  $jar" | sha512sum --check
+          mkdir -p "$HOME/.m2/repository/$(dirname "$path")"
+          mv "$jar" "$HOME/.m2/repository/$path"
+      # Saved before the tests, so that a failing test does not lose it.
+      - name: Save the Android jar for Robolectric
+        if: steps.robolectric.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ env.ROBOLECTRIC_ANDROID }}
       - name: Check that all version numbers match
         run: bash scripts/check-version.sh
       - name: Fetch verified core and test Android
