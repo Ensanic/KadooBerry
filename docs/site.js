@@ -3,12 +3,37 @@
 const $ = selector => document.querySelector(selector);
 const all = selector => [...document.querySelectorAll(selector)];
 
+const persian = document.documentElement.lang === "fa";
+const text = persian ? {
+  light: "حالت روشن",
+  dark: "حالت تیره",
+  released: "تاریخ انتشار: ",
+  unavailable: "موجود نیست",
+  others: "نسخه‌های دیگر",
+  missing: "بعضی از فایل‌های نصب در این نسخه نیستند. فایل دستگاهتان را از نسخه‌های قبلی بگیرید.",
+  latest: "دیدن آخرین نسخه"
+} : {
+  light: "Switch to light mode",
+  dark: "Switch to dark mode",
+  released: "Released ",
+  unavailable: "Unavailable",
+  others: "See other releases",
+  missing: "Some installers are missing from this release. Check earlier releases for your device.",
+  latest: "View latest release"
+};
+
+$("[data-language]").addEventListener("click", event => {
+  const link = event.currentTarget;
+  try { localStorage.setItem("language", link.dataset.language); } catch {}
+  link.hash = location.hash;
+});
+
 const themeButton = $(".theme");
 const systemTheme = matchMedia("(prefers-color-scheme: dark)");
 
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  const label = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
+  const label = theme === "dark" ? text.light : text.dark;
   themeButton.setAttribute("aria-label", label);
   themeButton.title = label;
 }
@@ -122,8 +147,8 @@ tabs.forEach((tab, index) => {
   tab.addEventListener("click", () => choosePlatform(tab));
   tab.addEventListener("keydown", event => {
     const next = {
-      ArrowRight: (index + 1) % tabs.length,
-      ArrowLeft: (index + tabs.length - 1) % tabs.length,
+      [persian ? "ArrowLeft" : "ArrowRight"]: (index + 1) % tabs.length,
+      [persian ? "ArrowRight" : "ArrowLeft"]: (index + tabs.length - 1) % tabs.length,
       Home: 0,
       End: tabs.length - 1
     }[event.key];
@@ -169,7 +194,7 @@ async function updateDownloads() {
   $("#version").hidden = false;
   const date = new Date(published);
   if (!Number.isNaN(date.getTime())) {
-    $(".release").title = "Released " + date.toLocaleDateString("en", { dateStyle: "long" });
+    $(".release").title = text.released + date.toLocaleDateString(persian ? "fa-IR" : "en", { dateStyle: "long" });
   }
 
   // If a platform is missing, never silently mix binaries from different versions.
@@ -181,22 +206,22 @@ async function updateDownloads() {
     if (!file && !size) {
       link.hidden = true;
     } else if (!file) {
-      size.textContent = "Unavailable";
-      link.textContent = "See other releases";
+      size.textContent = text.unavailable;
+      link.textContent = text.others;
       link.removeAttribute("aria-label");
       link.classList.add("unavailable");
       link.href = releases;
       missing = true;
     } else {
       link.href = file.browser_download_url;
-      if (size) size.textContent = (file.size / 1048576).toFixed(1) + " MB";
+      if (size) size.textContent = (file.size / 1048576).toFixed(1) + "\u00a0MB";
     }
   }
   for (const group of packages) group.hidden = !group.querySelector(".package-list a:not([hidden])");
-  if (missing) $("#release-status").textContent = "Some installers are missing from this release. Check earlier releases for your device.";
+  if (missing) $("#release-status").textContent = text.missing;
 }
 
 updateDownloads().catch(() => {
   // Static links still lead to the latest release if GitHub rate-limits the API.
-  $("#releaseLabel").textContent = "View latest release";
+  $("#releaseLabel").textContent = text.latest;
 });

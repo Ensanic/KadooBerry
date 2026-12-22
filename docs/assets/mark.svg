@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="17" fill="#101a38"/>
-  <path fill="none" stroke="#fff" stroke-width="7" d="M19 13v38M19 41l25-28"/>
-  <path fill="none" stroke="#4fe2cd" stroke-width="7" d="m34 33 13 18"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect class="logo-bg" x="0" y="0" width="64" height="64" rx="17" fill="#10101B"/>
+  <path d="M21,15 L21,49" stroke="#FAF9FF" stroke-linecap="butt" stroke-width="7" pathLength="1"/>
+  <path d="M25,36 L42,15" stroke="#FAF9FF" stroke-linecap="butt" stroke-width="7" pathLength="1"/>
+  <path class="kick" d="M32,33 L43,49" stroke="#AC88FF" stroke-linecap="butt" stroke-width="7" pathLength="1"/>
 </svg>
