@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     fs,
     io::{BufRead, BufReader, Write},
     net::{IpAddr, Ipv4Addr, TcpListener, ToSocketAddrs},
@@ -65,12 +65,7 @@ fn dns_without_udp(dns: &mut Value) {
     dns["enableParallelQuery"] = json!(true);
 }
 
-/// Resolve the server before TUN captures DNS. Otherwise finding the server
-/// would need a lookup through that same server.
 fn server_addresses(server: &Server) -> Vec<IpAddr> {
-    if server.host.parse::<IpAddr>().is_ok() {
-        return Vec::new();
-    }
     let mut found: Vec<IpAddr> = (server.host.as_str(), server.port)
         .to_socket_addrs()
         .map(|list| list.map(|a| a.ip()).collect())
@@ -223,6 +218,64 @@ fn config(
     cfg
 }
 
+/// A private way into the running core that always uses the VPN server, for connection checks.
+#[derive(Clone)]
+pub struct Probe {
+    port: u16,
+    password: String,
+    pub session: u64,
+}
+
+impl Probe {
+    fn add_to(&self, cfg: &mut Value) {
+        let account = json!({"user":"check","pass":self.password});
+        cfg["inbounds"].as_array_mut().unwrap().push(json!({
+            "tag":"probe","listen":"127.0.0.1","port":self.port,
+            "protocol":"http","settings":{"accounts":[account]}
+        }));
+        cfg["routing"]["rules"].as_array_mut().unwrap().insert(
+            0,
+            json!({"type":"field","inboundTag":["probe"],"outboundTag":"proxy"}),
+        );
+    }
+
+    pub fn works(&self, url: &str) -> bool {
+        reqwest::Proxy::all(format!("http://127.0.0.1:{}", self.port))
+            .map(|proxy| proxy.basic_auth("check", &self.password))
+            .and_then(|proxy| {
+                reqwest::blocking::Client::builder()
+                    .proxy(proxy)
+                    .timeout(Duration::from_secs(8))
+                    .build()
+            })
+            .and_then(|client| client.get(url).send())
+            .and_then(|reply| reply.error_for_status())
+            .is_ok()
+    }
+}
+
+/// Let the Kill Switch recognise the core's own connections.
+#[cfg(not(target_os = "windows"))]
+fn mark_outbounds(cfg: &mut Value) {
+    for outbound in cfg["outbounds"].as_array_mut().into_iter().flatten() {
+        if matches!(outbound["protocol"].as_str(), Some("dns" | "blackhole")) {
+            continue;
+        }
+        for key in ["streamSettings", "sockopt"] {
+            // Imported configurations may leave either one out, or set it to null.
+            let parent = if key == "sockopt" {
+                &mut outbound["streamSettings"]
+            } else {
+                &mut *outbound
+            };
+            if !parent[key].is_object() {
+                parent[key] = json!({});
+            }
+        }
+        outbound["streamSettings"]["sockopt"]["mark"] = json!(crate::killswitch::MARK);
+    }
+}
+
 #[derive(Default)]
 pub struct Engine {
     child: Option<Child>,
@@ -235,11 +288,18 @@ pub struct Engine {
     history: TrafficHistory,
     since: Option<Instant>,
     pub(crate) started_at: u64,
-    timeout: Option<Duration>,
+    /// When the disconnect timer runs out. Kept if the connection is lost before that.
+    pub ends_at: Option<Instant>,
     resume_at: Option<Instant>,
     resume_at_ms: Option<u64>,
     paused: bool,
     failed: bool,
+    /// Set while a lost connection is being brought back.
+    pub recovering: bool,
+    /// Keep the system proxy in place if the core dies, so apps fail instead of going direct.
+    pub hold_proxy: bool,
+    probe: Option<Probe>,
+    resolved: HashMap<String, Vec<IpAddr>>,
     logs: Arc<Mutex<VecDeque<String>>>,
 }
 
@@ -249,23 +309,23 @@ impl Engine {
     }
 
     pub fn status(&mut self) -> Value {
-        if self
-            .since
-            .zip(self.timeout)
-            .is_some_and(|(start, max)| start.elapsed() >= max)
-        {
+        if self.running() && self.ends_at.is_some_and(|end| Instant::now() >= end) {
             self.stop(false);
             self.record("Disconnect timer finished".into());
         }
         if let Some(child) = self.child.as_mut() {
             if let Ok(Some(exit)) = child.try_wait() {
                 self.child = None;
+                let proxy = self.system_proxy.take().filter(|_| self.hold_proxy);
                 self.stop(false);
+                self.system_proxy = proxy;
                 self.failed = true;
                 self.record(format!("Core stopped ({exit})"));
             }
         }
-        let phase = if self.running() {
+        let phase = if self.recovering {
+            "Reconnecting"
+        } else if self.running() {
             "Connected"
         } else if self.paused {
             "Paused"
@@ -280,7 +340,7 @@ impl Engine {
             .unwrap_or(0);
         json!({
             "phase": phase,
-            "elapsed": self.since.map_or(0, |time| time.elapsed().as_secs()),
+            "elapsed": self.since.filter(|_| !self.recovering).map_or(0, |time| time.elapsed().as_secs()),
             "resumeAtMs": self.resume_at_ms,
             "pauseRemainingSec": pause_remaining,
         })
@@ -305,6 +365,59 @@ impl Engine {
 
     pub fn paused(&self) -> bool {
         self.paused
+    }
+
+    pub fn failed(&self) -> bool {
+        self.failed
+    }
+
+    /// Whether the system proxy still points at a core that is gone.
+    pub fn holds_proxy(&self) -> bool {
+        self.system_proxy.is_some() && !self.running()
+    }
+
+    pub fn release_proxy(&mut self) {
+        self.system_proxy = None;
+    }
+
+    pub fn probe(&self) -> Option<Probe> {
+        self.probe.clone().filter(|_| self.running())
+    }
+
+    /// Total traffic of this session, as of the last sample.
+    pub fn bytes(&self) -> (u64, u64) {
+        self.last_sample.map_or((0, 0), |(_, up, down)| (up, down))
+    }
+
+    /// Find the server before TUN captures DNS, or the Kill Switch holds it back.
+    /// Otherwise that would need a lookup through that same server.
+    pub fn resolve(&mut self, server: &Server, locked: Option<&[String]>) -> Result<(), String> {
+        if server.host.parse::<IpAddr>().is_ok() {
+            return Ok(());
+        }
+        let found = match locked {
+            Some(dns) => dns::lookup(&server.host, dns),
+            None => server_addresses(server),
+        };
+        if !found.is_empty() {
+            self.resolved.insert(server.host.clone(), found);
+        } else if !self.knows(server) {
+            return Err("Could not find the server’s address. Check your network.".into());
+        }
+        Ok(())
+    }
+
+    /// Whether the server can be reached without another lookup.
+    pub fn knows(&self, server: &Server) -> bool {
+        self.resolved.contains_key(&server.host) || server.host.parse::<IpAddr>().is_ok()
+    }
+
+    /// Record a session that could not even begin.
+    pub fn fail(&mut self) {
+        let proxy = self.system_proxy.take().filter(|_| self.hold_proxy);
+        self.stop(false);
+        self.system_proxy = proxy;
+        self.failed = true;
     }
 
     pub fn last_bps(&self) -> (u64, u64) {
@@ -437,6 +550,10 @@ impl Engine {
         prefs: &Preferences,
         regular_session: bool,
     ) -> Result<(), String> {
+        let held = self.system_proxy.take().filter(|_| self.hold_proxy);
+        self.stop(false);
+        self.system_proxy = held;
+        self.failed = true;
         let exe = xray()?;
         let snapshot = include_str!("../../app/src/main/assets/geoip.version");
         let assets = folder.join(format!(
@@ -450,8 +567,6 @@ impl Engine {
             fs::write(&temp, GEOIP).map_err(|e| e.to_string())?;
             fs::rename(temp, path).map_err(|e| e.to_string())?;
         }
-        self.stop(false);
-        self.failed = true;
         let guards = if let Some(bind_ip) = prefs.proxy_address() {
             let bind = |port| {
                 TcpListener::bind((bind_ip, port))
@@ -461,22 +576,34 @@ impl Engine {
         } else {
             None
         };
-        let stats_port = if regular_session && !prefs.ultra_low_usage {
-            TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-                .ok()
-                .and_then(|s| s.local_addr().ok())
-                .map(|a| a.port())
-        } else {
-            None
-        };
-        drop(guards);
-        let addresses = if prefs.tun {
-            server_addresses(server)
-        } else {
-            Vec::new()
-        };
-        let bytes = serde_json::to_vec(&config(server, prefs, stats_port, &addresses))
-            .map_err(|e| e.to_string())?;
+        // Hold both ports at once, so they cannot be the same one.
+        let spare = || TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).ok();
+        let port_of = |s: &TcpListener| s.local_addr().ok().map(|a| a.port());
+        let spares = (regular_session && !prefs.ultra_low_usage).then(|| (spare(), spare()));
+        let (stats_port, probe_port) = spares.as_ref().map_or((None, None), |(a, b)| {
+            (a.as_ref().and_then(port_of), b.as_ref().and_then(port_of))
+        });
+        drop((guards, spares));
+        let addresses = self
+            .resolved
+            .get(&server.host)
+            .filter(|_| prefs.tun)
+            .cloned()
+            .unwrap_or_default();
+        let mut cfg = config(server, prefs, stats_port, &addresses);
+        let probe = probe_port.map(|port| Probe {
+            port,
+            password: uuid::Uuid::new_v4().to_string(),
+            session: now_ms(),
+        });
+        if let Some(probe) = &probe {
+            probe.add_to(&mut cfg);
+        }
+        #[cfg(not(target_os = "windows"))]
+        if prefs.tun {
+            mark_outbounds(&mut cfg);
+        }
+        let bytes = serde_json::to_vec(&cfg).map_err(|e| e.to_string())?;
         let mut cmd = Command::new(&exe);
         cmd.current_dir(exe.parent().unwrap())
             .env("XRAY_LOCATION_ASSET", &assets)
@@ -485,6 +612,7 @@ impl Engine {
         self.child = Some(child);
         self.exe = Some(exe);
         self.stats_port = stats_port;
+        self.probe = probe;
         self.ultra_low_usage = prefs.ultra_low_usage;
         self.last_sample = None;
         self.last_bps = (0, 0);
@@ -493,8 +621,10 @@ impl Engine {
         self.resume_at_ms = None;
         self.since = Some(Instant::now());
         self.started_at = now_ms() / 1000;
-        self.timeout = (prefs.timer > 0).then(|| Duration::from_secs(u64::from(prefs.timer) * 60));
+        self.ends_at = (prefs.timer > 0)
+            .then(|| Instant::now() + Duration::from_secs(u64::from(prefs.timer) * 60));
         self.failed = false;
+        self.system_proxy = None;
         if regular_session && prefs.system_proxy && !prefs.tun {
             match system::SystemProxy::enable(prefs.port + 1) {
                 Ok(proxy) => self.system_proxy = Some(proxy),
@@ -595,6 +725,8 @@ impl Engine {
             self.record(if pause { "Paused" } else { "Disconnected" }.into());
         }
         self.stats_port = None;
+        self.probe = None;
+        self.recovering = false;
         self.last_sample = None;
         self.last_bps = (0, 0);
         self.resume_at = None;
@@ -605,7 +737,7 @@ impl Engine {
     }
 }
 
-fn xray() -> Result<PathBuf, String> {
+pub fn xray() -> Result<PathBuf, String> {
     let exe = std::env::current_exe()
         .map_err(|e| e.to_string())?
         .with_file_name(XRAY_BIN);
@@ -961,7 +1093,7 @@ mod integration {
         engine.stop(true);
         assert_eq!(engine.status()["phase"], "Paused");
         engine.start(&dir, &server, &prefs).unwrap();
-        engine.timeout = Some(Duration::ZERO);
+        engine.ends_at = Some(Instant::now());
         assert_eq!(engine.status()["phase"], "Disconnected");
         assert!(TcpListener::bind(("127.0.0.1", port)).is_ok());
         let _ = fs::remove_dir_all(dir);

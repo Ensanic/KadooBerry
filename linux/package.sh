@@ -58,6 +58,7 @@ Section: net
 Priority: optional
 Architecture: amd64
 Depends: libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37, libgtk-3-0, libayatana-appindicator3-1 | libappindicator3-1
+Recommends: nftables
 Maintainer: Kasra-Borjloo <kasraborjloo2009@gmail.com>
 Description: KadooBerry Xray-core VPN client for Linux
  Offline country routing, TUN and LAN proxy sharing, split tunneling, and encrypted portable backups.
@@ -145,6 +146,7 @@ Release: 1
 Summary: KadooBerry Xray-core VPN client
 License: GPL-3.0-or-later
 Requires: webkit2gtk4.1, gtk3
+Recommends: nftables
 %define _build_id_links none
 
 %description

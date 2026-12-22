@@ -241,6 +241,8 @@ pub struct Preferences {
     pub ultra_low_usage: bool,
     pub system_proxy: bool,
     pub auto_failover: bool,
+    pub auto_reconnect: bool,
+    pub kill_switch: bool,
     pub sub_auto_refresh_hours: u16,
     pub rules: Rules,
 }
@@ -292,6 +294,8 @@ impl Default for Preferences {
             ultra_low_usage: false,
             system_proxy: false,
             auto_failover: false,
+            auto_reconnect: true,
+            kill_switch: false,
             sub_auto_refresh_hours: 0,
             rules: Rules::default(),
         }

@@ -162,7 +162,7 @@ aside [aria-current=page]::before {opacity:0!important}
 .dot::after {content:"";position:absolute;inset:-5px;border-radius:50%;border:2px solid currentColor;color:var(--good);opacity:0}
 body[data-phase=Connected] .dot {background:var(--good)}
 body[data-phase=Connected] .dot::after {animation:halo 2.2s var(--out) infinite}
-body[data-phase=Paused] .dot {background:var(--warn)}
+body[data-phase=Paused] .dot,body[data-phase=Reconnecting] .dot {background:var(--warn)}
 body[data-phase="Connection failed"] .dot {background:var(--danger)}
 body[data-busy] .dot {background:var(--primary)}
 body[data-busy] .dot::after {color:var(--primary);animation:halo 1s var(--out) infinite}

@@ -3,7 +3,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
     net::UdpSocket,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use tauri::{
     menu::{Menu, MenuItem},
@@ -16,6 +16,7 @@ pub struct RunningApp {
     pub exe: String,
     pub title: String,
     pub windowed: bool,
+    pub running: bool,
 }
 
 #[cfg(target_os = "windows")]
@@ -49,7 +50,10 @@ mod os {
             },
         },
     };
-    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    use winreg::{
+        enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
+        RegKey,
+    };
 
     unsafe extern "system" fn collect_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
         if IsWindowVisible(hwnd) == 0 {
@@ -131,6 +135,7 @@ mod os {
                                         exe,
                                         title: display,
                                         windowed,
+                                        running: true,
                                     },
                                 );
                             }
@@ -142,6 +147,16 @@ mod os {
                 }
             }
             CloseHandle(snap);
+        }
+        for (exe, title) in installed_apps() {
+            by_exe
+                .entry(exe.to_ascii_lowercase())
+                .or_insert(RunningApp {
+                    exe,
+                    title,
+                    windowed: false,
+                    running: false,
+                });
         }
         let mut apps: Vec<_> = by_exe.into_values().collect();
         apps.sort_by(|a, b| {
@@ -155,6 +170,55 @@ mod os {
                 .then_with(|| a.exe.to_ascii_lowercase().cmp(&b.exe.to_ascii_lowercase()))
         });
         Ok(apps)
+    }
+
+    /// Installed programs that Windows knows the executable of, with their names.
+    fn installed_apps() -> Vec<(String, String)> {
+        let mut found = Vec::new();
+        let mut add = |path: &str, title: Option<String>| {
+            // Icons are written as "C:\\App\\app.exe",0 with either part optional.
+            let path = path.split(',').next().unwrap_or("").trim().trim_matches('"');
+            let name = path.rsplit('\\').next().unwrap_or("");
+            let Some(stem) = name
+                .len()
+                .checked_sub(4)
+                .and_then(|end| name.get(..end).filter(|_| name.is_char_boundary(end)))
+            else {
+                return;
+            };
+            let lower = name.to_ascii_lowercase();
+            let helper = ["unins", "setup", "install", "msiexec", "kadooberry", "xray"]
+                .iter()
+                .any(|word| lower.contains(word));
+            if lower.ends_with(".exe") && !stem.is_empty() && !helper {
+                let title = title.unwrap_or_else(|| stem.to_owned());
+                found.push((name.to_owned(), title));
+            }
+        };
+        const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+        const UNINSTALL_32: &str =
+            r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
+        const APP_PATHS: &str = r"Software\Microsoft\Windows\CurrentVersion\App Paths";
+        // Uninstall entries carry a readable name, so they come first.
+        for branch in [UNINSTALL, UNINSTALL_32, APP_PATHS] {
+            for root in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
+                let Ok(list) = RegKey::predef(root).open_subkey(branch) else {
+                    continue;
+                };
+                for id in list.enum_keys().flatten() {
+                    let Ok(entry) = list.open_subkey(&id) else { continue };
+                    if branch == APP_PATHS {
+                        add(&id, None);
+                    } else if let (Ok(icon), Ok(title)) = (
+                        entry.get_value::<String, _>("DisplayIcon"),
+                        entry.get_value::<String, _>("DisplayName"),
+                    ) {
+                        add(&icon, Some(title));
+                    }
+                }
+            }
+        }
+        found
     }
 
     pub fn save_backup_file(data: &str) -> Result<bool, String> {
@@ -346,35 +410,112 @@ mod os {
     use super::RunningApp;
     use std::{collections::BTreeMap, fs, path::Path, process::Command};
 
+    /// Xray matches the name of the executable file. The kernel's own name for a process
+    /// is cut to 15 characters and may be a thread's, so it often does not match.
     pub fn running_apps() -> Result<Vec<RunningApp>, String> {
         let mut by_name: BTreeMap<String, RunningApp> = BTreeMap::new();
+        let mut add = |exe: String, title: Option<String>, running: bool| {
+            if matches!(exe.as_str(), "" | "kadooberry" | "xray") {
+                return;
+            }
+            let app = by_name.entry(exe.clone()).or_insert_with(|| RunningApp {
+                title: exe.clone(),
+                exe,
+                windowed: false,
+                running: false,
+            });
+            app.running |= running;
+            if let Some(title) = title.filter(|_| !app.windowed) {
+                app.title = title;
+                app.windowed = true;
+            }
+        };
+        for (exe, title) in installed_apps() {
+            add(exe, Some(title), false);
+        }
         let entries = fs::read_dir("/proc").map_err(|e| e.to_string())?;
         for entry in entries.flatten() {
             let fname = entry.file_name();
             if !fname.to_string_lossy().chars().all(|c| c.is_ascii_digit()) {
                 continue;
             }
-            let Ok(comm) = fs::read_to_string(entry.path().join("comm")) else {
+            // Kernel threads have no executable.
+            let Ok(path) = fs::read_link(entry.path().join("exe")) else {
                 continue;
             };
-            let exe = comm.trim().to_owned();
-            let lower = exe.to_ascii_lowercase();
-            if exe.is_empty()
-                || lower == "kadooberry"
-                || lower == "xray"
-                || exe.starts_with("kworker")
-                || exe.starts_with("ksoftirqd")
-                || exe.starts_with("migration")
-            {
-                continue;
-            }
-            by_name.entry(lower).or_insert_with(|| RunningApp {
-                title: exe.clone(),
-                exe,
-                windowed: false,
-            });
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            // Marks a program that was updated while running.
+            add(name.trim_end_matches(" (deleted)").to_owned(), None, true);
         }
-        Ok(by_name.into_values().collect())
+        let mut apps: Vec<_> = by_name.into_values().collect();
+        apps.sort_by_key(|app| (!app.windowed, app.title.to_lowercase()));
+        Ok(apps)
+    }
+
+    /// Programs in the application menu, with the name their process will have.
+    fn installed_apps() -> Vec<(String, String)> {
+        let var = |name: &str, fallback: &str| {
+            std::env::var(name)
+                .ok()
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| fallback.to_owned())
+        };
+        let home = var("HOME", "/root");
+        let mut folders = vec![var("XDG_DATA_HOME", &format!("{home}/.local/share"))];
+        let shared = var("XDG_DATA_DIRS", "/usr/local/share:/usr/share");
+        folders.extend(shared.split(':').map(str::to_owned));
+        let mut found = Vec::new();
+        for folder in folders {
+            for file in fs::read_dir(Path::new(&folder).join("applications"))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                if let Some(app) = fs::read_to_string(file.path())
+                    .ok()
+                    .and_then(|text| desktop_entry(&text))
+                    .and_then(|(command, title)| Some((process_name(&command)?, title)))
+                {
+                    found.push(app);
+                }
+            }
+        }
+        found
+    }
+
+    /// The program and name of a visible menu entry.
+    pub(super) fn desktop_entry(text: &str) -> Option<(String, String)> {
+        let main = text.split_once("[Desktop Entry]")?.1;
+        let main = main.split("\n[").next()?;
+        let value = |key: &str| {
+            main.lines().find_map(|line| {
+                let (name, value) = line.split_once('=')?;
+                (name.trim() == key).then(|| value.trim())
+            })
+        };
+        let hidden = |key| value(key) == Some("true");
+        if value("Type") != Some("Application") || hidden("NoDisplay") || hidden("Terminal") {
+            return None;
+        }
+        let command = value("Exec")?
+            .split_whitespace()
+            .map(|word| word.trim_matches('"'))
+            .find(|word| *word != "env" && !word.contains('='))?;
+        Some((command.to_owned(), value("Name")?.to_owned()))
+    }
+
+    /// None for scripts and app stores' launchers, as the process then has another name.
+    fn process_name(command: &str) -> Option<String> {
+        let path = if command.contains('/') {
+            fs::canonicalize(command).ok()
+        } else {
+            std::env::split_paths(&std::env::var_os("PATH")?)
+                .find_map(|folder| fs::canonicalize(folder.join(command)).ok())
+        }?;
+        let mut start = [0; 4];
+        std::io::Read::read_exact(&mut fs::File::open(&path).ok()?, &mut start).ok()?;
+        let name = path.file_name()?.to_str()?;
+        (&start == b"\x7fELF" && !matches!(name, "flatpak" | "snap")).then(|| name.to_owned())
     }
 
     fn run_dialog(args_zenity: &[&str], args_kdialog: &[&str]) -> Result<Option<String>, String> {
@@ -648,9 +789,7 @@ pub fn monitor(state: Shared, startup: bool, dns: Option<String>) {
         if startup {
             if let Ok(mut client) = state.lock() {
                 if client.profile.selected.is_some() {
-                    if let Err(e) = client.start() {
-                        client.engine.record(e);
-                    }
+                    client.start_unattended();
                 }
             }
         }
@@ -662,49 +801,30 @@ pub fn monitor(state: Shared, startup: bool, dns: Option<String>) {
             }
         }
         let mut last_sub_refresh = Instant::now();
-        let mut was_connected = false;
+        let mut last_tick = SystemTime::now();
         let mut ticks: u64 = 0;
         loop {
             std::thread::sleep(Duration::from_secs(1));
             ticks = ticks.wrapping_add(1);
-            let (failover_target, due_subs) = {
+            // The clock jumps ahead when the computer wakes up.
+            let woke_up = last_tick.elapsed().is_ok_and(|gap| gap > Duration::from_secs(10));
+            last_tick = SystemTime::now();
+            let (check, due_subs) = {
                 let Ok(mut client) = state.lock() else { break };
                 if client.engine.due_auto_resume() {
                     client.record_timeline("resumed", "Temporary pause ended");
-                    if let Err(e) = client.start() {
-                        client.engine.record(e);
-                    }
+                    client.start_unattended();
                 }
                 // Drive the timer and process checks even while the webview is hidden.
-                let status = client.engine.status();
-                let phase = status["phase"].as_str().unwrap_or("");
-                if phase == "Connected" && ticks % 2 == 0 {
+                let check = client.tick(Instant::now(), woke_up).map(|probe| {
+                    let url = client.profile.preferences.ping_url.clone();
+                    (probe, url)
+                });
+                if client.engine.running() && ticks % 2 == 0 {
                     let _ = client.sample_traffic_and_budget();
                 }
                 client.discord.sync(&client.profile, &client.engine);
                 let prefs = &client.profile.preferences;
-                let mut failover = None;
-                if phase == "Connected" {
-                    was_connected = true;
-                } else if phase == "Connection failed"
-                    && was_connected
-                    && prefs.auto_failover
-                    && !prefs.ultra_low_usage
-                    && client.profile.servers.len() > 1
-                {
-                    was_connected = false;
-                    let current_id = client.profile.selected.as_deref();
-                    let idx = client
-                        .profile
-                        .servers
-                        .iter()
-                        .position(|s| Some(s.id.as_str()) == current_id)
-                        .unwrap_or(0);
-                    let next = &client.profile.servers[(idx + 1) % client.profile.servers.len()];
-                    failover = Some(next.id.clone());
-                } else if phase != "Connection failed" {
-                    was_connected = false;
-                }
                 let mut subs = Vec::new();
                 if prefs.sub_auto_refresh_hours > 0
                     && !prefs.ultra_low_usage
@@ -720,19 +840,16 @@ pub fn monitor(state: Shared, startup: bool, dns: Option<String>) {
                         .map(|(k, v)| (k.clone(), v.clone()))
                         .collect();
                 }
-                (failover, subs)
+                (check, subs)
             };
-            if let Some(next_id) = failover_target {
-                if let Ok(mut client) = state.lock() {
-                    client
-                        .engine
-                        .record("Auto-failover switching server".into());
-                    client.record_timeline("failover", "Switching to next server");
-                    let _ = client.execute(Request::Select { id: next_id });
-                    if !client.engine.running() {
-                        let _ = client.start();
+            if let Some((probe, url)) = check {
+                let state = state.clone();
+                std::thread::spawn(move || {
+                    let ok = probe.works(&url);
+                    if let Ok(mut client) = state.lock() {
+                        client.checked(probe.session, ok, Instant::now());
                     }
-                }
+                });
             }
             for (group, url) in due_subs {
                 if let Ok(import) = subscriptions::prepare(&url, &group) {
@@ -780,6 +897,16 @@ mod tests {
         child.wait().unwrap();
         assert!(start.elapsed() < Duration::from_secs(5));
         let _ = std::fs::remove_file(path);
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn menu_entries_name_their_program() {
+        let entry = "[Desktop Entry]\nType=Application\nName=Browser\nName[fa]=x\nExec=env A=1 \"/opt/b/browser\" %u\n[Desktop Action new]\nName=New\nExec=other\n";
+        let expected = ("/opt/b/browser".to_owned(), "Browser".to_owned());
+        assert_eq!(os::desktop_entry(entry), Some(expected));
+        let hidden = entry.replace("Type=", "NoDisplay=true\nType=");
+        assert_eq!(os::desktop_entry(&hidden), None);
     }
 
     #[test]
