@@ -22,6 +22,24 @@ import org.robolectric.annotation.GraphicsMode
 class SubscriptionTest {
     private val day = 86_400_000L
 
+    @Test fun subscriptionHistorySurvivesStorageAndOldSubscriptionsLoad() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val server = ir.kasra.kasrang.data.ServerConfig(
+            name = "Saved server", protocol = "SOCKS", address = "example.invalid",
+            port = 1080, summary = "SOCKS", outboundJson = "{}", group = "Feed",
+        )
+        val revision = ir.kasra.kasrang.data.SubscriptionRevision(
+            at = 1234, restored = false, added = 1, removed = 0, changed = 1,
+            servers = listOf(server), favorites = setOf(server.id),
+        )
+        val sub = ir.kasra.kasrang.data.Subscription("Feed", "https://example.invalid", history = listOf(revision))
+        val store = ir.kasra.kasrang.data.Store(context)
+        store.save(emptyList(), listOf(sub), encrypt = false)
+        assertEquals(listOf(revision), store.load().second.single().history)
+        val withoutHistory = sub.toJson().apply { remove("history") }
+        assertTrue(ir.kasra.kasrang.data.Subscription.fromJson(withoutHistory).history.isEmpty())
+    }
+
     @Test fun readsProviderUsage() {
         assertEquals(SubscriptionUsage(30, 100, 1_798_761_600_000),
             SubscriptionUsage.parse("upload=10; download=20;total=100; expire=1798761600"))

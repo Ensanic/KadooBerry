@@ -1,12 +1,16 @@
 package ir.kasra.kasrang.core
 
 import android.util.Base64
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import ir.kasra.kasrang.data.ServerConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.URL
@@ -40,6 +44,7 @@ data class UpdateInfo(
     val releaseUrl: String,
     val notes: String,
     val apkDigest: String? = null,
+    val deltaDigest: String? = null,
 )
 
 object ServerTools {
@@ -246,13 +251,10 @@ object ServerTools {
     }
 
     suspend fun checkUpdate(
+        context: Context,
         currentVersion: String,
-        ultraLowUsage: Boolean,
-        force: Boolean = false,
     ): UpdateInfo = withContext(Dispatchers.IO) {
-        check(!ultraLowUsage || force) { "Update check disabled in Ultra Low Usage mode." }
-        val conn = URL("https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases/latest")
-            .openConnection() as HttpURLConnection
+        val conn = updateConnection(context, URL("https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases/latest"))
         conn.connectTimeout = 10000
         conn.readTimeout = 10000
         conn.setRequestProperty("User-Agent", "KadooBerry/$currentVersion (Android)")
@@ -264,6 +266,21 @@ object ServerTools {
         }
     }
 
+    internal fun updateConnection(context: Context, url: URL): HttpURLConnection {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val candidates = (listOfNotNull(manager.activeNetwork) + manager.allNetworks.toList())
+            .distinct()
+            .mapNotNull { candidate ->
+                val caps = manager.getNetworkCapabilities(candidate) ?: return@mapNotNull null
+                if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) ||
+                    !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return@mapNotNull null
+                candidate to caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            }
+        val network = (candidates.firstOrNull { it.second } ?: candidates.firstOrNull())?.first
+            ?: error("No direct internet connection is available.")
+        return network.openConnection(url, Proxy.NO_PROXY) as HttpURLConnection
+    }
+
     const val RELEASES = "https://github.com/Kasra-Borjloo/KadooBerry/releases"
     const val APK = "KadooBerry-Android.apk"
 
@@ -273,12 +290,12 @@ object ServerTools {
         require(!root.optBoolean("draft") && !root.optBoolean("prerelease"))
         val latest = tag.removePrefix("v")
         val assets = root.optJSONArray("assets")
-        val digest = (0 until (assets?.length() ?: 0)).firstNotNullOfOrNull { i ->
+        fun digest(name: String) = (0 until (assets?.length() ?: 0)).firstNotNullOfOrNull { i ->
             val file = assets?.optJSONObject(i) ?: return@firstNotNullOfOrNull null
-            if (file.optString("name") != APK) return@firstNotNullOfOrNull null
+            if (file.optString("name") != name) return@firstNotNullOfOrNull null
             file.optString("digest").takeIf { it.matches(Regex("sha256:[0-9a-f]{64}")) }?.removePrefix("sha256:")
         }
         return UpdateInfo(current, latest, isNewer(latest, current), "$RELEASES/tag/$tag",
-            root.optString("body").take(32_768), digest)
+            root.optString("body").take(32_768), digest(APK), digest("$APK.from-v$current.kdp.gz"))
     }
 }

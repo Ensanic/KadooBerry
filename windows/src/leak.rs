@@ -35,12 +35,7 @@ impl Tunnel {
     }
 
     pub fn add_to(&self, config: &mut Value) {
-        if let Some(inbounds) = config["inbounds"].as_array_mut() {
-            inbounds.push(json!({
-                "tag":"check-in","listen":"127.0.0.1","port":self.port,"protocol":"http",
-                "settings":{"accounts":[{"user":USER,"pass":self.password}]}
-            }));
-        }
+        self.add_inbound(config, "check-in");
         if let Some(rules) = config["routing"]["rules"].as_array_mut() {
             // Lookups still go to the VPN's own DNS, as they do for other apps.
             let after_dns = rules
@@ -52,6 +47,60 @@ impl Tunnel {
                 json!({"type":"field","inboundTag":["check-in"],"outboundTag":"proxy"}),
             );
         }
+    }
+
+    fn add_inbound(&self, config: &mut Value, tag: &str) {
+        if let Some(inbounds) = config["inbounds"].as_array_mut() {
+            inbounds.push(json!({
+                "tag":tag,"listen":"127.0.0.1","port":self.port,"protocol":"http",
+                "settings":{"accounts":[{"user":USER,"pass":self.password}]}
+            }));
+        }
+    }
+
+    /// Only the updater's authenticated loopback connection gets this direct route.
+    pub fn add_update_route(&self, config: &mut Value) {
+        self.add_inbound(config, "updates-in");
+        let domains = crate::updates::HOSTS
+            .iter()
+            .map(|name| format!("full:{name}"))
+            .collect::<Vec<_>>();
+        if let Some(rules) = config["routing"]["rules"].as_array_mut() {
+            rules.insert(
+                0,
+                json!({"type":"field","inboundTag":["updates-in"],"outboundTag":"block"}),
+            );
+            rules.insert(
+                0,
+                json!({"type":"field","inboundTag":["updates-in"],"domain":domains,
+                "port":443,"network":"tcp","outboundTag":"direct"}),
+            );
+        }
+        if let Some(servers) = config["dns"]["servers"].as_array_mut() {
+            // Local DNS is preferred. A direct HTTPS resolver also works when
+            // the system's port 53 is held back by the Kill Switch.
+            servers.insert(
+                0,
+                json!({"address":"https://1.1.1.1/dns-query",
+                "tag":"updates-dns","domains":domains,"skipFallback":true}),
+            );
+            servers.insert(
+                0,
+                json!({"address":"localhost","domains":domains,"skipFallback":true}),
+            );
+            config["dns"]["disableFallbackIfMatch"] = json!(true);
+        }
+        if let Some(rules) = config["routing"]["rules"].as_array_mut() {
+            rules.insert(
+                0,
+                json!({"type":"field","inboundTag":["updates-dns"],
+                "ip":["1.1.1.1"],"port":443,"outboundTag":"direct"}),
+            );
+        }
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
     }
 
     fn connect(&self, target: &str) -> std::io::Result<TcpStream> {
@@ -103,7 +152,7 @@ impl Tunnel {
 }
 
 impl Tunnel {
-    fn proxy(&self) -> Result<reqwest::Proxy, String> {
+    pub(crate) fn proxy(&self) -> Result<reqwest::Proxy, String> {
         reqwest::Proxy::all(format!("http://127.0.0.1:{}", self.port))
             .map(|proxy| proxy.basic_auth(USER, &self.password))
             .map_err(|e| e.to_string())
@@ -431,7 +480,11 @@ impl Test {
         let (method, path) = (parts.next(), parts.next());
         let mut found = None;
         let (status, body) = match (method, path == Some(self.path.as_str())) {
-            (Some("GET"), true) => ("200 OK", PAGE.replace("__PROBE__", &self.probe).replace("__LANG__", crate::system::language())),
+            (Some("GET"), true) => (
+                "200 OK",
+                PAGE.replace("__PROBE__", &self.probe)
+                    .replace("__LANG__", crate::system::language()),
+            ),
             (Some("POST"), true) if length <= 32 * 1024 => {
                 let mut body = vec![0; length];
                 input.read_exact(&mut body)?;
@@ -515,6 +568,31 @@ mod tests {
             ip: ip.parse().unwrap(),
             country: country(code),
         }
+    }
+
+    #[test]
+    fn update_route_is_private_and_limited_to_release_hosts() {
+        let updater = Tunnel::new().unwrap();
+        let mut config = json!({
+            "inbounds": [],
+            "dns": {"servers": ["localhost"]},
+            "routing": {"rules": [{"outboundTag": "proxy"}]}
+        });
+        updater.add_update_route(&mut config);
+        let inbound = &config["inbounds"][0];
+        assert_eq!(inbound["listen"], "127.0.0.1");
+        assert_eq!(inbound["settings"]["accounts"][0]["pass"], updater.password);
+        let rules = config["routing"]["rules"].as_array().unwrap();
+        assert_eq!(rules[1]["port"], 443);
+        assert_eq!(rules[1]["inboundTag"], json!(["updates-in"]));
+        assert_eq!(rules[1]["outboundTag"], "direct");
+        assert!(rules[1]["domain"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("full:api.github.com")));
+        assert_eq!(rules[2]["inboundTag"], json!(["updates-in"]));
+        assert_eq!(rules[2]["outboundTag"], "block");
+        assert_eq!(rules[3]["outboundTag"], "proxy");
     }
 
     #[test]

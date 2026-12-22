@@ -9,6 +9,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
@@ -79,6 +82,10 @@ internal fun AddressCard(state: AppState) {
         if (found != null) Address.key = key
     }
     val found = Address.found
+    var revealed by remember(key, found?.text) { mutableStateOf(false) }
+    LifecycleResumeEffect(key) {
+        onPauseOrDispose { revealed = false }
+    }
     Column(
         Modifier.fillMaxWidth().panel(p, Corners.card).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
     ) {
@@ -91,10 +98,22 @@ internal fun AddressCard(state: AppState) {
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
                 Text(if (connected) "VPN IP address" else "Your IP address", color = p.muted, style = KasraTypography.bodySmall)
-                SelectionContainer {
-                    Text(found?.text ?: Address.status, color = p.text, style = KasraTypography.titleMedium, fontFamily = JetBrainsMono)
+                if (found != null && revealed) {
+                    SelectionContainer {
+                        Text(found.text, color = p.text, style = KasraTypography.titleMedium, fontFamily = JetBrainsMono)
+                    }
+                } else {
+                    Text(if (found != null) "••••••••" else Address.status,
+                        color = p.text, style = KasraTypography.titleMedium, fontFamily = JetBrainsMono)
                 }
                 found?.country?.let { Text(Language.country(it, names[it] ?: it), color = p.muted, style = KasraTypography.bodySmall) }
+            }
+            if (found != null) {
+                ToolbarButton(
+                    if (revealed) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                    if (revealed) "Hide IP address" else "Show IP address",
+                    tint = p.muted,
+                ) { revealed = !revealed }
             }
             ToolbarButton(Icons.Rounded.Refresh, "Look up IP address", tint = p.muted) { again++ }
         }

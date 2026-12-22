@@ -941,7 +941,13 @@ pub fn monitor(state: Shared, startup: bool, dns: Option<String>) {
                         .profile
                         .subscriptions
                         .iter()
-                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .map(|(k, v)| {
+                            (
+                                k.clone(),
+                                v.clone(),
+                                subscriptions::checkpoint(&client.profile, k),
+                            )
+                        })
                         .collect();
                 }
                 (check, subs)
@@ -955,13 +961,21 @@ pub fn monitor(state: Shared, startup: bool, dns: Option<String>) {
                     }
                 });
             }
-            for (group, url) in due_subs {
+            for (group, url, checkpoint) in due_subs {
                 if let Ok(import) = subscriptions::prepare(&url, &group) {
                     if let Ok(mut client) = state.lock() {
-                        let _ = client.execute(Request::Prepared(import));
-                        client
-                            .engine
-                            .record(format!("Auto-refreshed subscription {group}"));
+                        if client
+                            .execute(Request::Refreshed {
+                                import,
+                                url,
+                                checkpoint,
+                            })
+                            .is_ok()
+                        {
+                            client
+                                .engine
+                                .record(format!("Auto-refreshed subscription {group}"));
+                        }
                     }
                 }
             }

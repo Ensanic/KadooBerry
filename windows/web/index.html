@@ -143,6 +143,7 @@
             <span class="medal" id="ip-flag"><i data-icon="globe"></i></span>
             <div class="grow"><span id="ip-label">IP address</span><strong id="ip" aria-live="polite">—</strong></div>
             <span class="pill" id="ip-country"></span>
+            <button class="bare" id="ip-visibility" title="Show IP address" aria-label="Show IP address" aria-pressed="false"><i data-icon="eye"></i></button>
             <button class="bare" id="ip-refresh" title="Look up IP address" aria-label="Look up IP address"><i data-icon="refresh"></i></button>
             <button class="secondary" id="leak-test"><i data-icon="shield"></i>Leak test</button>
           </div>
@@ -189,6 +190,7 @@
           <button class="secondary" id="favorites"><i data-icon="star"></i>Favorites</button>
           <button class="secondary" id="sort-ping" aria-pressed="false"><i data-icon="signal"></i>Sort by ping</button>
           <button class="secondary" id="fastest"><i data-icon="bolt"></i>Find fastest</button>
+          <button class="bare" id="feed-history" title="Subscription history" aria-label="Subscription history" hidden><i data-icon="clock"></i></button>
           <button class="bare" id="refresh-feed" title="Refresh subscription" aria-label="Refresh subscription" hidden><i data-icon="refresh"></i></button>
           <button class="bare remove" id="remove-feed" title="Delete subscription" aria-label="Delete subscription" hidden><i data-icon="trash"></i></button>
         </div>
@@ -387,28 +389,6 @@
           <div class="tools"><button id="backup" class="secondary">Save backup</button><button id="restore" class="plain">Restore from file</button></div>
           </div>
         </details>
-        <div class="panel about">
-          <svg class="logo" viewBox="0 0 64 64" width="44" height="44" fill="none" aria-hidden="true">
-            <rect class="logo-bg" x="2" y="2" width="60" height="60" rx="14" fill="#10101B"/>
-            <g class="latin">
-              <path d="M21,15 L21,49" stroke="#FAF9FF" stroke-linecap="butt" stroke-width="7" pathLength="1"/>
-              <path d="M25,36 L42,15" stroke="#FAF9FF" stroke-linecap="butt" stroke-width="7" pathLength="1"/>
-              <path class="kick" d="M32,33 L43,49" stroke="#AC88FF" stroke-linecap="butt" stroke-width="7" pathLength="1"/>
-            </g>
-            <g class="persian">
-              <path d="M14,32 L14,40 Q14,47 21,47 L41,47 Q52,47 45,40" stroke="#FAF9FF" stroke-linecap="butt" stroke-width="7" pathLength="1"/>
-              <path d="M30,30 L30,25 L51,13" stroke="#FAF9FF" stroke-linecap="butt" stroke-width="7" pathLength="1"/>
-              <path class="kick" d="M35,30 L45,40" stroke="#AC88FF" stroke-linecap="butt" stroke-width="7" pathLength="1"/>
-            </g>
-          </svg>
-          <div>
-            <h3>KadooBerry Desktop <span id="app-version"></span></h3>
-            <p>Profiles are encrypted on this device. KadooBerry uses a local Xray executable and is licensed under GPL v3 or later.</p>
-            <p class="note">IP geolocation by DB-IP.com, CC BY 4.0. December 2026 data converted to CIDR ranges. Flags by Twemoji contributors, CC BY 4.0.</p>
-            <p class="note" id="core-version" hidden></p>
-            <button class="secondary" id="updates">Check for updates</button>
-          </div>
-        </div>
         <details class="panel preference" id="presence">
           <summary><i data-icon="signal"></i><span><strong>Discord Rich Presence</strong><small id="rpc-status">Off</small></span></summary>
           <div class="preference-body">
@@ -440,6 +420,28 @@
             <p class="note">Country comes from the server label. Latency appears after a successful test. Ultra Low Usage hides latency and traffic.</p>
           </div>
         </details>
+        <div class="panel about">
+          <svg class="logo" viewBox="0 0 64 64" width="44" height="44" fill="none" aria-hidden="true">
+            <rect class="logo-bg" x="2" y="2" width="60" height="60" rx="14" fill="#10101B"/>
+            <g class="latin">
+              <path d="M21,15 L21,49" stroke="#FAF9FF" stroke-linecap="butt" stroke-width="7" pathLength="1"/>
+              <path d="M25,36 L42,15" stroke="#FAF9FF" stroke-linecap="butt" stroke-width="7" pathLength="1"/>
+              <path class="kick" d="M32,33 L43,49" stroke="#AC88FF" stroke-linecap="butt" stroke-width="7" pathLength="1"/>
+            </g>
+            <g class="persian">
+              <path d="M14,32 L14,40 Q14,47 21,47 L41,47 Q52,47 45,40" stroke="#FAF9FF" stroke-linecap="butt" stroke-width="7" pathLength="1"/>
+              <path d="M30,30 L30,25 L51,13" stroke="#FAF9FF" stroke-linecap="butt" stroke-width="7" pathLength="1"/>
+              <path class="kick" d="M35,30 L45,40" stroke="#AC88FF" stroke-linecap="butt" stroke-width="7" pathLength="1"/>
+            </g>
+          </svg>
+          <div>
+            <h3>KadooBerry Desktop <span id="app-version"></span></h3>
+            <p>Profiles are encrypted on this device. KadooBerry uses a local Xray executable and is licensed under GPL v3 or later.</p>
+            <p class="note">IP geolocation by DB-IP.com, CC BY 4.0. December 2026 data converted to CIDR ranges. Flags by Twemoji contributors, CC BY 4.0.</p>
+            <p class="note" id="core-version" hidden></p>
+            <button class="secondary" id="updates">Check for updates</button>
+          </div>
+        </div>
       </section>
       <section id="log" hidden>
         <div class="segments tabs"><button data-activity="timeline">Timeline</button><button data-activity="health">Health</button><button data-activity="raw">Log</button></div>

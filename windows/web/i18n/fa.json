@@ -811,6 +811,8 @@
  "VPN IP address": "آدرس IP از طریق VPN",
  "Your IP address": "آدرس IP شما",
  "IP address": "آدرس IP",
+ "Show IP address": "نمایش آدرس IP",
+ "Hide IP address": "پنهان کردن آدرس IP",
  "Look up IP address": "بررسی دوبارهٔ آدرس IP",
  "Leak test": "تست نشت",
  "Not checked": "بررسی نشده",
@@ -947,5 +949,18 @@
  "The VPN is down at the moment.": "VPN فعلاً قطع است.",
  "Could not find the server’s address. Check your network.": "آدرس سرور پیدا نشد. اینترنتتان را بررسی کنید.",
  "KadooBerry": "کدوبری",
- "KadooBerry Desktop": "کدوبری دسکتاپ"
+ "KadooBerry Desktop": "کدوبری دسکتاپ",
+ "Subscription history": "تاریخچهٔ اشتراک",
+ "The last five changes are saved on this device.": "پنج تغییر آخر روی همین دستگاه ذخیره می‌شن.",
+ "No subscription changes recorded yet.": "هنوز تغییری برای این اشتراک ثبت نشده.",
+ "Restored": "بازگردانی شد",
+ "Refreshed": "به‌روز شد",
+ "Removed {x}": "{x} حذف شد",
+ "Changed {x}": "{x} تغییر کرد",
+ "Restore previous servers": "بازگردانی سرورهای قبلی",
+ "Replace this subscription with the servers it had before this change?": "سرورهای این اشتراک به وضعیت قبل از این تغییر برگردند؟",
+ "Subscription restored": "اشتراک بازگردانی شد",
+ "Could not restore subscription.": "بازگردانی اشتراک انجام نشد.",
+ "History entry no longer exists.": "این مورد دیگر در تاریخچه نیست.",
+ "Subscription changed. Refresh again.": "اشتراک تغییر کرده. دوباره تازه‌سازی کن."
 }

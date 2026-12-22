@@ -10,8 +10,7 @@ import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,7 +22,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ir.kasra.kasrang.core.AppState
 import ir.kasra.kasrang.data.Subscription
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import ir.kasra.kasrang.data.SubscriptionUsage
 import ir.kasra.kasrang.data.SubscriptionUsage.Level
 
@@ -113,5 +117,55 @@ internal fun CopiedNotice(text: String, busy: Boolean, onImport: () -> Unit, onD
             style = KasraTypography.labelLarge, color = p.text)
         TextButton(enabled = !busy, onClick = onImport) { Text("Import now") }
         if (!busy) ToolbarButton(Icons.Rounded.Close, "Dismiss", onClick = onDismiss)
+    }
+}
+
+@Composable
+internal fun SubscriptionHistory(state: AppState, sub: Subscription, message: (String) -> Unit, close: () -> Unit) {
+    val palette = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var selected by remember(sub.name) { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+    val dates = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    ToolDialog("Subscription history", { if (!working) close() }) {
+        Text(sub.name, color = palette.text, style = KasraTypography.titleMedium, translate = false)
+        Hint("The last five changes are saved on this device.")
+        if (sub.history.isEmpty()) Hint("No subscription changes recorded yet.")
+        for (entry in sub.history) {
+            Column(Modifier.fillMaxWidth().background(palette.fieldFill, Corners.card).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(if (entry.restored) "Restored" else "Refreshed", color = palette.text, style = KasraTypography.titleSmall)
+                Text(dates.format(Date(entry.at)), color = palette.muted, style = KasraTypography.bodySmall, translate = false)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Added " + entry.added, color = palette.success, style = KasraTypography.bodySmall)
+                    Text("Removed " + entry.removed, color = palette.danger, style = KasraTypography.bodySmall)
+                    Text("Changed " + entry.changed, color = palette.accent, style = KasraTypography.bodySmall)
+                }
+                if (selected == entry.id) {
+                    Hint("Replace this subscription with the servers it had before this change?")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ActionButton("Cancel", enabled = !working) { selected = null }
+                        ActionButton("Restore", primary = true, enabled = !working) {
+                            working = true
+                            scope.launch {
+                                try {
+                                    state.restoreSubscription(sub.name, entry.id)
+                                    selected = null
+                                    message("Subscription restored")
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    message(error.message ?: "Could not restore subscription.")
+                                } finally {
+                                    working = false
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    ActionButton("Restore previous servers", enabled = !working) { selected = entry.id }
+                }
+            }
+        }
     }
 }

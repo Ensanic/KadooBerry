@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.outlined.StarBorder
@@ -50,12 +51,16 @@ fun ServersScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var group by rememberSaveable { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
+    var historyGroup by rememberSaveable { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     var starred by rememberSaveable { mutableStateOf(false) }
     val favorites = state.settings.favorites
     val session = ConnectionController.session
     val servers = state.servers.toList()
     val subscriptions = state.subscriptions.toList()
+    subscriptions.firstOrNull { it.name == historyGroup }?.let { sub ->
+        SubscriptionHistory(state, sub, onMessage) { historyGroup = null }
+    }
     val groups = remember(servers, subscriptions) {
         buildSet {
             subscriptions.forEach { add(it.name) }
@@ -164,6 +169,8 @@ fun ServersScreen(
                         color = p.muted, style = KasraTypography.labelLarge, modifier = Modifier.weight(1f),
                     )
                     subscriptions.firstOrNull { it.name == filter }?.let { sub ->
+                        ToolbarButton(Icons.Outlined.History, "Subscription history") { historyGroup = sub.name }
+
                         if (refreshing) CircularProgressIndicator(Modifier.size(24.dp)) else {
                             ToolbarButton(Icons.Outlined.Refresh, "Refresh subscription") {
                                 refreshing = true

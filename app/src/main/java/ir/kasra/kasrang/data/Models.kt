@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import ir.kasra.kasrang.core.Language
 import org.json.JSONObject
+import org.json.JSONArray
 import java.util.UUID
 
 data class ServerConfig(
@@ -47,20 +48,58 @@ data class ServerConfig(
     }
 }
 
+internal const val SUBSCRIPTION_HISTORY_LIMIT = 5
+
+data class SubscriptionRevision(
+    val id: String = UUID.randomUUID().toString(),
+    val at: Long,
+    val restored: Boolean,
+    val added: Int,
+    val removed: Int,
+    val changed: Int,
+    val servers: List<ServerConfig>,
+    val favorites: Set<String>,
+) {
+    fun toJson() = JSONObject().apply {
+        put("id", id); put("at", at); put("restored", restored)
+        put("added", added); put("removed", removed); put("changed", changed)
+        put("servers", JSONArray(servers.map(ServerConfig::toJson)))
+        put("favorites", JSONArray(favorites.toList()))
+    }
+
+    companion object {
+        fun fromJson(value: JSONObject): SubscriptionRevision {
+            val servers = value.getJSONArray("servers")
+            val favorites = value.optJSONArray("favorites") ?: JSONArray()
+            return SubscriptionRevision(value.getString("id"), value.getLong("at"),
+                value.optBoolean("restored"), value.optInt("added"), value.optInt("removed"), value.optInt("changed"),
+                List(servers.length()) { ServerConfig.fromJson(servers.getJSONObject(it)) },
+                List(favorites.length()) { favorites.getString(it) }.toSet())
+        }
+    }
+}
+
 data class Subscription(
     var name: String,
     var url: String,
     var updatedAt: Long = 0,
     val usage: SubscriptionUsage? = null,
+    val history: List<SubscriptionRevision> = emptyList(),
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("name", name); put("url", url); put("updatedAt", updatedAt)
         usage?.let { put("usage", it.toJson()) }
+        if (history.isNotEmpty()) put("history", JSONArray(history.map(SubscriptionRevision::toJson)))
     }
     companion object {
         fun fromJson(o: JSONObject) = Subscription(
             o.optString("name"), o.optString("url"), o.optLong("updatedAt"),
             o.optJSONObject("usage")?.let(SubscriptionUsage::fromJson),
+            o.optJSONArray("history")?.let { history ->
+                (0 until minOf(history.length(), SUBSCRIPTION_HISTORY_LIMIT)).mapNotNull { index ->
+                    runCatching { SubscriptionRevision.fromJson(history.getJSONObject(index)) }.getOrNull()
+                }
+            }.orEmpty(),
         )
     }
 }

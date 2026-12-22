@@ -200,7 +200,7 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
                             scope.launch {
                                 try {
                                     update = ir.kasra.kasrang.core.ServerTools.checkUpdate(
-                                        ir.kasra.kasrang.BuildConfig.VERSION_NAME, state.settings.ultraLowUsage, force = true)
+                                        context, ir.kasra.kasrang.BuildConfig.VERSION_NAME)
                                 } catch (_: Exception) {
                                     onMessage("Could not read GitHub Releases. Check connection and repository access.")
                                 } finally { checking = false }

@@ -22,29 +22,44 @@ import ir.kasra.kasrang.MainActivity
 import ir.kasra.kasrang.core.ServerTools
 import ir.kasra.kasrang.core.UpdateInfo
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+
+private const val LOW_USAGE_INTERVAL = 24 * 60 * 60_000L
 
 @Composable
 internal fun UpdateNotice(activity: MainActivity, lowUsage: Boolean, busy: Boolean, install: (UpdateInfo) -> Unit) {
     val prefs = remember { activity.getSharedPreferences("updates", 0) }
     var available by remember { mutableStateOf<UpdateInfo?>(null) }
-    var nextCheck by remember { mutableLongStateOf(0L) }
+    var lastAttempt by remember { mutableLongStateOf(-60_000L) }
     LaunchedEffect(lowUsage) {
-        if (lowUsage) return@LaunchedEffect
         activity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            delay(3000)
+            if (!lowUsage) delay((lastAttempt + 60_000L - SystemClock.elapsedRealtime()).coerceAtLeast(0))
             while (true) {
-                delay((nextCheck - SystemClock.elapsedRealtime()).coerceAtLeast(0))
-                val info = runCatching { ServerTools.checkUpdate(BuildConfig.VERSION_NAME, false) }.getOrNull()
+                if (lowUsage) {
+                    val now = System.currentTimeMillis()
+                    val previous = prefs.getLong("lastLowUsageCheck", 0)
+                    val wait = LOW_USAGE_INTERVAL - (now - previous).coerceIn(0L, LOW_USAGE_INTERVAL)
+                    if (previous in 1..now && wait > 0) delay(wait)
+                    prefs.edit().putLong("lastLowUsageCheck", System.currentTimeMillis()).apply()
+                }
+                lastAttempt = SystemClock.elapsedRealtime()
+                val info = try {
+                    ServerTools.checkUpdate(activity, BuildConfig.VERSION_NAME)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
                 if (info != null) {
                     available = info.takeIf { it.updateAvailable && it.apkDigest != null &&
                         it.latestVersion != prefs.getString("dismissed", null) }
                 }
-                nextCheck = SystemClock.elapsedRealtime() + if (info == null) 30 * 60_000L else 12 * 3_600_000L
+                delay(if (lowUsage) LOW_USAGE_INTERVAL else if (info == null) 60_000L else 5 * 60_000L)
             }
         }
     }
     val p = LocalPalette.current
-    AnimatedVisibility(available != null && !lowUsage) {
+    AnimatedVisibility(available != null) {
         val info = available ?: return@AnimatedVisibility
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
             .background(p.tonal, RoundedCornerShape(16.dp)).padding(start = 14.dp)

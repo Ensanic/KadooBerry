@@ -1,18 +1,40 @@
+use crate::{leak::Tunnel, Shared};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
-    io::{Read, Write},
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
-    time::Duration,
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
 };
-use tauri::Manager;
+use tauri::{Manager, State};
 
 const RELEASES: &str = "https://github.com/Kasra-Borjloo/KadooBerry/releases";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
-#[derive(Serialize)]
+pub(crate) const HOSTS: &[&str] = &[
+    "api.github.com",
+    "github.com",
+    "release-assets.githubusercontent.com",
+    "objects.githubusercontent.com",
+    "github-releases.githubusercontent.com",
+];
+
+pub fn direct_route(state: &Shared) -> Result<Option<Tunnel>, String> {
+    let client = state.lock().map_err(|_| "Session unavailable.")?;
+    if client.profile.preferences.tun && (client.engine.running() || client.holding_back()) {
+        return client
+            .engine
+            .update_route()
+            .map(Some)
+            .ok_or_else(|| "The direct route for updates is unavailable.".into());
+    }
+    Ok(None)
+}
+
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Update {
     current_version: &'static str,
@@ -23,6 +45,8 @@ pub struct Update {
     can_install: bool,
     #[serde(skip)]
     digest: Option<String>,
+    #[serde(skip)]
+    delta: Option<String>,
 }
 
 fn version(s: &str) -> Option<[u32; 3]> {
@@ -67,13 +91,15 @@ fn parse_release(body: &Value) -> Result<Update, String> {
         return Err(invalid.into());
     }
     let name = package();
-    let digest = body["assets"].as_array().and_then(|assets| {
-        assets.iter().find(|a| a["name"] == name)?["digest"]
-            .as_str()?
-            .strip_prefix("sha256:")
-            .filter(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit()))
-            .map(str::to_ascii_lowercase)
-    });
+    let digest = |name: &str| {
+        body["assets"].as_array().and_then(|assets| {
+            assets.iter().find(|a| a["name"] == name)?["digest"]
+                .as_str()?
+                .strip_prefix("sha256:")
+                .filter(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit()))
+                .map(str::to_ascii_lowercase)
+        })
+    };
     Ok(Update {
         current_version: CURRENT,
         latest_version: latest.to_owned(),
@@ -85,32 +111,67 @@ fn parse_release(body: &Value) -> Result<Update, String> {
             .chars()
             .take(32_768)
             .collect(),
-        can_install: digest.is_some(),
-        digest,
+        can_install: digest(name).is_some(),
+        digest: digest(name),
+        delta: digest(&format!("{name}.from-v{CURRENT}.kdp.gz")),
     })
 }
 
-fn get(url: &str, timeout: u64) -> Result<reqwest::blocking::Response, String> {
-    reqwest::blocking::Client::builder()
+fn get(
+    route: Option<&Tunnel>,
+    url: &str,
+    seconds: u64,
+) -> Result<reqwest::blocking::Response, String> {
+    let builder = reqwest::blocking::Client::builder()
         .https_only(true)
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            let allowed = attempt.url().scheme() == "https"
+                && attempt
+                    .url()
+                    .host_str()
+                    .is_some_and(|host| HOSTS.contains(&host));
+            if allowed && attempt.previous().len() < 8 {
+                attempt.follow()
+            } else {
+                attempt.error("Unexpected update redirect")
+            }
+        }))
         .user_agent(concat!("KadooBerry/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(12))
-        .timeout(Duration::from_secs(timeout))
+        .timeout(Duration::from_secs(seconds));
+    let builder = if let Some(route) = route {
+        builder.proxy(route.proxy()?)
+    } else {
+        builder
+    };
+    builder
         .build()
         .and_then(|client| client.get(url).send())
         .and_then(|response| response.error_for_status())
-        .map_err(|_| "Could not reach GitHub Releases. Check your connection.".into())
+        .map_err(|_| "Could not reach GitHub Releases over the direct connection.".into())
 }
 
-pub fn check() -> Result<Update, String> {
+static LAST_UPDATE: OnceLock<Mutex<Option<(Instant, Update)>>> = OnceLock::new();
+
+fn metadata_cache() -> &'static Mutex<Option<(Instant, Update)>> {
+    LAST_UPDATE.get_or_init(|| Mutex::new(None))
+}
+
+pub fn check(route: Option<&Tunnel>) -> Result<Update, String> {
     let response = get(
+        route,
         "https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases/latest",
         15,
     )?;
-    parse_release(
+    let update = parse_release(
         &serde_json::from_reader(response.take(2_000_000))
             .map_err(|_| "Could not read release metadata.")?,
-    )
+    )?;
+    if let Ok(mut entry) = metadata_cache().lock() {
+        *entry = Some((Instant::now(), update.clone()));
+    }
+    Ok(update)
 }
 
 fn copy_verified(mut source: impl Read, mut dest: impl Write, digest: &str) -> Result<(), String> {
@@ -138,8 +199,16 @@ fn copy_verified(mut source: impl Read, mut dest: impl Write, digest: &str) -> R
 
 // The webview supplies only the displayed version. Re-read the trusted release
 // and choose both the filename and installer command in the native process.
-fn download(cache: PathBuf, requested: String) -> Result<PathBuf, String> {
-    let update = check()?;
+fn download(route: Option<&Tunnel>, cache: PathBuf, requested: String) -> Result<PathBuf, String> {
+    let saved = metadata_cache().lock().ok().and_then(|entry| {
+        let (time, info) = entry.as_ref()?;
+        (time.elapsed() < Duration::from_secs(600) && info.latest_version == requested)
+            .then(|| info.clone())
+    });
+    let update = match saved {
+        Some(info) => info,
+        None => check(route)?,
+    };
     if !update.update_available || update.latest_version != requested {
         return Err("The release changed. Check for updates again.".into());
     }
@@ -147,14 +216,37 @@ fn download(cache: PathBuf, requested: String) -> Result<PathBuf, String> {
         .digest
         .ok_or("No verified package for this system.")?;
     let name = package();
-    let response = get(&format!("{RELEASES}/download/v{requested}/{name}"), 600)?;
     let dir = cache.join("updates").join(&requested);
     fs::create_dir_all(&dir).map_err(|_| "Cannot create update folder.")?;
     let file = dir.join(name);
+    if File::open(&file)
+        .ok()
+        .is_some_and(|saved| copy_verified(saved, std::io::sink(), &digest).is_ok())
+    {
+        return Ok(file);
+    }
     let temp = dir.join(format!("{}.part", uuid::Uuid::new_v4()));
     let result = (|| {
-        let out = File::create_new(&temp).map_err(|_| "Cannot save update.")?;
-        copy_verified(response, out, &digest)?;
+        let cached_base = cache.join("updates").join(CURRENT).join(name);
+        let base = if name.ends_with(".AppImage") {
+            std::env::var_os("APPIMAGE").map(PathBuf::from)
+        } else if cached_base.is_file() {
+            Some(cached_base)
+        } else {
+            None
+        };
+        let patched = base.zip(update.delta).is_some_and(|(base, expected)| {
+            try_delta(route, &base, &dir, &temp, &requested, &expected, &digest).is_ok()
+        });
+        if !patched {
+            let response = get(
+                route,
+                &format!("{RELEASES}/download/v{requested}/{name}"),
+                600,
+            )?;
+            let out = File::create(&temp).map_err(|_| "Cannot save update.")?;
+            copy_verified(response, out, &digest)?;
+        }
         if file.exists() {
             fs::remove_file(&file).map_err(|_| "Close the previous installer and retry.")?;
         }
@@ -165,6 +257,124 @@ fn download(cache: PathBuf, requested: String) -> Result<PathBuf, String> {
         let _ = fs::remove_file(temp);
     }
     result
+}
+
+const MAX_PACKAGE: i64 = 512 * 1024 * 1024;
+
+fn try_delta(
+    route: Option<&Tunnel>,
+    base: &Path,
+    dir: &Path,
+    target: &Path,
+    version: &str,
+    patch_hash: &str,
+    digest: &str,
+) -> Result<(), String> {
+    let name = format!("{}.from-v{CURRENT}.kdp.gz", package());
+    let response = get(
+        route,
+        &format!("{RELEASES}/download/v{version}/{name}"),
+        600,
+    )?;
+    let patch = dir.join(format!("{}.delta", uuid::Uuid::new_v4()));
+    let result = (|| {
+        let file = File::create_new(&patch).map_err(|e| e.to_string())?;
+        copy_verified(response, file, patch_hash)?;
+        apply_delta(base, &patch, target).map_err(|e| e.to_string())?;
+        copy_verified(
+            File::open(target).map_err(|e| e.to_string())?,
+            std::io::sink(),
+            digest,
+        )
+    })();
+    let _ = fs::remove_file(patch);
+    result
+}
+
+fn read_number(input: &mut impl Read) -> std::io::Result<i64> {
+    let mut bytes = [0; 8];
+    input.read_exact(&mut bytes)?;
+    Ok(i64::from_be_bytes(bytes))
+}
+
+fn apply_delta(base: &Path, patch: &Path, target: &Path) -> std::io::Result<()> {
+    use std::io::{self, BufReader, BufWriter};
+    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid update delta");
+    let mut delta = BufReader::new(flate2::read::GzDecoder::new(File::open(patch)?));
+    let mut header = [0; 36];
+    delta.read_exact(&mut header)?;
+    if &header[..4] != b"KDP1" {
+        return Err(invalid());
+    }
+    let mut original = File::open(base)?;
+    let length = original.metadata()?.len();
+    if length == 0 || length > MAX_PACKAGE as u64 {
+        return Err(invalid());
+    }
+    let mut hash = Sha256::new();
+    let mut chunk = [0; 64 * 1024];
+    loop {
+        let count = original.read(&mut chunk)?;
+        if count == 0 {
+            break;
+        }
+        hash.update(&chunk[..count]);
+    }
+    if hash.finalize()[..] != header[4..] {
+        return Err(invalid());
+    }
+    let mut remaining = read_number(&mut delta)?;
+    if !(1..=MAX_PACKAGE).contains(&remaining) {
+        return Err(invalid());
+    }
+    let mut output = BufWriter::new(File::create(target)?);
+    let mut position = 0i64;
+    let mut buffer = [0; 64 * 1024];
+    let mut old = [0; 64 * 1024];
+    let mut records = 0;
+    while remaining > 0 {
+        records += 1;
+        let mut add = read_number(&mut delta)?;
+        let copy = read_number(&mut delta)?;
+        let seek = read_number(&mut delta)?;
+        if records > 1_000_000
+            || !(0..=remaining).contains(&add)
+            || !(0..=remaining - add).contains(&copy)
+            || !(-MAX_PACKAGE..=MAX_PACKAGE).contains(&seek)
+        {
+            return Err(invalid());
+        }
+        remaining -= add + copy;
+        while add > 0 {
+            let count = add.min(buffer.len() as i64) as usize;
+            delta.read_exact(&mut buffer[..count])?;
+            let start = position.max(0);
+            let end = (length as i64).min(position + count as i64);
+            if end > start {
+                let offset = (start - position) as usize;
+                let n = (end - start) as usize;
+                original.seek(SeekFrom::Start(start as u64))?;
+                original.read_exact(&mut old[..n])?;
+                for (byte, previous) in buffer[offset..offset + n].iter_mut().zip(&old[..n]) {
+                    *byte = byte.wrapping_add(*previous);
+                }
+            }
+            output.write_all(&buffer[..count])?;
+            add -= count as i64;
+            position += count as i64;
+        }
+        if io::copy(&mut (&mut delta).take(copy as u64), &mut output)? != copy as u64 {
+            return Err(invalid());
+        }
+        position += seek;
+        if !(-MAX_PACKAGE..=2 * MAX_PACKAGE).contains(&position) {
+            return Err(invalid());
+        }
+    }
+    if delta.read(&mut buffer[..1])? != 0 {
+        return Err(invalid());
+    }
+    output.flush()
 }
 
 #[cfg(windows)]
@@ -227,13 +437,18 @@ fn launch(path: &Path, _app: &tauri::AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub async fn install_update(app: tauri::AppHandle, version: String) -> Result<String, String> {
+pub async fn install_update(
+    app: tauri::AppHandle,
+    state: State<'_, Shared>,
+    version: String,
+) -> Result<String, String> {
+    let route = direct_route(&state)?;
     let cache = app
         .path()
         .app_cache_dir()
         .map_err(|_| "Cache unavailable.")?;
     tauri::async_runtime::spawn_blocking(move || {
-        let path = download(cache, version)?;
+        let path = download(route.as_ref(), cache, version)?;
         launch(&path, &app)
     })
     .await
@@ -258,6 +473,30 @@ mod tests {
         assert!(parse_release(&release).is_err());
         release["tag_name"] = json!("v0.9.0");
         assert!(!parse_release(&release).unwrap().update_available);
+    }
+
+    #[test]
+    fn rebuilds_delta_and_rejects_wrong_base() {
+        use flate2::{write::GzEncoder, Compression};
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&dir).unwrap();
+        let base = dir.join("base");
+        let patch = dir.join("patch");
+        let target = dir.join("target");
+        fs::write(&base, b"old").unwrap();
+        let mut encoder = GzEncoder::new(File::create(&patch).unwrap(), Compression::default());
+        encoder.write_all(b"KDP1").unwrap();
+        encoder.write_all(&Sha256::digest(b"old")).unwrap();
+        for n in [4i64, 3, 1, 0] {
+            encoder.write_all(&n.to_be_bytes()).unwrap();
+        }
+        encoder.write_all(&[255, 249, 19, b'!']).unwrap();
+        encoder.finish().unwrap();
+        apply_delta(&base, &patch, &target).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"new!");
+        fs::write(&base, b"bad").unwrap();
+        assert!(apply_delta(&base, &patch, &target).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

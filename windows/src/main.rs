@@ -96,6 +96,10 @@ enum Request {
     Refresh {
         group: String,
     },
+    RestoreSubscription {
+        group: String,
+        id: String,
+    },
     Unsubscribe {
         group: String,
     },
@@ -110,6 +114,12 @@ enum Request {
     },
     #[serde(skip)]
     Prepared(subscriptions::Import),
+    #[serde(skip)]
+    Refreshed {
+        import: subscriptions::Import,
+        url: String,
+        checkpoint: Option<String>,
+    },
     Select {
         id: String,
     },
@@ -460,6 +470,7 @@ impl Desktop {
                 let mut next = self.profile.clone();
                 next.health.clear();
                 next.subscriptions = payload.subscriptions;
+                next.subscription_history.clear();
                 next.usage.clear();
                 next.servers = payload.servers;
                 next.selected = payload.selected;
@@ -482,6 +493,19 @@ impl Desktop {
             }
             Request::Import { .. } | Request::Refresh { .. } => {
                 return Err("Invalid import state.".into())
+            }
+            Request::Refreshed {
+                import,
+                url,
+                checkpoint,
+            } => {
+                let group = &import.group;
+                if self.profile.subscriptions.get(group) != Some(&url)
+                    || subscriptions::checkpoint(&self.profile, group) != checkpoint
+                {
+                    return Err("Subscription changed. Refresh again.".into());
+                }
+                return self.execute(Request::Prepared(import));
             }
             Request::Prepared(import) => {
                 let mut next = self.profile.clone();
@@ -534,12 +558,28 @@ impl Desktop {
                 next.servers.push(copy);
                 self.commit(next)?;
             }
+            Request::RestoreSubscription { group, id } => {
+                let mut next = self.profile.clone();
+                subscriptions::restore(&mut next, &group, &id)?;
+                if self.in_session() {
+                    let active = self.profile.current().ok();
+                    let retained = next.current().ok();
+                    if !active
+                        .zip(retained)
+                        .is_some_and(|(a, b)| a.id == b.id && a.outbound == b.outbound)
+                    {
+                        return Err("Disconnect before replacing the active server.".into());
+                    }
+                }
+                self.commit(next)?;
+            }
             Request::Unsubscribe { group } => {
                 let mut next = self.profile.clone();
                 next.subscriptions
                     .remove(&group)
                     .ok_or("Unknown subscription.")?;
                 next.usage.remove(&group);
+                next.subscription_history.remove(&group);
                 next.servers.retain(|s| s.group != group);
                 if next.current().is_err() {
                     if self.in_session() {
@@ -643,6 +683,11 @@ impl Desktop {
             .collect();
         Ok(json!({
             "subscriptions":profile.subscriptions.keys().collect::<Vec<_>>(),
+            "subscriptionHistory":profile.subscription_history.iter().map(|(name, entries)| {
+                (name, entries.iter().map(|entry| json!({"id":entry.id,"at":entry.at,
+                    "restored":entry.restored,"added":entry.added,"removed":entry.removed,"changed":entry.changed}))
+                    .collect::<Vec<_>>())
+            }).collect::<std::collections::BTreeMap<_, _>>(),
             "usage":profile.usage,
             "servers":servers, "selected":profile.selected, "preferences":profile.preferences,
             "discord":profile.discord, "dns":dns,
@@ -662,15 +707,22 @@ async fn dispatch(request: Request, state: State<'_, Shared>) -> Result<Value, S
                 Request::Prepared(subscriptions::prepare(&text, &group)?)
             }
             Request::Refresh { group } => {
-                let url = shared
-                    .lock()
-                    .map_err(|_| "Session unavailable.")?
-                    .profile
-                    .subscriptions
-                    .get(&group)
-                    .cloned()
-                    .ok_or("Subscription removed.")?;
-                Request::Prepared(subscriptions::prepare(&url, &group)?)
+                let (url, checkpoint) = {
+                    let client = shared.lock().map_err(|_| "Session unavailable.")?;
+                    let url = client
+                        .profile
+                        .subscriptions
+                        .get(&group)
+                        .cloned()
+                        .ok_or("Subscription removed.")?;
+                    (url, subscriptions::checkpoint(&client.profile, &group))
+                };
+                let import = subscriptions::prepare(&url, &group)?;
+                Request::Refreshed {
+                    import,
+                    url,
+                    checkpoint,
+                }
             }
             // Without a live TUN session there is no VPN to share the DNS with.
             Request::ConnectDns {
@@ -957,19 +1009,13 @@ fn export_backup(password: String, state: State<'_, Shared>) -> Result<String, S
 }
 
 #[tauri::command]
-async fn check_update(force: Option<bool>, state: State<'_, Shared>) -> Result<Value, String> {
-    let ultra_low = state
-        .lock()
-        .map_err(|_| "Session unavailable.")?
-        .profile
-        .preferences
-        .ultra_low_usage;
-    if ultra_low && !force.unwrap_or(false) {
-        return Err("Update check disabled in Ultra Low Usage mode.".into());
-    }
-    tauri::async_runtime::spawn_blocking(|| updates::check().map(|info| json!(info)))
-        .await
-        .map_err(|e| e.to_string())?
+async fn check_update(state: State<'_, Shared>) -> Result<Value, String> {
+    let route = updates::direct_route(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        updates::check(route.as_ref()).map(|info| json!(info))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

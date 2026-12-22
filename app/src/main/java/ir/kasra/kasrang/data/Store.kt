@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -24,8 +25,8 @@ class Store(private val context: Context) {
 
     fun load(): Pair<List<ServerConfig>, List<Subscription>> {
         val text = when {
-            encFile.exists() -> runCatching { decrypt(encFile.readBytes()) }.getOrNull()
-            plainFile.exists() -> plainFile.readText()
+            encFile.exists() -> runCatching { decrypt(AtomicFile(encFile).readFully()) }.getOrNull()
+            plainFile.exists() -> AtomicFile(plainFile).readFully().decodeToString()
             else -> null
         } ?: return emptyList<ServerConfig>() to emptyList()
         return runCatching {
@@ -47,11 +48,23 @@ class Store(private val context: Context) {
         }
         val text = root.toString()
         if (encrypt) {
-            encFile.writeBytes(encrypt(text))
+            write(encFile, encrypt(text))
             if (plainFile.exists()) plainFile.delete()
         } else {
-            plainFile.writeText(text)
+            write(plainFile, text.encodeToByteArray())
             if (encFile.exists()) encFile.delete()
+        }
+    }
+
+    private fun write(file: File, bytes: ByteArray) {
+        val atomic = AtomicFile(file)
+        val output = atomic.startWrite()
+        try {
+            output.write(bytes)
+            atomic.finishWrite(output)
+        } catch (error: Exception) {
+            atomic.failWrite(output)
+            throw error
         }
     }
 

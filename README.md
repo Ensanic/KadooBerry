@@ -30,9 +30,9 @@ Each release includes `SHA256SUMS.txt`. Compare the hash of your download with i
 
 ### Updates
 
-Starting with v1.4.0, KadooBerry checks GitHub for stable releases on launch and every 12 hours while open. Choose **Update** to download the matching package and check its SHA-256 digest. Android also checks the package and signing certificate. Approve the system installer when prompted. On Linux, restart after an AppImage update or extract the new archive if using the portable build.
+KadooBerry checks GitHub for stable releases when opened and about every five minutes while in the foreground. Returning to the app also triggers a check if at least one minute has passed. Choose **Update** to install. When GitHub has a smaller delta for your exact version and the app has the matching original package, KadooBerry downloads the delta and verifies the rebuilt package against the new release. Otherwise it downloads the full package. Android also checks the app signing certificate. On Windows, deltas need the matching Setup file from a prior in-app update. Linux deltas use the installed AppImage. Approve the system installer when prompted.
 
-Dismiss the banner to skip that version. You can still check manually in **About** on Android or **Settings** on desktop. Ultra Low Usage pauses automatic checks. If you have an earlier version, install v1.4.0 from [Releases](https://github.com/Kasra-Borjloo/KadooBerry/releases/latest) first.
+Dismiss the banner to skip that version. You can still check manually in **About** on Android or **Settings** on desktop. Ultra Low Usage checks at most once every 24 hours while the app is open. Checks and downloads use the direct connection and can fail if GitHub is unreachable on that network. If you have an earlier version, install v1.4.0 from [Releases](https://github.com/Kasra-Borjloo/KadooBerry/releases/latest) first.
 
 ## Make your first connection
 
@@ -112,6 +112,7 @@ For contributors: the English text in the code is the translation key. Add its P
 
 - Save connection profiles, refresh subscriptions and enable automatic failover.
 - Import a server or subscription by copying its link: KadooBerry offers to import it when you open the app. On Android you can also scan a QR code with the camera or from a picture.
+- Select a subscription on **Servers** and open **Subscription history** to review the last five server changes and restore the list from before any of them. Restores also create a history entry. Quota and expiry still come from the provider. History stays in local profile storage.
 - See the remaining traffic and expiry date of each subscription, when the provider reports them. KadooBerry warns you from three days before expiry, or when 90% of the traffic is used.
 - Sort servers by ping in **Servers**. Test them first; servers that did not answer go last.
 - Track traffic and set server budgets. Ultra Low Usage mode pauses background checks and traffic tracking.

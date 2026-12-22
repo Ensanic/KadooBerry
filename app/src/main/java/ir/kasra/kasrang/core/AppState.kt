@@ -7,6 +7,10 @@ import ir.kasra.kasrang.data.Settings
 import ir.kasra.kasrang.data.Store
 import ir.kasra.kasrang.data.Subscription
 import ir.kasra.kasrang.data.SubscriptionUsage
+import ir.kasra.kasrang.data.SubscriptionRevision
+import ir.kasra.kasrang.data.SUBSCRIPTION_HISTORY_LIMIT
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -28,6 +32,7 @@ class AppState(context: Context) {
     }
 
     // Serialize writes and finish an accepted change even when its tab goes away.
+    private val subscriptionChange = Mutex()
     private val disk = Dispatchers.IO.limitedParallelism(1)
 
     suspend fun persist() = withContext(disk + NonCancellable) {
@@ -221,7 +226,14 @@ class AppState(context: Context) {
         persist()
     }
 
-    suspend fun deleteSubscription(sub: Subscription) {
+    suspend fun deleteSubscription(sub: Subscription) = withContext(Dispatchers.Main.immediate) {
+        subscriptionChange.withLock { deleteSubscriptionLocked(sub) }
+    }
+
+    private suspend fun deleteSubscriptionLocked(sub: Subscription) {
+        require(!ConnectionController.session.active || ConnectionController.session.server?.group != sub.name) {
+            "Disconnect before removing the active subscription"
+        }
         servers.removeAll { it.group == sub.name }
         subscriptions.removeAll { it.name == sub.name }
         settings.updateFavorites(settings.favorites.intersect(servers.map { it.id }.toSet()))
@@ -273,7 +285,7 @@ class AppState(context: Context) {
                 val feed = fetch(sub.url)
                 val parsed = Parser.parseText(feed.body, sub.name)
                 if (parsed.servers.isEmpty()) return@withContext 0 to "No servers found."
-                replaceSubscription(sub.name, sub.url, parsed.servers, feed.usage)
+                replaceSubscription(sub.name, sub.url, parsed.servers, feed.usage, sub.updatedAt)
                 LogBus.add("Subscription ${sub.name} updated: ${parsed.servers.size} servers")
                 parsed.servers.size to null
             } catch (e: Exception) {
@@ -283,27 +295,72 @@ class AppState(context: Context) {
         }
 
     private suspend fun replaceSubscription(
-        name: String, url: String, fresh: List<ServerConfig>, usage: SubscriptionUsage?,
+        name: String, url: String, fresh: List<ServerConfig>, usage: SubscriptionUsage?, expectedTime: Long? = null,
+    ) = withContext(Dispatchers.Main.immediate) {
+        subscriptionChange.withLock {
+            val current = subscriptions.firstOrNull { it.name == name }
+            require(expectedTime == null || current?.updatedAt == expectedTime) { "Subscription changed. Refresh again." }
+            require(if (current != null) current.url == url else servers.none { it.group == name }) {
+                "Use a different group name for this subscription."
+            }
+            val old = servers.filter { it.group == name }
+            val byConfig = old.associateBy { it.outboundJson }
+            val updated = fresh.distinctBy { it.outboundJson }.map { server ->
+                byConfig[server.outboundJson]?.let { server.copy(id = it.id, notes = it.notes) } ?: server
+            }
+            applySubscription(name, Subscription(name, url, System.currentTimeMillis(), usage, current?.history.orEmpty()),
+                old, updated, restored = false)
+        }
+    }
+
+    suspend fun restoreSubscription(name: String, revisionId: String) = withContext(Dispatchers.Main.immediate) {
+        subscriptionChange.withLock {
+            val sub = subscriptions.firstOrNull { it.name == name } ?: error("Unknown subscription.")
+            val revision = sub.history.firstOrNull { it.id == revisionId } ?: error("History entry no longer exists.")
+            val old = servers.filter { it.group == name }
+            val currentIds = old.mapTo(hashSetOf()) { it.id }
+            applySubscription(name, sub.copy(updatedAt = System.currentTimeMillis()), old,
+                revision.servers.map { it.copy(group = name) }, restored = true,
+                returningFavorites = revision.favorites - currentIds)
+        }
+    }
+
+    private suspend fun applySubscription(
+        name: String, sub: Subscription, old: List<ServerConfig>, updated: List<ServerConfig>,
+        restored: Boolean, returningFavorites: Set<String> = emptySet(),
     ) {
-        val current = subscriptions.firstOrNull { it.name == name }
-        require(if (current != null) current.url == url else servers.none { it.group == name }) {
-            "Use a different group name for this subscription."
-        }
-        val old = servers.filter { it.group == name }.associateBy { it.outboundJson }
-        val updated = fresh.distinctBy { it.outboundJson }.map { server ->
-            old[server.outboundJson]?.let { server.copy(id = it.id) } ?: server
-        }
         val session = ConnectionController.session
-        require(!session.active || session.server?.group != name || updated.any { it.id == session.server.id }) {
-            "Disconnect before replacing the active server."
+        require(!session.active || session.server?.group != name || updated.any {
+            it.id == session.server?.id && it.outboundJson == session.server?.outboundJson
+        }) { "Disconnect before replacing the active server." }
+        val before = old.associateBy { it.id }
+        val after = updated.associateBy { it.id }
+        val dropped = before.keys - after.keys
+        val added = after.keys - before.keys
+        fun endpoint(server: ServerConfig) = listOf(server.protocol, server.address, server.port, server.name)
+        val replaced = dropped.map { endpoint(before.getValue(it)) }.groupingBy { it }.eachCount()
+            .let { lost -> added.map { endpoint(after.getValue(it)) }.groupingBy { it }.eachCount()
+                .entries.sumOf { (key, count) -> minOf(count, lost[key] ?: 0) } }
+        val changed = before.keys.intersect(after.keys).count { before[it] != after[it] } + replaced
+        if (old.isNotEmpty() && (added.isNotEmpty() || dropped.isNotEmpty() || changed > 0)) {
+            val revision = SubscriptionRevision(at = System.currentTimeMillis(), restored = restored,
+                added = added.size - replaced, removed = dropped.size - replaced, changed = changed,
+                servers = old.map { it.copy() }, favorites = settings.favorites.intersect(before.keys))
+            saveSubscription(name, sub.copy(history = (listOf(revision) + sub.history).take(SUBSCRIPTION_HISTORY_LIMIT)),
+                updated, returningFavorites)
+        } else {
+            saveSubscription(name, sub, updated, returningFavorites)
         }
+    }
+
+    private suspend fun saveSubscription(
+        name: String, sub: Subscription, updated: List<ServerConfig>, returningFavorites: Set<String>,
+    ) {
         servers.removeAll { it.group == name }
         servers.addAll(updated)
-        settings.updateFavorites(settings.favorites.intersect(servers.map { it.id }.toSet()))
-        // Replace the entry rather than edit it, so the screens showing its usage update.
-        val updatedSub = Subscription(name, url, System.currentTimeMillis(), usage)
+        settings.updateFavorites((settings.favorites + returningFavorites).intersect(servers.map { it.id }.toSet()))
         val index = subscriptions.indexOfFirst { it.name == name }
-        if (index < 0) subscriptions.add(updatedSub) else subscriptions[index] = updatedSub
+        if (index < 0) subscriptions.add(sub) else subscriptions[index] = sub
         if (servers.none { it.id == settings.selectedServerId }) {
             settings.selectedServerId = servers.firstOrNull()?.id
         }

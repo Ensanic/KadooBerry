@@ -5,6 +5,8 @@ const invoke = window.__TAURI__.core.invoke;
 const call = (kind, data = {}) => invoke("dispatch", {request: {kind, ...data}});
 // Each icon is a list of strokes; "cls@d" tags a stroke so CSS can animate that part on hover.
 const paths = {
+  eye:["M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z","M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"],
+  eyeOff:["M3 3l18 18","M10.5 6.12C11 6.04 11.5 6 12 6c6.4 0 10 6 10 6a16 16 0 0 1-3.37 3.71M6.35 7.89A16 16 0 0 0 2 12s3.6 6 10 6c1.39 0 2.65-.29 3.77-.74"],
   more:["M4 12h.2M12 12h.2M20 12h.2"],
   profiles:["M3 7l9-4 9 4-9 4Z","M3 12l9 4 9-4M3 17l9 4 9-4"],
   mini:["M3 4h18v16H3z","M11 11h7v6h-7z"],
@@ -359,7 +361,7 @@ function listServers() {
   const groups=new Set([...model.subscriptions,...model.servers.map(s=>s.group).filter(Boolean)]);
   filter.replaceChildren(new Option("All groups",""),...Array.from(groups,name=>new Option(name,name)));
   if(groups.has(prior)) filter.value=prior;
-  $("refresh-feed").hidden=$("remove-feed").hidden=!model.subscriptions.includes(filter.value);
+  $("feed-history").hidden=$("refresh-feed").hidden=$("remove-feed").hidden=!model.subscriptions.includes(filter.value);
   $("favorites").setAttribute("aria-pressed",String(favorites));
   $("sort-ping").setAttribute("aria-pressed",String(sortByPing));
   renderFeeds(filter.value);
@@ -418,6 +420,31 @@ $("sort-ping").onclick=()=>{
 $("refresh-feed").onclick=async()=>{
   if(await change("refresh",{group:$("group-filter").value}))notice("Subscription updated");
 };
+$("feed-history").onclick=()=>showFeedHistory($("group-filter").value);
+function showFeedHistory(group){
+  const area=panel("Subscription history","The last five changes are saved on this device.");
+  const entries=model.subscriptionHistory?.[group]||[];
+  if(!entries.length) area.append(node("p","note","No subscription changes recorded yet."));
+  for(const entry of entries){
+    const card=node("div","feed-revision");
+    const kind=entry.restored?"Restored":"Refreshed";
+    const date=new Intl.DateTimeFormat(i18n.lang,{dateStyle:"medium",timeStyle:"short"}).format(entry.at);
+    const badges=node("div","tools");
+    for(const [text,count,style] of [["Added",entry.added,"direct"],["Removed",entry.removed,"block"],["Changed",entry.changed,"vpn"]]){
+      const chip=node("span","pill "+style,text+" "+count);
+      badges.append(chip);
+    }
+    const restore=action("Restore previous servers",async()=>{
+      if(!await ask("Replace this subscription with the servers it had before this change?","Restore"))return;
+      if(await change("restoreSubscription",{group,id:entry.id})){
+        notice("Subscription restored");
+        showFeedHistory(group);
+      }
+    });
+    card.append(info(kind,date),badges,restore);
+    area.append(card);
+  }
+}
 $("remove-feed").onclick=async()=>{
   const group=$("group-filter").value;
   if(await ask("Delete "+group+" and all its servers?","Delete"))change("unsubscribe",{group});
@@ -875,5 +902,5 @@ document.addEventListener("pointerdown", e=>{
 }
 setupDashboard();
 Promise.all([call("load"),invoke("countries"),i18n.ready]).then(([initial,countries])=>{
-  model=initial;catalog=countries;go("home");showLanguage();watch();checkClipboard();setTimeout(autoCheck,3000);
+  model=initial;catalog=countries;go("home");showLanguage();watch();checkClipboard();autoCheck();
 }).catch(e=>{ $("phase").textContent="Startup failed"; $("subtitle").textContent=String(e); });

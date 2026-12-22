@@ -275,6 +275,7 @@ pub struct Engine {
     resolved: HashMap<String, Vec<IpAddr>>,
     logs: Arc<Mutex<Log>>,
     tunnel: Option<Tunnel>,
+    update_route: Option<Tunnel>,
 }
 
 impl Engine {
@@ -314,6 +315,7 @@ impl Engine {
             .unwrap_or(0);
         json!({
             "phase": phase,
+            "startedAt": self.started_at,
             "elapsed": self.since.filter(|_| !self.recovering).map_or(0, |time| time.elapsed().as_secs()),
             "resumeAtMs": self.resume_at_ms,
             "pauseRemainingSec": pause_remaining,
@@ -433,6 +435,10 @@ impl Engine {
     /// The way into the running VPN for the app's own checks.
     pub fn tunnel(&self) -> Option<Tunnel> {
         self.tunnel.clone().filter(|_| self.running())
+    }
+
+    pub fn update_route(&self) -> Option<Tunnel> {
+        self.update_route.clone().filter(|_| self.running())
     }
 
     pub fn traffic(&mut self) -> (Value, u64) {
@@ -580,6 +586,17 @@ impl Engine {
             .map(|a| a.port());
         // Hold the other ports meanwhile, so this gets one of its own.
         let tunnel = regular_session.then(Tunnel::new).transpose()?;
+        let update_route = if regular_session && prefs.tun {
+            // Reserve the health-check port while picking the updater's port.
+            let guard = tunnel
+                .as_ref()
+                .and_then(|entry| TcpListener::bind((Ipv4Addr::LOCALHOST, entry.port())).ok());
+            let entry = Tunnel::new()?;
+            drop(guard);
+            Some(entry)
+        } else {
+            None
+        };
         drop((guards, spare));
         let addresses = self
             .resolved
@@ -590,6 +607,9 @@ impl Engine {
         let mut settings = config(server, prefs, stats_port, &addresses);
         if let Some(tunnel) = &tunnel {
             tunnel.add_to(&mut settings);
+        }
+        if let Some(entry) = &update_route {
+            entry.add_update_route(&mut settings);
         }
         #[cfg(not(target_os = "windows"))]
         if prefs.tun {
@@ -606,6 +626,7 @@ impl Engine {
         self.exe = Some(exe);
         self.stats_port = stats_port;
         self.tunnel = tunnel;
+        self.update_route = update_route;
         self.launches += 1;
         self.ultra_low_usage = prefs.ultra_low_usage;
         self.last_sample = None;
@@ -720,6 +741,7 @@ impl Engine {
         }
         self.stats_port = None;
         self.tunnel = None;
+        self.update_route = None;
         self.recovering = false;
         self.last_sample = None;
         self.last_bps = (0, 0);

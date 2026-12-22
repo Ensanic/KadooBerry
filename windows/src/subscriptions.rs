@@ -1,6 +1,126 @@
 use crate::profile::{self, Profile, Server};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, io::Read, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    io::Read,
+    time::Duration,
+};
+
+const HISTORY_LIMIT: usize = 5;
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Revision {
+    pub id: String,
+    pub at: u64,
+    pub restored: bool,
+    pub added: usize,
+    pub removed: usize,
+    pub changed: usize,
+    servers: Vec<Server>,
+}
+
+pub fn checkpoint(profile: &Profile, group: &str) -> Option<String> {
+    profile
+        .subscription_history
+        .get(group)?
+        .first()
+        .map(|entry| entry.id.clone())
+}
+
+pub fn record(target: &mut Profile, group: &str, before: Vec<Server>, restored: bool) {
+    if before.is_empty() {
+        return;
+    }
+    let old: HashMap<_, _> = before.iter().map(|server| (&server.id, server)).collect();
+    let new: HashMap<_, _> = target
+        .servers
+        .iter()
+        .filter(|server| server.group == group)
+        .map(|server| (&server.id, server))
+        .collect();
+    let key = |server: &Server| {
+        (
+            server.host.clone(),
+            server.port,
+            server.name.clone(),
+            server.outbound["protocol"].to_string(),
+        )
+    };
+    let mut missing = HashMap::new();
+    let mut removed = 0;
+    let mut added = 0;
+    let mut changed = 0;
+    for (id, server) in &old {
+        if !new.contains_key(id) {
+            removed += 1;
+            *missing.entry(key(server)).or_insert(0usize) += 1;
+        }
+    }
+    for (id, server) in &new {
+        if let Some(previous) = old.get(id) {
+            changed +=
+                usize::from(previous.name != server.name || previous.outbound != server.outbound);
+        } else if let Some(count) = missing.get_mut(&key(server)).filter(|count| **count > 0) {
+            *count -= 1;
+            removed -= 1;
+            changed += 1;
+        } else {
+            added += 1;
+        }
+    }
+    if added + removed + changed > 0 {
+        let history = target.subscription_history.entry(group.into()).or_default();
+        history.insert(
+            0,
+            Revision {
+                id: uuid::Uuid::new_v4().to_string(),
+                at: crate::features::now_ms(),
+                restored,
+                added,
+                removed,
+                changed,
+                servers: before,
+            },
+        );
+        history.truncate(HISTORY_LIMIT);
+    }
+}
+
+pub fn restore(target: &mut Profile, group: &str, id: &str) -> Result<(), String> {
+    if !target.subscriptions.contains_key(group) {
+        return Err("Unknown subscription.".into());
+    }
+    let snapshot = target
+        .subscription_history
+        .get(group)
+        .into_iter()
+        .flatten()
+        .find(|entry| entry.id == id)
+        .ok_or("History entry no longer exists.")?
+        .servers
+        .clone();
+    let before: Vec<Server> = target
+        .servers
+        .iter()
+        .filter(|server| server.group == group)
+        .cloned()
+        .collect();
+    target.servers.retain(|server| server.group != group);
+    target
+        .servers
+        .extend(snapshot.into_iter().map(|mut server| {
+            if let Some(current) = before.iter().find(|current| current.id == server.id) {
+                server.favorite = current.favorite;
+            }
+            server
+        }));
+    if target.current().is_err() {
+        target.selected = target.servers.first().map(|server| server.id.clone());
+    }
+    record(target, group, before, true);
+    Ok(())
+}
 
 /// Traffic and expiry that a provider reports in the `subscription-userinfo` header.
 /// Zero means the provider sets no limit.
@@ -159,6 +279,7 @@ pub fn prepare(source: &str, group: &str) -> Result<Import, String> {
 impl Import {
     pub fn apply(self, target: &mut Profile) -> Result<usize, String> {
         let mut old = std::collections::HashMap::new();
+        let mut before = Vec::new();
         if let Some(url) = self.url {
             if target
                 .subscriptions
@@ -178,7 +299,11 @@ impl Import {
                 if s.group != self.group {
                     return true;
                 }
-                old.insert(s.outbound.to_string(), (s.id.clone(), s.favorite));
+                before.push(s.clone());
+                old.insert(
+                    s.outbound.to_string(),
+                    (s.id.clone(), s.favorite, s.notes.clone()),
+                );
                 false
             });
         } else if target.subscriptions.contains_key(&self.group) {
@@ -196,9 +321,10 @@ impl Import {
             if !seen.insert(key.clone()) {
                 continue;
             }
-            if let Some((id, favorite)) = old.remove(&key) {
+            if let Some((id, favorite, notes)) = old.remove(&key) {
                 server.id = id;
                 server.favorite = favorite;
+                server.notes = notes;
             }
             server.group = self.group.clone();
             target.servers.push(server);
@@ -207,6 +333,7 @@ impl Import {
         if target.current().is_err() {
             target.selected = target.servers.first().map(|s| s.id.clone());
         }
+        record(target, &self.group, before, false);
         Ok(added)
     }
 }
@@ -214,6 +341,50 @@ impl Import {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_counts_changes_and_can_undo_a_restore() {
+        let mut profile = Profile::default();
+        let group = "Sample";
+        profile
+            .subscriptions
+            .insert(group.into(), "https://example.invalid/".into());
+        let make = |link: &str| {
+            let mut server = profile::parse(link).unwrap().remove(0);
+            server.group = group.into();
+            server
+        };
+        let old = make("socks5://example.invalid:1080#First");
+        let mut renamed = old.clone();
+        renamed.name = "Renamed".into();
+        let extra = make("socks5://other.invalid:1080#Second");
+        profile.servers = vec![renamed.clone(), extra.clone()];
+        record(&mut profile, group, vec![old.clone()], false);
+        let snapshot = &profile.subscription_history[group][0];
+        assert_eq!(
+            (snapshot.added, snapshot.removed, snapshot.changed),
+            (1, 0, 1)
+        );
+        let id = snapshot.id.clone();
+        restore(&mut profile, group, &id).unwrap();
+        assert_eq!(profile.servers.len(), 1);
+        assert_eq!(profile.servers[0].name, old.name);
+        let undo = profile.subscription_history[group][0].id.clone();
+        restore(&mut profile, group, &undo).unwrap();
+        assert_eq!(profile.servers.len(), 2);
+        assert_eq!(profile.servers[0].name, renamed.name);
+        record(
+            &mut profile,
+            group,
+            vec![renamed.clone(), extra.clone()],
+            false,
+        );
+        assert_eq!(profile.subscription_history[group].len(), 3);
+        for _ in 0..8 {
+            record(&mut profile, group, vec![old.clone()], false);
+        }
+        assert_eq!(profile.subscription_history[group].len(), HISTORY_LIMIT);
+    }
 
     #[test]
     fn reads_provider_usage() {

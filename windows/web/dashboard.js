@@ -344,14 +344,18 @@ async function importCopied(){
   }
 }
 
-let newRelease, installing=false, nextUpdateCheck=0, checkingUpdates=false;
-let dismissedVersion;
-try { dismissedVersion=localStorage.getItem("dismissedUpdate"); } catch {}
+let newRelease, installing=false, nextUpdateCheck=0, lastUpdateAttempt=0, checkingUpdates=false;
+const dailyUpdateInterval=24*60*60000;
+let dismissedVersion, lastLowUsageCheck=0;
+try {
+  dismissedVersion=localStorage.getItem("dismissedUpdate");
+  lastLowUsageCheck=Number(localStorage.getItem("lastLowUsageUpdateCheck"))||0;
+} catch {}
 
 function showUpdateNotice(){
   const banner=$("update-notice");
   banner.hidden=!installing && (!newRelease?.updateAvailable || !newRelease.canInstall ||
-    dismissedVersion===newRelease.latestVersion || model.preferences.ultraLowUsage);
+    dismissedVersion===newRelease.latestVersion);
   if(banner.hidden)return;
   banner.toggleAttribute("data-busy",installing);
   $("update-label").textContent=installing?"Downloading and verifying update…":
@@ -360,16 +364,22 @@ function showUpdateNotice(){
   $("dismiss-update").hidden=installing;
 }
 
-async function autoCheck(){
-  if(!model || document.hidden || checkingUpdates || installing || model.preferences.ultraLowUsage ||
-      Date.now()<nextUpdateCheck)return;
+async function autoCheck(onReturn=false){
+  if(!model || document.hidden || checkingUpdates || installing)return;
+  const now=Date.now(), low=model.preferences.ultraLowUsage;
+  if(low){
+    if(lastLowUsageCheck>0 && now>=lastLowUsageCheck && now-lastLowUsageCheck<dailyUpdateInterval)return;
+    lastLowUsageCheck=now;
+    try {localStorage.setItem("lastLowUsageUpdateCheck",String(now));} catch {}
+  }else if(now<(onReturn===true ? lastUpdateAttempt+60000 : nextUpdateCheck))return;
   checkingUpdates=true;
+  lastUpdateAttempt=now;
   try {
-    newRelease=await invoke("check_update",{force:false});
-    nextUpdateCheck=Date.now()+12*3600000;
+    newRelease=await invoke("check_update");
+    nextUpdateCheck=Date.now()+5*60000;
     showUpdateNotice();
   } catch {
-    nextUpdateCheck=Date.now()+30*60000;
+    nextUpdateCheck=Date.now()+60000;
   } finally {checkingUpdates=false;}
 }
 
@@ -389,7 +399,7 @@ async function installUpdate(release){
 async function checkUpdates(){
   const area=panel("Check for updates","Checking GitHub Releases…");
   try{
-    const r=await invoke("check_update",{force:true});
+    const r=await invoke("check_update");
     area.replaceChildren(node("b","",r.updateAvailable?"Version "+r.latestVersion+" is available":"Up to date · "+r.currentVersion));
     if(r.updateAvailable && r.canInstall) {
       area.append(action("Update",()=>installUpdate(r),"primary"));
@@ -400,14 +410,37 @@ async function checkUpdates(){
 }
 
 // The address others see. Looked up once for each connection, never in Ultra Low Usage.
-let addressKey, addressRequest=0;
+let addressKey, addressRequest=0, addressValue, addressStatus="—", addressVisible=false;
+function drawIp(){
+  const button=$("ip-visibility"), label=addressVisible?"Hide IP address":"Show IP address";
+  button.disabled=!addressValue;
+  button.setAttribute("aria-pressed",String(addressVisible));
+  button.setAttribute("aria-label",i18n.tr(label));
+  button.title=i18n.tr(label);
+  button.replaceChildren(icon(addressVisible?"eyeOff":"eye"));
+  const text=addressValue ? (addressVisible ? addressValue : "••••••••") : addressStatus;
+  $("ip").removeAttribute("title");
+  $("ip").textContent=text;
+  $("ip").classList.toggle("long",text.length>20);
+}
+function maskIp(){
+  if(addressVisible){addressVisible=false;drawIp();}
+}
+window.addEventListener("blur",maskIp);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)maskIp();});
+document.addEventListener("click",event=>{
+  if(event.target.closest("[data-go]"))maskIp();
+});
+addEventListener("languagechanged",drawIp);
 const countryName=code=>i18n.country(code,catalog.find(c=>c.code===code)?.name||code);
 function renderAddress(){
   const live=isLive(), down=!live&&(model.status.blocked||model.status.phase==="Reconnecting");
-  const key=live?"vpn "+model.selected:down?"down":"regular";
+  const key=live?"vpn "+model.selected+" "+(model.status.startedAt||""):down?"down":"regular";
   $("leak-test").disabled=!live||locked;
   $("leak-test").title=live?"":"Connect to a server first";
   if(locked||key===addressKey)return;
+  addressRequest++;
+  maskIp();
   addressKey=key;
   $("ip-refresh").disabled=down;
   if(down){addressRequest++;showAddress("Not connected");}
@@ -421,8 +454,10 @@ function showAddressCountry(){
 addEventListener("languagechanged",showAddressCountry);
 function showAddress(text,found){
   $("ip-label").textContent=isLive()?"VPN IP address":"Your IP address";
-  $("ip").textContent=$("ip").title=text;
-  $("ip").classList.toggle("long",text.length>20);
+  addressValue=found?.ip;
+  addressStatus=found ? "—" : text;
+  addressVisible=false;
+  drawIp();
   $("ip-country").dataset.code=found?.country||"";
   showAddressCountry();
   $("ip-flag").replaceChildren(found?.country&&catalog.some(c=>c.code===found.country)?flagImage(found.country):icon("globe"));
@@ -613,6 +648,9 @@ function renderDashboard(){
   }
 }
 function setupDashboard(){
+  $("ip-visibility").onclick=()=>{
+    if(addressValue){addressVisible=!addressVisible;drawIp();}
+  };
   $("import-copied").onclick=importCopied;
   $("dismiss-copied").onclick=()=>showCopied(null);
   window.addEventListener("focus",checkClipboard);
@@ -622,8 +660,9 @@ function setupDashboard(){
     try { localStorage.setItem("dismissedUpdate",dismissedVersion); } catch {}
     showUpdateNotice();
   };
-  document.addEventListener("visibilitychange",autoCheck);
-  window.addEventListener("online",autoCheck);
+  document.addEventListener("visibilitychange",()=>autoCheck(true));
+  window.addEventListener("focus",()=>autoCheck(true));
+  window.addEventListener("online",()=>autoCheck(true));
   setInterval(autoCheck, 60000);
   invoke("core_version").then(v=>{$("core-version").textContent="Xray-core "+v;$("core-version").hidden=false;}).catch(()=>{});
   $("sheet").onclose=()=>{if(!$("sheet").open)$("sheet-body").replaceChildren();};
