@@ -129,8 +129,7 @@ object XrayConfig {
                 put("access", "none")
             })
             put("dns", JSONObject().apply {
-                put("servers", JSONArray(dnsServers(server, settings.dnsServer)))
-                if (ServerTools.isProxy(server)) put("enableParallelQuery", true)
+                put("servers", JSONArray(listOf(settings.dnsServer)))
                 put("queryStrategy", if (settings.ipv6) "UseIP" else "UseIPv4")
                 put("tag", "dns-in")
             })
@@ -157,6 +156,7 @@ object XrayConfig {
                 }
             })
         }
+        if (ServerTools.isProxy(server)) dnsWithoutUdp(root.getJSONObject("dns"))
         return root.toString()
     }
 
@@ -164,10 +164,11 @@ object XrayConfig {
      * HTTP proxies cannot carry UDP and many SOCKS proxies refuse it, so names are
      * looked up over TCP. DNS over HTTPS covers proxies that only allow port 443.
      */
-    private fun dnsServers(server: ServerConfig, dns: String): List<String> {
-        if (!ServerTools.isProxy(server)) return listOf(dns)
-        val host = if (':' in dns) "[$dns]" else dns
-        return listOf("tcp://$host", "https://$host/dns-query")
+    private fun dnsWithoutUdp(dns: JSONObject) {
+        val servers = dns.getJSONArray("servers")
+        val hosts = (0 until servers.length()).map { servers.getString(it) }.map { if (':' in it) "[$it]" else it }
+        dns.put("servers", JSONArray(hosts.flatMap { listOf("tcp://$it", "https://$it/dns-query") }))
+        dns.put("enableParallelQuery", true)
     }
 
     private fun sniffing() = JSONObject().apply {
