@@ -629,6 +629,7 @@ pub struct Profile {
     // Local consent is deliberately outside portable backups and connection presets.
     pub discord: crate::presence::Settings,
     pub subscriptions: BTreeMap<String, String>,
+    pub usage: BTreeMap<String, crate::subscriptions::Usage>,
     pub servers: Vec<Server>,
     pub selected: Option<String>,
     pub preferences: Preferences,

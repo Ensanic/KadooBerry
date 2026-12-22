@@ -138,6 +138,16 @@ class Settings(context: Context) {
         private set
     var lastSubAutoRefreshMs by mutableStateOf(prefs.getLong("lastSubAutoRefreshMs", 0L))
         private set
+    var sortByPing by mutableStateOf(prefs.getBoolean("sortByPing", false))
+        private set
+    /** Copy time of the last clipboard entry that was checked, so each is read once. */
+    var checkedClipMs: Long
+        get() = prefs.getLong("checkedClipMs", 0L)
+        set(value) { prefs.edit().putLong("checkedClipMs", value).apply() }
+    /** Subscription warnings already sent as notifications. */
+    var sentWarnings: Set<String>
+        get() = prefs.getStringSet("sentWarnings", emptySet()).orEmpty().toSet()
+        set(value) { prefs.edit().putStringSet("sentWarnings", value).apply() }
     private var selectedId by mutableStateOf(prefs.getString("selectedServer", null))
     var selectedServerId: String?
         get() = selectedId
@@ -147,6 +157,7 @@ class Settings(context: Context) {
             prefs.edit().putString("selectedServer", value).apply()
         }
 
+    fun updateSortByPing(v: Boolean) { sortByPing = v; prefs.edit().putBoolean("sortByPing", v).apply() }
     fun updateTheme(v: ThemeMode) { theme = v; prefs.edit().putString("theme", v.name).apply() }
     fun updatePingMethod(v: PingMethod) { pingMethod = v; prefs.edit().putString("pingMethod", v.name).apply() }
     fun updatePingUrl(v: String) { pingUrl = v; prefs.edit().putString("pingUrl", v).apply() }

@@ -33,6 +33,7 @@ class KasraApp : Application() {
         appScope.launch {
             while (true) {
                 runCatching { state.refreshDueSubscriptions() }
+                runCatching { Notifications.subscriptionWarnings(this@KasraApp) }
                 delay(3_600_000L)
             }
         }
