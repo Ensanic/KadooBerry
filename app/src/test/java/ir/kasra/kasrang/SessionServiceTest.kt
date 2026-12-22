@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Looper
 import ir.kasra.kasrang.core.ConnectionController
 import ir.kasra.kasrang.core.ConnectionController.session
+import ir.kasra.kasrang.core.DnsController
 import ir.kasra.kasrang.core.Phase
 import ir.kasra.kasrang.core.Session
 import ir.kasra.kasrang.data.ConnMode
@@ -100,6 +101,39 @@ class SessionServiceTest {
         await(Phase.Idle)
         assertNull(active)
         assertNull(session.server)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
+    @Test fun dnsRunsAloneAndYieldsToTheVpn() {
+        val service = Robolectric.buildService(KasraVpnService::class.java).create().get()
+        val dns = (service.application as KasraApp).state.settings.dnsServers.first()
+        var opened: String? = null
+        var reachable = true
+        val runner = ir.kasra.kasrang.service.DnsRunner(service,
+            open = { opened = it.id }, close = { opened = null }, responds = { reachable })
+        fun settle(done: () -> Boolean) {
+            val deadline = System.nanoTime() + 3_000_000_000L
+            while (!done() && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(5)
+            }
+            assertTrue(done())
+        }
+        runner.start(dns.id)
+        assertEquals("DNS without VPN", shadowOf(shadowOf(service).lastForegroundNotification).contentTitle)
+        settle { DnsController.session?.connected == true }
+        assertEquals(dns.id, opened)
+        // The VPN takes the service over, so it must keep running.
+        runner.release()
+        settle { opened == null }
+        assertNull(DnsController.session)
+        assertFalse(shadowOf(service).isStoppedBySelf)
+
+        reachable = false
+        runner.start(dns.id)
+        settle { DnsController.session == null }
+        assertNull(opened)
+        assertTrue(DnsController.error!!.contains("did not answer"))
         assertTrue(shadowOf(service).isStoppedBySelf)
     }
 

@@ -70,6 +70,21 @@ class Settings(context: Context) {
         private set
     var dnsServer by mutableStateOf(prefs.getString("dns", "1.1.1.1")!!)
         private set
+    var dnsServers by mutableStateOf(
+        prefs.getString("dnsServers", null)?.let { saved ->
+            runCatching { DnsServer.list(org.json.JSONArray(saved)) }.getOrNull()
+        } ?: DnsServer.defaults
+    )
+        private set
+
+    /** DNS servers used inside the VPN: the chosen address, plus its saved secondary. */
+    val vpnDns: List<String>
+        get() {
+            val second = dnsServers.firstOrNull { it.address == dnsServer }?.secondary.orEmpty()
+            val usable = second.isNotEmpty() && ir.kasra.kasrang.core.Dns.vpnBlock(second, ipv6) == null
+            return if (usable) listOf(dnsServer, second) else listOf(dnsServer)
+        }
+
     var mode by mutableStateOf(ConnMode.valueOf(prefs.getString("mode", "TUN")!!))
         private set
     var splitMode by mutableStateOf(SplitMode.valueOf(prefs.getString("splitMode", "OFF")!!))
@@ -132,6 +147,11 @@ class Settings(context: Context) {
     fun updatePingUrl(v: String) { pingUrl = v; prefs.edit().putString("pingUrl", v).apply() }
     fun updateProxyPort(v: Int) { proxyPort = v; prefs.edit().putInt("proxyPort", v).apply() }
     fun updateDns(v: String) { dnsServer = v; prefs.edit().putString("dns", v).apply() }
+    fun updateDnsServers(v: List<DnsServer>) {
+        dnsServers = v.toList()
+        val saved = org.json.JSONArray().also { a -> v.forEach { a.put(it.toJson()) } }
+        prefs.edit().putString("dnsServers", saved.toString()).apply()
+    }
     fun updateMode(v: ConnMode) { mode = v; prefs.edit().putString("mode", v.name).apply() }
     fun updateSplitMode(v: SplitMode) { splitMode = v; prefs.edit().putString("splitMode", v.name).apply() }
     fun updateBypassApps(v: Set<String>) { bypassApps = v.toSet(); prefs.edit().putStringSet("splitBypassApps", bypassApps).apply() }

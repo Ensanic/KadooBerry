@@ -1,8 +1,10 @@
 package ir.kasra.kasrang
 
+import ir.kasra.kasrang.core.Dns
 import ir.kasra.kasrang.core.IpRules
 import ir.kasra.kasrang.core.XrayConfig
 import ir.kasra.kasrang.data.ConnMode
+import ir.kasra.kasrang.data.DnsServer
 import ir.kasra.kasrang.data.Settings
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -44,6 +46,33 @@ class IpRulesTest {
         for (invalid in listOf("localhost", "1.2.3", "300.0.0.1", "127.0.0.1/33", "::/129", "1.2.3.4/0/8")) {
             assertNull(invalid, IpRules.network(invalid))
         }
+    }
+
+    @Test fun dnsCompatibilityAndStorage() {
+        val app = RuntimeEnvironment.getApplication()
+        for ((address, inside) in listOf("1.1.1.1" to true, "192.168.1.1" to false, "10.202.10.202" to false,
+            "100.64.0.1" to false, "100.128.0.1" to true, "fd00::53" to false, "2606:4700:4700::1111" to true)) {
+            assertEquals(address, inside, Dns.vpnBlock(address, true) == null)
+        }
+        assertNotNull(Dns.vpnBlock("2606:4700:4700::1111", false))
+        for (bad in listOf("", "dns.google", "0.0.0.0", "127.0.0.1", "224.0.0.1", "1.1.1.1/32")) assertNull(bad, Dns.address(bad))
+
+        val s = Settings(app)
+        val mine = DnsServer.of(" Mine ", "8.8.8.8", "8.8.4.4")
+        s.updateDnsServers(listOf(mine))
+        s.updateDns("8.8.8.8")
+        assertEquals(listOf(mine), Settings(app).dnsServers)
+        val servers = JSONObject(XrayConfig.build(testServer("Server"), s, ConnMode.TUN))
+            .getJSONObject("dns").getJSONArray("servers")
+        assertEquals("8.8.4.4", servers.getString(1))
+        val only = JSONObject(Dns.config(mine))
+        assertEquals("8.8.4.4", only.getJSONArray("outbounds").getJSONObject(2)
+            .getJSONObject("settings").getString("rewriteAddress"))
+
+        val reply = Dns.query(7).also { it[2] = 0x81.toByte(); it[7] = 1 }
+        assertTrue(Dns.answered(7, reply))
+        assertFalse(Dns.answered(8, reply))
+        assertFalse(Dns.answered(7, Dns.query(7)))
     }
 
     @Test fun catalogAndDirectRulesAreLocalAndPersistent() {
