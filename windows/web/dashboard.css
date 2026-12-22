@@ -80,3 +80,6 @@
 #rpc-get {margin-top:16px;text-align:center;padding:8px;background:#373747;border-radius:8px;color:white;font-weight:600}
 #rpc-time {font-variant-numeric:tabular-nums;color:#9ae7c7}
 @media(max-width:965px){.rpc-grid{grid-template-columns:1fr;gap:10px}.rpc-preview{grid-row:1}}
+.dns-head {margin:22px 0 12px}
+#dns-status p {margin:4px 0 0;color:var(--muted)}
+#dns-list {margin-bottom:16px}

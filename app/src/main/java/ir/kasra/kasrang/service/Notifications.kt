@@ -15,6 +15,7 @@ import ir.kasra.kasrang.KasraApp
 import ir.kasra.kasrang.MainActivity
 import ir.kasra.kasrang.R
 import ir.kasra.kasrang.core.ConnectionController
+import ir.kasra.kasrang.core.DnsController
 import ir.kasra.kasrang.core.Phase
 import ir.kasra.kasrang.core.Session
 import ir.kasra.kasrang.data.ConnMode
@@ -23,6 +24,7 @@ object Notifications {
     const val CHANNEL = "kasrang_connection"
     const val ID_CONNECTED = 1001
     private const val ID_PINNED = 1002
+    private const val ID_DNS = 1003
 
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
@@ -95,6 +97,18 @@ object Notifications {
         if (Build.VERSION.SDK_INT >= 34) {
             service.startForeground(ID_CONNECTED, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else service.startForeground(ID_CONNECTED, notification)
+    }
+
+    fun dnsForeground(service: Service, name: String) {
+        val stop = PendingIntent.getService(service, 3,
+            DnsController.command(service, DnsController.STOP), PendingIntent.FLAG_IMMUTABLE)
+        val notification = base(service)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentTitle("DNS without VPN").setContentText(name)
+            .addAction(0, "Disconnect", stop).build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            service.startForeground(ID_DNS, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else service.startForeground(ID_DNS, notification)
     }
 
     fun pinned(context: Context) {

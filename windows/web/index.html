@@ -26,6 +26,7 @@
       <button data-go="home"><i data-icon="home"></i>Home</button>
       <button data-go="servers"><i data-icon="servers"></i>Servers</button>
       <button data-go="split"><i data-icon="route"></i>Split tunneling</button>
+      <button data-go="resolver"><i data-icon="globe"></i>DNS</button>
       <button data-go="settings"><i data-icon="settings"></i>Settings</button>
     </nav>
     <div class="bottom">
@@ -255,6 +256,16 @@
         <div class="save-bar"><p id="save-hint"></p><button class="primary" id="save-rules">Save rules</button></div>
       </section>
 
+      <section id="resolver" hidden>
+        <div class="panel between" id="dns-status">
+          <div class="grow"><h3 id="dns-title"></h3><p id="dns-detail" aria-live="polite"></p></div>
+          <button class="secondary" id="dns-stop" hidden>Disconnect DNS</button>
+        </div>
+        <div class="between dns-head"><h3>Saved DNS servers</h3><button class="secondary" id="dns-add"><i data-icon="plus"></i>Add DNS</button></div>
+        <div id="dns-list" class="list"></div>
+        <p class="note">On its own, a DNS changes only name lookups. Your IP address stays the same and traffic is not encrypted. It stops when KadooBerry closes.</p>
+      </section>
+
       <section id="settings" hidden>
         <div class="panel appearance">
           <h3><i data-icon="palette"></i>Appearance</h3>
@@ -343,7 +354,7 @@
           </summary>
           <div class="preference-body">
             <form id="port-form">
-            <div class="tools"><label for="dns">DNS server</label><input id="dns" required></div>
+            <div class="tools"><label for="dns">DNS server inside the VPN</label><input id="dns" required></div>
             <div class="tools"><label for="method">Latency test</label><select id="method"><option value="tcp">TCP connection</option><option value="url">URL through server</option></select></div>
             <div class="tools"><label for="url">Test URL</label><input id="url" type="url" required></div>
             <label class="tools switch"><input type="checkbox" id="ipv6">Enable IPv6</label>
