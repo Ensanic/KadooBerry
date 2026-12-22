@@ -36,6 +36,9 @@ small {font-size:13px;font-weight:450;display:block;margin-top:3px}
 .note {font-size:13px;margin:14px 0}
 .grow {flex:1;min-width:0}
 .wide {width:100%}
+body {-webkit-user-select:none;user-select:none;cursor:default}
+input,textarea,pre,.memo,.error,.release-notes {-webkit-user-select:text;user-select:text}
+pre,.memo,.error,.release-notes {cursor:text}
 ::selection {background:color-mix(in oklab,var(--primary) 30%,transparent)}
 
 /* Scrollbars */
