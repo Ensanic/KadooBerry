@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="dashboard.css">
   <script defer src="flags.js"></script>
+  <script defer src="markdown.js"></script>
   <script defer src="dashboard.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -271,37 +272,6 @@
           <h3><i data-icon="palette"></i>Appearance</h3>
           <div class="segments tabs"><button data-theme-choice="system"><i data-icon="monitor"></i>System</button><button data-theme-choice="light"><i data-icon="sun"></i>Light</button><button data-theme-choice="dark"><i data-icon="moon"></i>Dark</button></div>
         </div>
-        <details class="panel preference" id="presence">
-          <summary><i data-icon="signal"></i><span><strong>Discord Rich Presence</strong><small id="rpc-status">Off</small></span></summary>
-          <div class="preference-body">
-            <label class="tools switch"><input type="checkbox" data-rpc="enabled"><strong>Share my connection on Discord</strong></label>
-            <p class="note">People who can see your Discord activity can see the fields below. Server names, addresses and credentials stay private. Requires Discord desktop.</p>
-            <div class="rpc-grid">
-              <div>
-                <label class="tools switch"><input type="checkbox" data-rpc="country">Country and flag</label>
-                <label class="tools switch"><input type="checkbox" data-rpc="latency">Recent latency</label>
-                <label class="tools switch"><input type="checkbox" data-rpc="mode">Connection mode</label>
-                <label class="tools switch"><input type="checkbox" data-rpc="duration">Session duration</label>
-                <label class="tools switch"><input type="checkbox" data-rpc="traffic">Live download and upload</label>
-                <label class="tools switch"><input type="checkbox" data-rpc="button">Get KadooBerry button</label>
-                <label class="tools switch"><input type="checkbox" data-rpc="hideOffline">Hide when disconnected</label>
-              </div>
-              <div class="rpc-preview">
-                <div id="rpc-label">Preview</div>
-                <div class="rpc-card">
-                  <div class="rpc-logo"><img src="discord/kadooberry.png" alt=""><img id="rpc-icon" src="discord/connected.png" alt=""></div>
-                  <div><strong>KadooBerry</strong>
-                    <div id="rpc-details"></div>
-                    <div id="rpc-state"></div>
-                    <div id="rpc-time"></div>
-                  </div>
-                </div>
-                <div id="rpc-get">Get KadooBerry</div>
-              </div>
-            </div>
-            <p class="note">Country comes from the server label. Latency appears after a successful test. Ultra Low Usage hides latency and traffic.</p>
-          </div>
-        </details>
         <details class="panel preference">
           <summary>
             <i data-icon="power"></i>
@@ -382,12 +352,43 @@
             <path class="kick" d="M32,33 L43,49" stroke="#2DD4BF" stroke-width="7" stroke-linecap="butt" pathLength="1"/>
           </svg>
           <div>
-            <h3>KadooBerry Desktop 1.6.0</h3>
+            <h3>KadooBerry Desktop <span id="app-version"></span></h3>
             <p>Profiles are encrypted on this device. KadooBerry uses a local Xray executable and is licensed under GPL v3 or later.</p>
             <p class="note">IP geolocation by DB-IP.com, CC BY 4.0. December 2026 data converted to CIDR ranges. Flags by Twemoji contributors, CC BY 4.0.</p>
             <button class="secondary" id="updates">Check for updates</button>
           </div>
         </div>
+        <details class="panel preference" id="presence">
+          <summary><i data-icon="signal"></i><span><strong>Discord Rich Presence</strong><small id="rpc-status">Off</small></span></summary>
+          <div class="preference-body">
+            <label class="tools switch"><input type="checkbox" data-rpc="enabled"><strong>Share my connection on Discord</strong></label>
+            <p class="note">People who can see your Discord activity can see the fields below. Server names, addresses and credentials stay private. Requires Discord desktop.</p>
+            <div class="rpc-grid">
+              <div>
+                <label class="tools switch"><input type="checkbox" data-rpc="country">Country and flag</label>
+                <label class="tools switch"><input type="checkbox" data-rpc="latency">Recent latency</label>
+                <label class="tools switch"><input type="checkbox" data-rpc="mode">Connection mode</label>
+                <label class="tools switch"><input type="checkbox" data-rpc="duration">Session duration</label>
+                <label class="tools switch"><input type="checkbox" data-rpc="traffic">Live download and upload</label>
+                <label class="tools switch"><input type="checkbox" data-rpc="button">Get KadooBerry button</label>
+                <label class="tools switch"><input type="checkbox" data-rpc="hideOffline">Hide when disconnected</label>
+              </div>
+              <div class="rpc-preview">
+                <div id="rpc-label">Preview</div>
+                <div class="rpc-card">
+                  <div class="rpc-logo"><img src="discord/kadooberry.png" alt=""><img id="rpc-icon" src="discord/connected.png" alt=""></div>
+                  <div><strong>KadooBerry</strong>
+                    <div id="rpc-details"></div>
+                    <div id="rpc-state"></div>
+                    <div id="rpc-time"></div>
+                  </div>
+                </div>
+                <div id="rpc-get">Get KadooBerry</div>
+              </div>
+            </div>
+            <p class="note">Country comes from the server label. Latency appears after a successful test. Ultra Low Usage hides latency and traffic.</p>
+          </div>
+        </details>
       </section>
       <section id="log" hidden>
         <div class="segments tabs"><button data-activity="timeline">Timeline</button><button data-activity="health">Health</button><button data-activity="raw">Log</button></div>
