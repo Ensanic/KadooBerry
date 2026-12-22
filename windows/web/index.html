@@ -123,6 +123,13 @@
         <div class="metrics">
           <div class="metric"><span class="medal"><i data-icon="clock"></i></span><div><span>Session time</span><strong id="elapsed">00:00:00</strong></div></div>
           <div class="metric"><span class="medal"><i data-icon="signal"></i></span><div class="grow"><span id="latency-label">TCP latency</span><strong id="latency">— ms</strong></div><button class="bare" id="test-one" title="Test latency" aria-label="Test latency"><i data-icon="refresh"></i></button></div>
+          <div class="metric address">
+            <span class="medal" id="ip-flag"><i data-icon="globe"></i></span>
+            <div class="grow"><span id="ip-label">IP address</span><strong id="ip" aria-live="polite">—</strong></div>
+            <span class="pill" id="ip-country"></span>
+            <button class="bare" id="ip-refresh" title="Look up IP address" aria-label="Look up IP address"><i data-icon="refresh"></i></button>
+            <button class="secondary" id="leak-test"><i data-icon="shield"></i>Leak test</button>
+          </div>
         </div>
         <section id="meter" class="panel" hidden>
           <div class="between"><div class="rates">
@@ -329,7 +336,8 @@
             <div class="tools"><label for="url">Test URL</label><input id="url" type="url" required></div>
             <label class="tools switch"><input type="checkbox" id="ipv6">Enable IPv6</label>
             <label class="tools switch"><input type="checkbox" id="blockQuic">Block QUIC on UDP port 443</label>
-            <label class="tools switch"><input type="checkbox" id="verbose">Detailed activity log</label>
+            <div class="tools"><label for="logLevel">Log level</label><select id="logLevel"><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option><option value="debug">Debug</option></select></div>
+            <p class="note">How much Xray writes to the activity log. Info and Debug can include the addresses you visit.</p>
             <button class="primary" id="save-port">Save</button>
           </form>
           </div>
@@ -355,6 +363,7 @@
             <h3>KadooBerry Desktop <span id="app-version"></span></h3>
             <p>Profiles are encrypted on this device. KadooBerry uses a local Xray executable and is licensed under GPL v3 or later.</p>
             <p class="note">IP geolocation by DB-IP.com, CC BY 4.0. December 2026 data converted to CIDR ranges. Flags by Twemoji contributors, CC BY 4.0.</p>
+            <p class="note" id="core-version" hidden></p>
             <button class="secondary" id="updates">Check for updates</button>
           </div>
         </div>
@@ -394,7 +403,16 @@
         <div class="segments tabs"><button data-activity="timeline">Timeline</button><button data-activity="health">Health</button><button data-activity="raw">Log</button></div>
         <div class="tools"><button id="refresh-log" class="secondary"><i data-icon="refresh"></i>Refresh</button><button id="clear-log" class="plain"><i data-icon="trash"></i>Clear</button></div>
         <div id="events"></div>
-        <pre id="lines" hidden></pre>
+        <div id="raw" hidden>
+          <div class="tools filters">
+            <select id="log-filter" aria-label="Show levels"><option value="debug">All levels</option><option value="info">Info and above</option><option value="warning">Warnings and errors</option><option value="error">Errors only</option></select>
+            <select id="log-source" aria-label="Show source"><option value="">All sources</option><option value="app">KadooBerry</option><option value="core">Xray</option></select>
+            <label class="search grow"><i data-icon="search"></i><input type="search" id="log-search" placeholder="Search the log" aria-label="Search the log"></label>
+            <button class="secondary" id="copy-log"><i data-icon="copy"></i>Copy</button>
+          </div>
+          <p class="note" id="log-count"></p>
+          <div id="lines" tabindex="0" role="region" aria-label="Log"></div>
+        </div>
       </section>
     </div>
   </main>

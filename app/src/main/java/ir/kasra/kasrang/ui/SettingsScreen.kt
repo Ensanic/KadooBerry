@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.kasra.kasrang.core.AppState
 import ir.kasra.kasrang.core.ConnectionController
+import ir.kasra.kasrang.core.LogLevel
 import ir.kasra.kasrang.core.Phase
 import ir.kasra.kasrang.data.ConnMode
 import androidx.compose.material.icons.outlined.Dns
@@ -278,9 +279,16 @@ fun SettingsScreen(
             Spacer(Modifier.height(12.dp))
             ToggleRow(t("block_quic"), t("block_quic_desc"), s.blockQuic) { s.updateBlockQuic(it) }
             ToggleRow(t("ipv6"), t("ipv6_desc"), s.ipv6) { s.updateIpv6(it) }
-            ToggleRow(t("verbose_log"), t("verbose_log_desc"), s.verboseLog, showDivider = false) {
-                s.updateVerboseLog(it)
-            }
+            Spacer(Modifier.height(13.dp))
+            Text("Log level", color = p.text, style = KasraTypography.titleMedium)
+            Spacer(Modifier.height(3.dp))
+            Text("How much Xray writes to the activity log, from your next connection. Info and Debug can include the addresses you visit.",
+                color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
+            Spacer(Modifier.height(10.dp))
+            SegmentedControl(
+                options = listOf("Errors", "Warnings", "Info", "Debug"),
+                selectedIndex = s.logLevel.ordinal,
+            ) { s.updateLogLevel(LogLevel.entries[it]) }
         }
         SettingsGroup(Icons.Outlined.NetworkCheck, "Latency tests",
             if (s.pingMethod == PingMethod.URL_TEST) "HTTPS through the server" else "TCP handshake") {
