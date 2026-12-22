@@ -12,7 +12,7 @@
 
 # KadooBerry · کدوبری
 
-KadooBerry is an [Xray-core](https://github.com/XTLS/Xray-core) client for people who want to choose which traffic uses their VPN. Connect to your own servers, keep selected apps or destinations on your regular connection, and test a routing rule before you rely on it.
+KadooBerry is an [Xray-core](https://github.com/XTLS/Xray-core) client for people who want to choose which traffic uses their VPN. It speaks English and Persian. Connect to your own servers, keep selected apps or destinations on your regular connection, and test a routing rule before you rely on it.
 
 **Bring a server link, subscription URL, or configuration file.** KadooBerry includes no VPN service or server list. You can use it without a KadooBerry account.
 
@@ -37,9 +37,9 @@ Dismiss the banner to skip that version. You can still check manually in **About
 ## Make your first connection
 
 1. Open **Import**. Paste a link or subscription, or open a local configuration file.
-2. Select a server in **Servers**. Test latency there to compare endpoints.
+2. Select a server in **Servers**. Test latency there to compare them, or sort them by ping.
 3. Choose **TUN** to route device traffic, or **Local proxy** for apps you configure to use the HTTP or SOCKS proxy.
-4. Select **Connect**. The dashboard shows the active server, session time and traffic. Pause stops the tunnel, so traffic can go directly until you resume.
+4. Select **Connect**. The dashboard shows the active server, your public IP address and country, session time and traffic. Pause stops the tunnel, so traffic can go directly until you resume.
 
 Supported imports include VLESS, VMess, Trojan, Shadowsocks, HTTP, SOCKS, Hysteria 2 and WireGuard links, plus supported entries in Clash YAML, Xray JSON and sing-box JSON.
 
@@ -77,8 +77,8 @@ For example, to reach German IP ranges directly, open **Split → IP ranges**, s
 You can also select apps in TUN mode, enter IPv4 or IPv6 ranges, and set domain rules. Country matching uses a [bundled DB-IP snapshot](IP-DATA.md) with 250 countries and territories. It needs no GPS or remote lookup. A server’s IP location may differ from the location of the site’s owner.
 
 <p align="center">
-  <img src="docs/assets/routing.png" width="63%" alt="Desktop country and IP routing rules">
-  <img src="docs/assets/android.png" width="22%" alt="Android session dashboard">
+  <img src="docs/assets/en/routing.webp" width="63%" alt="Desktop country and IP routing rules">
+  <img src="docs/assets/en/android.webp" width="22%" alt="Android session dashboard">
 </p>
 
 ## Stay protected when the connection drops
@@ -89,6 +89,12 @@ Open **Settings → Connection protection**.
 - **Auto Reconnect** is on by default. It notices a stopped core or a server that no longer answers, and tries again with growing pauses. With failover on, it moves to your other servers after two attempts. Idle connections are checked with a small request to your latency test URL. Ultra Low Usage pauses these checks.
 
 On Android, **Settings → Backups & security → App lock** asks for your fingerprint, face or screen lock when you open the app.
+
+## Check your address and test for leaks
+
+The home screen shows the IP address and country that other sites see: your regular address when disconnected, the VPN server’s when connected.
+
+Select **Leak test** while connected to check whether your default browser reveals your real address or DNS servers. A test page opens in the browser for about ten seconds and the result appears in the app. The test contacts bash.ws, Cloudflare and Google.
 
 ## Discord Rich Presence
 
@@ -109,6 +115,7 @@ For contributors: the English text in the code is the translation key. Add its P
 - See the remaining traffic and expiry date of each subscription, when the provider reports them. KadooBerry warns you from three days before expiry, or when 90% of the traffic is used.
 - Sort servers by ping in **Servers**. Test them first; servers that did not answer go last.
 - Track traffic and set server budgets. Ultra Low Usage mode pauses background checks and traffic tracking.
+- Filter the activity log by level, source or text, and choose how much Xray writes to it in **Log level**.
 - Control a session from Android’s notification, Quick Settings tile or widget, or use the desktop tray and mini dashboard.
 - Export an encrypted backup to move profiles and routing rules between devices. Keep the backup password somewhere safe.
 
@@ -148,4 +155,4 @@ KadooBerry’s original code is licensed under the [GNU GPL version 3 or later](
 - Developed by [Kasra Borjloo](https://github.com/Kasra-Borjloo) and [Sadra Khosravi](https://github.com/Sadra-Khosravi).
 - [Xray-core](https://github.com/XTLS/Xray-core) and [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite) power the network engine.
 - [DB-IP](https://db-ip.com/) provides the [country data](IP-DATA.md). [Twemoji contributors](windows/web/flags/CREDITS.txt) provide the flag artwork. Both use [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The Lion and Sun variant for Iran is credited separately in the flag notes.
-- [Inter](licenses/FONT-LICENSE-Inter.txt) and [JetBrains Mono](licenses/FONT-LICENSE-JetBrainsMono.txt) are bundled under the SIL Open Font License.
+- [Inter](licenses/FONT-LICENSE-Inter.txt), [Dastkhat](licenses/FONT-LICENSE-Dastkhat.txt) and [JetBrains Mono](licenses/FONT-LICENSE-JetBrainsMono.txt) are bundled under the SIL Open Font License.
