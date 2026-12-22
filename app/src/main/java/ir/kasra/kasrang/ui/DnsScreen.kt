@@ -12,7 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -134,13 +133,13 @@ fun DnsScreen(state: AppState, onMessage: (String) -> Unit) {
             val blocked = Dns.vpnBlock(server.address, s.ipv6) != null
             Column(
                 Modifier.padding(horizontal = 16.dp).fillMaxWidth()
-                    .panel(p, RoundedCornerShape(18.dp), if (on) p.accent else null)
+                    .panel(p, Corners.card, if (on) p.accent else null)
                     .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(server.name, color = p.text, style = KasraTypography.titleMedium,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false)
                         Text(server.addresses.joinToString(" · "), color = p.muted, style = KasraTypography.bodySmall)
                     }
                     if (!on) {
@@ -175,7 +174,7 @@ fun DnsScreen(state: AppState, onMessage: (String) -> Unit) {
     editing?.let { server -> DnsEditor(state, server) { editing = null } }
     deleting?.let { server ->
         ToolDialog("Delete DNS?", { deleting = null }) {
-            Hint(server.name)
+            Hint(server.name, translate = false)
             ActionButton("Delete", Modifier.fillMaxWidth()) {
                 s.updateDnsServers(s.dnsServers.filter { it.id != server.id })
                 deleting = null

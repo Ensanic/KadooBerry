@@ -11,7 +11,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -34,7 +33,7 @@ fun BottomNav(selected: Tab, onSelect: (Tab) -> Unit) {
         Tab.entries.forEach { tab ->
             NavigationBarItem(
                 selected = tab == selected, onClick = { onSelect(tab) },
-                icon = { Icon(tab.icon, null) }, label = { Text(tab.name) },
+                icon = { Icon(tab.icon, null) }, label = { Text(tab.name, style = KasraTypography.labelMedium, maxLines = 1) },
             )
         }
     }

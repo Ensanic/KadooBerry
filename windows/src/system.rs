@@ -741,6 +741,43 @@ pub fn open(app: &AppHandle) {
     }
 }
 
+/// Tray entries with their English text, so the menu can follow the app language.
+struct TrayMenu(Vec<(MenuItem<tauri::Wry>, &'static str)>);
+
+/// Same dictionary as the window. The English text is the key.
+fn persian(text: &str) -> String {
+    use std::{collections::HashMap, sync::LazyLock};
+    static BOOK: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("../web/i18n/fa.json")).unwrap_or_default()
+    });
+    BOOK.get(text).cloned().unwrap_or_else(|| text.to_owned())
+}
+
+static PERSIAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The language of the interface, for a page that opens outside it.
+pub fn language() -> &'static str {
+    if PERSIAN.load(std::sync::atomic::Ordering::Relaxed) {
+        "fa"
+    } else {
+        "en"
+    }
+}
+
+pub fn set_language(app: &AppHandle, use_persian: bool) {
+    PERSIAN.store(use_persian, std::sync::atomic::Ordering::Relaxed);
+    let Some(menu) = app.try_state::<TrayMenu>() else {
+        return;
+    };
+    for (item, text) in &menu.0 {
+        let _ = item.set_text(if use_persian {
+            persian(text)
+        } else {
+            (*text).to_owned()
+        });
+    }
+}
+
 pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Open KadooBerry", true, None::<&str>)?;
     let connect = MenuItem::with_id(app, "connect", "Connect / Resume", true, None::<&str>)?;
@@ -748,6 +785,13 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     let stop = MenuItem::with_id(app, "stop", "Disconnect", true, None::<&str>)?;
     let exit = MenuItem::with_id(app, "exit", "Quit KadooBerry", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &connect, &pause, &stop, &exit])?;
+    app.manage(TrayMenu(vec![
+        (show, "Open KadooBerry"),
+        (connect, "Connect / Resume"),
+        (pause, "Pause"),
+        (stop, "Disconnect"),
+        (exit, "Quit KadooBerry"),
+    ]));
     TrayIconBuilder::new()
         .icon(app.default_window_icon().unwrap().clone())
         .tooltip("KadooBerry")

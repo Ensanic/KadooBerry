@@ -8,7 +8,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +61,7 @@ internal fun HealthDetails(h: ServerHealthSummary) {
     fun ms(n: Long?) = n?.let { "$it ms" } ?: "—"
     val measured = h.attempts > 0 || h.samples.isNotEmpty()
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(h.serverName, Modifier.weight(1f), color = p.text, style = KasraTypography.titleMedium)
+        Text(h.serverName, Modifier.weight(1f), color = p.text, style = KasraTypography.titleMedium, translate = false)
         if (measured) RuleLabel("${h.reliabilityScore}/100", p.accent)
     }
     if (h.samples.isNotEmpty()) Canvas(Modifier.fillMaxWidth().padding(vertical = 10.dp).height(36.dp)) {

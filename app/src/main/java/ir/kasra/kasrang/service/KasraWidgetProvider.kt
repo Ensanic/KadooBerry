@@ -11,6 +11,8 @@ import ir.kasra.kasrang.KasraApp
 import ir.kasra.kasrang.MainActivity
 import ir.kasra.kasrang.R
 import ir.kasra.kasrang.core.ConnectionController
+import ir.kasra.kasrang.core.Language
+import ir.kasra.kasrang.core.Language.tr
 import ir.kasra.kasrang.core.Phase
 import ir.kasra.kasrang.ui.displayName
 import ir.kasra.kasrang.ui.flagCode
@@ -69,10 +71,12 @@ class KasraWidgetProvider : AppWidgetProvider() {
             val session = ConnectionController.session
             val app = context.applicationContext as? KasraApp
             val server = session.server ?: app?.state?.selected()
-            val serverName = server?.name ?: "No server"
+            val serverName = server?.name ?: tr("No server")
             val icon = flagCode(serverName)?.let { loadFlag(context.assets, it) }
             val views = RemoteViews(context.packageName, R.layout.widget_kasra)
-            views.setTextViewText(R.id.widget_status, session.phase.title)
+            views.setInt(R.id.widget_root, "setLayoutDirection",
+                if (Language.persian) android.view.View.LAYOUT_DIRECTION_RTL else android.view.View.LAYOUT_DIRECTION_LTR)
+            views.setTextViewText(R.id.widget_status, tr(session.phase.title))
             val snap = app?.state?.widgetSnapshot()
             val live = session.phase == Phase.Connected
             val paused = session.phase == Phase.Paused
@@ -88,26 +92,26 @@ class KasraWidgetProvider : AppWidgetProvider() {
             if (icon != null) views.setImageViewBitmap(R.id.widget_flag, icon)
             views.setTextViewText(R.id.widget_server, if (icon != null) displayName(serverName) else serverName)
             views.setTextViewText(R.id.widget_data, when {
-                paused -> "Traffic can go directly"
-                session.phase == Phase.Blocked -> "Kill Switch is holding traffic back"
-                !live || snap == null -> "No active session"
-                snap.ultraLowUsage -> "Ultra Low Usage"
+                paused -> tr("Traffic can go directly")
+                session.phase == Phase.Blocked -> tr("Kill Switch is holding traffic back")
+                !live || snap == null -> tr("No active session")
+                snap.ultraLowUsage -> tr("Ultra Low Usage")
                 else -> "↓ ${ir.kasra.kasrang.ui.formatBytes(snap.downBps)}/s    ↑ ${ir.kasra.kasrang.ui.formatBytes(snap.upBps)}/s" +
                     (snap.budgetPercent?.let { "   ·   ${it.toInt()}%" } ?: "")
             })
             views.setViewVisibility(R.id.widget_pause, if (live || paused) android.view.View.VISIBLE else android.view.View.GONE)
-            views.setTextViewText(R.id.widget_pause, if (paused) "Resume" else context.getString(R.string.widget_pause))
+            views.setTextViewText(R.id.widget_pause, tr(if (paused) "Resume" else context.getString(R.string.widget_pause)))
             views.setOnClickPendingIntent(R.id.widget_pause, PendingIntent.getBroadcast(context, 103,
                 Intent(context, KasraWidgetProvider::class.java).setAction(ACTION_PAUSE_15),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             views.setTextViewText(
                 R.id.widget_toggle,
-                when {
+                tr(when {
                     session.wanted || paused -> "Disconnect"
                     session.busy -> session.phase.title
                     server == null -> "Add server"
                     else -> context.getString(R.string.widget_connect)
-                },
+                }),
             )
             val toggleIntent = Intent(context, KasraWidgetProvider::class.java).setAction(ACTION_TOGGLE)
             val togglePi = PendingIntent.getBroadcast(

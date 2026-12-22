@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,7 +90,7 @@ fun QrScanner(onClose: () -> Unit, onCode: (String) -> Unit) {
         }
         Spacer(Modifier.height(14.dp))
         Box(
-            Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(24.dp)).background(p.fieldFill),
+            Modifier.fillMaxWidth().weight(1f).clip(Corners.hero).background(p.fieldFill),
             contentAlignment = Alignment.Center,
         ) {
             if (hasCamera && allowed) CameraView(onCode) { problem = it }

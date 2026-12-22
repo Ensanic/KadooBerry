@@ -6,8 +6,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -40,7 +38,7 @@ internal fun DomainRules(s: Settings) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Domain routing", style = KasraTypography.titleLarge, color = p.text)
+                    SettingTitle("Domain routing", style = KasraTypography.titleLarge)
                     Spacer(Modifier.height(4.dp))
                     Text(
                         if (s.domainRulesEnabled)
@@ -50,10 +48,7 @@ internal fun DomainRules(s: Settings) {
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Switch(
-                    checked = s.domainRulesEnabled,
-                    onCheckedChange = { s.updateDomainRulesEnabled(it) },
-                )
+                KasraSwitch(s.domainRulesEnabled) { s.updateDomainRulesEnabled(it) }
             }
         }
         if (s.domainRulesEnabled) item {
@@ -103,7 +98,7 @@ internal fun DomainRules(s: Settings) {
         }
         items(entries.sorted(), key = { it }) { domain ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(domain, Modifier.weight(1f), color = if (block) p.danger else p.success)
+                Text(domain, Modifier.weight(1f), color = if (block) p.danger else p.success, translate = false)
                 ToolbarButton(Icons.Rounded.Close, "Remove $domain") {
                     s.applyPreset(if (block) rules.copy(blocked = entries - domain) else rules.copy(direct = entries - domain))
                 }

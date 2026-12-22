@@ -1,6 +1,11 @@
 package ir.kasra.kasrang.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -17,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -25,6 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -32,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import ir.kasra.kasrang.core.Language
 import ir.kasra.kasrang.service.Notifications
 
 @Composable
@@ -92,7 +101,7 @@ fun Card(
         modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .panel(p, RoundedCornerShape(20.dp))
+            .panel(p, Corners.card)
             .padding(contentPadding)
     ) { Column { content() } }
 }
@@ -100,15 +109,15 @@ fun Card(
 @Composable
 fun Hairline(modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    Box(modifier.fillMaxWidth().height(0.8.dp).background(p.hairline))
+    Box(modifier.fillMaxWidth().height(1.dp).background(p.hairline))
 }
 
 @Composable
-fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+fun Chip(label: String, selected: Boolean, translate: Boolean = true, onClick: () -> Unit) {
     FilterChip(
         selected, onClick,
-        label = { Text(label, style = KasraTypography.labelLarge, fontSize = 13.sp) },
-        shape = RoundedCornerShape(12.dp),
+        label = { Text(label, style = KasraTypography.labelLarge, fontSize = 13.sp, translate = translate) },
+        shape = Corners.control,
     )
 }
 
@@ -123,16 +132,17 @@ fun SegmentedControl(
 ) {
     val p = LocalPalette.current
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.fieldFill)
+        modifier.fillMaxWidth().clip(Corners.control).background(p.fieldFill)
             .padding(4.dp).selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
-            val color = if (selected) p.accent else p.muted
+            val color by animateColorAsState(if (selected) p.accent else p.muted, label = "Segment text")
+            val fill by animateColorAsState(if (selected) p.raised else p.raised.copy(alpha = 0f), label = "Segment")
             Row(
                 Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
-                    .then(if (selected) Modifier.background(p.card) else Modifier)
+                    .background(fill)
                     .selectable(selected, enabled = enabled, role = Role.RadioButton) { onSelect(index) }
                     .heightIn(min = 40.dp).padding(horizontal = 4.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.Center,
@@ -143,7 +153,7 @@ fun SegmentedControl(
                     Spacer(Modifier.width(7.dp))
                 }
                 Text(label, color = color, style = KasraTypography.labelLarge, fontSize = 13.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    textAlign = TextAlign.Center)
             }
         }
     }
@@ -164,20 +174,26 @@ fun ToggleRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
-            Text(title, color = p.text, style = KasraTypography.titleMedium)
-            Spacer(Modifier.height(3.dp))
+            SettingTitle(title, style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
+            Spacer(Modifier.height(2.dp))
             Text(desc, color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
         }
-        Switch(
-            checked = checked, onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = p.accent, checkedThumbColor = p.onAccent,
-                uncheckedTrackColor = p.hairline, uncheckedBorderColor = p.hairline,
-                uncheckedThumbColor = p.text,
-            ),
-        )
+        KasraSwitch(checked, null)
     }
     if (showDivider) Hairline()
+}
+
+@Composable
+fun KasraSwitch(checked: Boolean, onChange: ((Boolean) -> Unit)?) {
+    val p = LocalPalette.current
+    Switch(
+        checked = checked, onCheckedChange = onChange,
+        colors = SwitchDefaults.colors(
+            checkedTrackColor = p.accent, checkedThumbColor = p.onAccent,
+            uncheckedTrackColor = p.hairline, uncheckedBorderColor = p.hairline,
+            uncheckedThumbColor = if (p.dark) p.text else p.faint,
+        ),
+    )
 }
 
 @Composable
@@ -194,14 +210,17 @@ fun InputField(
     numeric: Boolean = false,
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(16.dp)
+    val shape = Corners.control
     BasicTextField(
         value = value, onValueChange = onValueChange, singleLine = singleLine,
         textStyle = TextStyle(
             color = p.text,
             fontSize = if (mono) 13.5.sp else 15.sp,
-            fontFamily = if (mono) JetBrainsMono else Inter,
+            fontFamily = if (mono) JetBrainsMono else if (Language.persian) Dastkhat else Inter,
             fontWeight = FontWeight.Medium,
+            // Addresses and links stay left to right, and line up with the Persian page.
+            textDirection = if (mono) TextDirection.Ltr else TextDirection.Content,
+            textAlign = if (Language.persian && singleLine) TextAlign.Right else TextAlign.Start,
         ),
         cursorBrush = SolidColor(p.accent),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
@@ -210,7 +229,7 @@ fun InputField(
             numeric -> KeyboardOptions(keyboardType = KeyboardType.Number)
             else -> KeyboardOptions.Default
         },
-        modifier = modifier.fillMaxWidth().clip(shape).background(p.fieldFill)
+        modifier = modifier.fillMaxWidth().clip(shape).background(p.fieldFill).border(1.dp, p.hairline, shape)
             .heightIn(min = minHeight),
         decorationBox = { input ->
             Row(
@@ -249,7 +268,7 @@ fun ToolbarButton(
     tint: androidx.compose.ui.graphics.Color = LocalPalette.current.text,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick) { Icon(icon, label, tint = tint, modifier = Modifier.size(21.dp)) }
+    IconButton(onClick) { Icon(icon, Language.tr(label), tint = tint, modifier = Modifier.size(21.dp)) }
 }
 
 @Composable
@@ -262,9 +281,13 @@ fun ActionButton(
     onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
+    val touch = remember { MutableInteractionSource() }
+    val pressed by touch.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) .97f else 1f, label = "Press")
     Button(
-        onClick = onClick, modifier = modifier, enabled = enabled,
-        shape = RoundedCornerShape(10.dp),
+        onClick = onClick, enabled = enabled, interactionSource = touch,
+        modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale },
+        shape = Corners.control,
         border = if (primary) null else androidx.compose.foundation.BorderStroke(1.dp, p.hairline),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (primary) p.accent else p.card,

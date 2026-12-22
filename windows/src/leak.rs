@@ -431,7 +431,7 @@ impl Test {
         let (method, path) = (parts.next(), parts.next());
         let mut found = None;
         let (status, body) = match (method, path == Some(self.path.as_str())) {
-            (Some("GET"), true) => ("200 OK", PAGE.replace("__PROBE__", &self.probe)),
+            (Some("GET"), true) => ("200 OK", PAGE.replace("__PROBE__", &self.probe).replace("__LANG__", crate::system::language())),
             (Some("POST"), true) if length <= 32 * 1024 => {
                 let mut body = vec![0; length];
                 input.read_exact(&mut body)?;

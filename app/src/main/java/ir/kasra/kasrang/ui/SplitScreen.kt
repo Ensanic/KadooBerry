@@ -27,9 +27,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab as MaterialTab
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.kasra.kasrang.core.AppState
+import ir.kasra.kasrang.core.Language
 import ir.kasra.kasrang.data.SplitMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -89,7 +88,7 @@ fun SplitScreen(state: AppState) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(title, fontSize = 13.sp)
                         Spacer(Modifier.width(5.dp))
-                        Text(counts[index].toString(), color = p.muted, fontSize = 12.sp)
+                        Text(Language.digits(counts[index]), color = p.muted, fontSize = 12.sp)
                     }
                 })
             }
@@ -146,7 +145,7 @@ private fun AppRules(state: AppState) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("App routing", style = KasraTypography.titleLarge, color = p.text)
+                    SettingTitle("App routing", style = KasraTypography.titleLarge)
                     Spacer(Modifier.height(3.dp))
                     Text(
                         if (enabled) "Applies in TUN mode after reconnecting." else "Disabled. All apps use the VPN.",
@@ -154,12 +153,9 @@ private fun AppRules(state: AppState) {
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Switch(
-                    checked = enabled,
-                    onCheckedChange = { on ->
-                        settings.updateSplitMode(if (on) activeMode else SplitMode.OFF)
-                    },
-                )
+                KasraSwitch(enabled) { on ->
+                    settings.updateSplitMode(if (on) activeMode else SplitMode.OFF)
+                }
             }
             Spacer(Modifier.height(14.dp))
             SegmentedControl(
@@ -221,13 +217,13 @@ private fun AppRules(state: AppState) {
                     Text(
                         app.label, color = p.text, fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
                         app.pkg, color = p.faint, fontSize = 11.5.sp,
                         fontFamily = JetBrainsMono,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false,
                     )
                 }
                 if (enabled) {

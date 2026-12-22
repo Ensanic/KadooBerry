@@ -7,11 +7,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,12 +80,12 @@ internal fun AddressCard(state: AppState) {
     }
     val found = Address.found
     Column(
-        Modifier.fillMaxWidth().panel(p, RoundedCornerShape(18.dp)).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        Modifier.fillMaxWidth().panel(p, Corners.card).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
                 Flag(found?.country, Modifier.size(28.dp)) {
-                    Icon(Icons.Outlined.Language, null, tint = p.accent, modifier = Modifier.size(24.dp))
+                    Icon(Icons.Outlined.Public, null, tint = p.accent, modifier = Modifier.size(24.dp))
                 }
             }
             Spacer(Modifier.width(13.dp))
@@ -95,7 +94,7 @@ internal fun AddressCard(state: AppState) {
                 SelectionContainer {
                     Text(found?.text ?: Address.status, color = p.text, style = KasraTypography.titleMedium, fontFamily = JetBrainsMono)
                 }
-                found?.country?.let { Text(names[it] ?: it, color = p.muted, style = KasraTypography.bodySmall) }
+                found?.country?.let { Text(Language.country(it, names[it] ?: it), color = p.muted, style = KasraTypography.bodySmall) }
             }
             ToolbarButton(Icons.Rounded.Refresh, "Look up IP address", tint = p.muted) { again++ }
         }
@@ -136,8 +135,8 @@ internal fun LeakResult(title: String, webrtc: Boolean, verdict: Verdict, seen: 
         Hint(advice(webrtc, verdict))
         for (item in seen) Column {
             Text(item.ip, color = tint(item.verdict), style = KasraTypography.bodyMedium, fontFamily = JetBrainsMono)
-            val place = listOfNotNull(item.country?.let { names[it] ?: it }, item.network.ifEmpty { null }).joinToString(" · ")
-            if (place.isNotEmpty()) Text(place, color = p.muted, style = KasraTypography.bodySmall)
+            val place = listOfNotNull(item.country?.let { Language.country(it, names[it] ?: it) }, item.network.ifEmpty { null }).joinToString(" · ")
+            if (place.isNotEmpty()) Text(place, color = p.muted, style = KasraTypography.bodySmall, translate = false)
         }
     }
 }

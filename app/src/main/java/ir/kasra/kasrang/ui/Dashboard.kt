@@ -13,7 +13,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,15 +32,15 @@ import kotlinx.coroutines.flow.collect
 import java.util.Locale
 
 @Composable
-internal fun ToolDialog(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun ToolDialog(title: String, close: () -> Unit, translate: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     val p = LocalPalette.current
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(16.dp)
-            .background(p.card, RoundedCornerShape(24.dp))
+            .background(p.card, Corners.hero)
             .padding(horizontal = 20.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), color = p.text, style = KasraTypography.titleLarge,
-                    overflow = TextOverflow.Ellipsis, maxLines = 2)
+                    overflow = TextOverflow.Ellipsis, maxLines = 2, translate = translate)
                 ToolbarButton(Icons.Rounded.Close, "Close", onClick = close)
             }
             Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
@@ -51,8 +50,8 @@ internal fun ToolDialog(title: String, close: () -> Unit, content: @Composable C
 }
 
 @Composable
-internal fun Hint(text: String, color: Color = LocalPalette.current.muted) {
-    Text(text, color = color, style = KasraTypography.bodyMedium)
+internal fun Hint(text: String, color: Color = LocalPalette.current.muted, translate: Boolean = true) {
+    Text(text, color = color, style = KasraTypography.bodyMedium, translate = translate)
 }
 
 internal fun formatBytes(bytes: Long): String {
@@ -91,7 +90,7 @@ internal fun Countdown(until: Long) {
             delay(1000)
         }
     }
-    Hint("Resuming in %d:%02d".format(left / 60, left % 60), LocalPalette.current.accent)
+    Hint(String.format(Locale.US, "Resuming in %d:%02d", left / 60, left % 60), LocalPalette.current.accent)
 }
 
 @Composable
@@ -107,7 +106,7 @@ internal fun ProfilesDialog(state: AppState, close: () -> Unit) {
         if (profile != null) {
             val sameMode = profile.tun == (session.mode == ConnMode.TUN)
             val canApply = !session.active || (session.phase == Phase.Connected && sameMode)
-            Text(profile.name, color = p.text, style = KasraTypography.titleMedium)
+            Text(profile.name, color = p.text, style = KasraTypography.titleMedium, translate = profile !in saved)
             Hint("Replaces network settings and destination rules. " + when {
                 !canApply -> "Disconnect before changing modes or applying a profile while paused."
                 session.active -> "Your session will reconnect."
@@ -130,7 +129,7 @@ internal fun ProfilesDialog(state: AppState, close: () -> Unit) {
                 Hairline()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).clickable { pending = item }.padding(vertical = 5.dp)) {
-                        Text(item.name, color = p.text, style = KasraTypography.titleMedium)
+                        Text(item.name, color = p.text, style = KasraTypography.titleMedium, translate = item !in saved)
                         Hint(listOfNotNull(state.servers.firstOrNull { it.id == item.serverId }?.name,
                             if (item.tun) "TUN" else "Local proxy", if (item.ultraLowUsage) "Low usage" else null,
                             if (item.blockAds) "Ad blocking" else null, item.dns).joinToString(" · "))
@@ -180,7 +179,7 @@ internal fun Dashboard(state: AppState, server: ServerConfig?, running: Boolean)
         }
     }
     if (running) {
-        Column(Modifier.fillMaxWidth().panel(p, RoundedCornerShape(20.dp)).padding(16.dp),
+        Column(Modifier.fillMaxWidth().panel(p, Corners.card).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val last = graph.points.lastOrNull()
             Row {
@@ -214,7 +213,9 @@ internal fun Dashboard(state: AppState, server: ServerConfig?, running: Boolean)
                 series(p.accent) { it.upBps }
             }
             Text(if (last == null) "Waiting for traffic" else
-                "Session  ↓ ${formatBytes(last.downBytes)}   ↑ ${formatBytes(last.upBytes)}\nPeak  ↓ ${formatBytes(graph.peakDownBps)}/s   ↑ ${formatBytes(graph.peakUpBps)}/s",
+                "Session · ↓ ${formatBytes(last.downBytes)} ↑ ${formatBytes(last.upBytes)}",
+                style = KasraTypography.bodySmall, color = p.muted)
+            if (last != null) Text("Peak · ↓ ${formatBytes(graph.peakDownBps)}/s ↑ ${formatBytes(graph.peakUpBps)}/s",
                 style = KasraTypography.bodySmall, color = p.muted)
             Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.Center) {
                 listOf("1 min", "5 min", "Session").forEachIndexed { index, label ->

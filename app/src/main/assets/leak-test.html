@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="__LANG__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -26,6 +26,22 @@ i {display:block;width:34px;height:34px;margin:auto;border:4px solid var(--line)
 </main>
 <script>
 "use strict";
+const persian = {
+  "Testing this browser…": "در حال تست این مرورگر…",
+  "This takes about ten seconds.": "حدود ده ثانیه طول می‌کشد.",
+  "Test finished": "تست تمام شد",
+  "The test was interrupted": "تست قطع شد",
+  "Go back to KadooBerry to see the result.": "برای دیدن نتیجه به KadooBerry برگردید.",
+  "Go back to KadooBerry and start it again.": "به KadooBerry برگردید و دوباره شروعش کنید.",
+};
+function say(id, text) {
+  const fa = document.documentElement.lang === "fa";
+  document.documentElement.dir = fa ? "rtl" : "ltr";
+  document.getElementById(id).textContent = fa ? persian[text] : text;
+}
+say("title", "Testing this browser…");
+say("detail", "This takes about ten seconds.");
+
 const probe = "__PROBE__";
 const wait = ms => new Promise(done => setTimeout(done, ms));
 
@@ -61,9 +77,9 @@ async function webRtc() {
     sent = (await fetch(location.href, {method: "POST", body: JSON.stringify(rtc)})).ok;
   } catch {}
   document.body.className = "done";
-  document.getElementById("title").textContent = sent ? "Test finished" : "The test was interrupted";
-  document.getElementById("detail").textContent = sent
-    ? "Go back to KadooBerry to see the result." : "Go back to KadooBerry and start it again.";
+  say("title", sent ? "Test finished" : "The test was interrupted");
+  say("detail", sent
+    ? "Go back to KadooBerry to see the result." : "Go back to KadooBerry and start it again.");
 })();
 </script>
 </body>

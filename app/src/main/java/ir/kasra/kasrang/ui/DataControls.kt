@@ -6,7 +6,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -14,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ir.kasra.kasrang.core.*
 import ir.kasra.kasrang.service.KasraWidgetProvider
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +24,6 @@ import kotlinx.coroutines.withContext
 internal fun DataControls(state: AppState, message: (String) -> Unit) {
     val context = LocalContext.current
     val settings = state.settings
-    val p = LocalPalette.current
     val session = ConnectionController.session
     var profiles by remember { mutableStateOf(false) }
     if (profiles) ProfilesDialog(state) { profiles = false }
@@ -42,7 +41,7 @@ internal fun DataControls(state: AppState, message: (String) -> Unit) {
             settings.updateAutoFailover(it)
         }
         Spacer(Modifier.height(14.dp))
-        Text("Refresh subscriptions", style = KasraTypography.titleMedium, color = p.text)
+        SettingTitle("Refresh subscriptions", style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
         Spacer(Modifier.height(10.dp))
         val hours = listOf(0, 6, 12, 24)
         SegmentedControl(listOf("Off", "6 h", "12 h", "24 h"), hours.indexOf(settings.subAutoRefreshHours)) {
@@ -135,7 +134,7 @@ internal fun BackupControls(state: AppState, message: (String) -> Unit) {
         }
     }
     Spacer(Modifier.height(14.dp))
-    Text("Encrypted backup", style = KasraTypography.titleMedium, color = LocalPalette.current.text)
+    SettingTitle("Encrypted backup", style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
     Spacer(Modifier.height(6.dp))
     Hint("Move servers, subscriptions, profiles, budgets and destination rules between Android, Windows and Linux.")
     Spacer(Modifier.height(12.dp))

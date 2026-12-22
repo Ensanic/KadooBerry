@@ -21,6 +21,7 @@ function action(text,fn,cls="secondary"){
 }
 function panel(title,description){
   $("sheet-title").textContent=title;
+  $("sheet-title").removeAttribute("translate");
   $("sheet-error").textContent="";
   const area=node("div","stack");
   if(description)area.append(node("p","",description));
@@ -68,25 +69,26 @@ async function profiles(){
     const server=model.servers.find(s=>s.id===p.serverId);
     const summary=[server?.name,p.tun?"TUN":"Local proxy",p.ultraLowUsage?"Low usage":null,p.blockAds?"Ad blocking":null,p.dns].filter(Boolean).join(" · ");
     option(row,p.name,summary,async()=>{
-      if(confirm("Apply "+p.name+" and replace the current routing rules?"+(isLive()?" This reconnects the session.":"")))
+      if(await ask("Apply "+p.name+" and replace the current routing rules?"+(isLive()?" This reconnects the session.":""),"Apply profile"))
         await submit("applyProfile",{id:p.id},"Applied "+p.name);
     });
     if(list.custom.includes(p))row.append(button("bare remove","trash","Delete "+p.name,async()=>{
-      if(confirm("Delete "+p.name+"?")&&await change("deleteProfile",{id:p.id}))profiles().catch(message);
+      if(await ask("Delete "+p.name+"?","Delete")&&await change("deleteProfile",{id:p.id}))profiles().catch(message);
     }));
     area.append(row);
   }
 }
 function serverActions(s){
   const area=panel(s.name,detail(s));
-  if(s.notes)area.append(node("p","memo",s.notes));
+  verbatim($("sheet-title"));
+  if(s.notes)area.append(verbatim(node("p","memo",s.notes)));
   option(area,"Edit server","Address, TLS settings and notes",()=>editor(s));
   option(area,"Data budget","Set a limit or reset usage",()=>budgetDialog(s));
   option(area,"Server health","Latency, jitter and reliability",async()=>{
     const el=panel(s.name,"Server health");
     el.append(healthRow(await invoke("server_health",{id:s.id})));
     el.append(action("Clear history",async()=>{
-      if(confirm("Clear this server’s measurements?")){
+      if(await ask("Clear this server’s measurements?","Clear")){
         await invoke("clear_server_health",{id:s.id});$("sheet").close();
       }
     }));
@@ -100,7 +102,7 @@ function serverActions(s){
   });
   option(area,"Duplicate","Create an independent copy",()=>submit("duplicateServer",{id:s.id},"Server duplicated"));
   area.append(action("Delete server",async()=>{
-    if(confirm("Delete "+s.name+"?"))await submit("remove",{id:s.id});
+    if(await ask("Delete "+s.name+"?","Delete"))await submit("remove",{id:s.id});
   },"plain remove"));
 }
 function editor(s){
@@ -141,7 +143,7 @@ async function budgetDialog(s){
     await submit("setDataBudget",{serverId:s.id,limitMb,enabled:check.checked},"Budget saved");
   },"primary"));
   if(b)area.append(action("Reset usage",async()=>{
-    if(confirm("Reset usage for "+s.name+"?"))await submit("resetDataBudget",{serverId:s.id});
+    if(await ask("Reset usage for "+s.name+"?","Reset usage"))await submit("resetDataBudget",{serverId:s.id});
   },"plain"));
 }
 function dnsEditor(dns){
@@ -159,8 +161,8 @@ async function connectDns(dns,leaveVpn=false){
   if(!await change("connectDns",{id:dns.id,leaveVpn}))return;
   const conflict=model.dnsConflict;
   if(conflict){
-    if(confirm(dns.name+" can’t run together with the VPN. "+conflict.reason+
-      "\n\nDisconnect the VPN and use this DNS on its own?"))await connectDns(dns,true);
+    if(await ask(dns.name+" can’t run together with the VPN. "+conflict.reason+
+      "\n\nDisconnect the VPN and use this DNS on its own?","Disconnect VPN and use DNS"))await connectDns(dns,true);
   }else if(model.dns.vpn)notice(dns.name+" now works inside the VPN");
   else if(model.dns.active===dns.id)notice(dns.name+" is on, without the VPN");
 }
@@ -185,10 +187,10 @@ function renderDns(){
       ()=>dns===alone?change("disconnectDns"):connectDns(dns),on?"secondary":"primary");
     connect.disabled=locked||dns===shared;
     connect.setAttribute("aria-label",connect.textContent+" "+dns.name);
-    row.append(badge,info(dns.name,[dns.address,dns.secondary].filter(Boolean).join(" · ")),pill,connect);
+    row.append(badge,verbatim(info(dns.name,[dns.address,dns.secondary].filter(Boolean).join(" · "))),pill,connect);
     const edit=button("bare","more","Edit "+dns.name,()=>dnsEditor(dns));
-    const remove=button("bare remove","trash","Delete "+dns.name,()=>{
-      if(confirm("Delete "+dns.name+"?"))change("deleteDns",{id:dns.id});
+    const remove=button("bare remove","trash","Delete "+dns.name,async()=>{
+      if(await ask("Delete "+dns.name+"?","Delete"))change("deleteDns",{id:dns.id});
     });
     edit.disabled=remove.disabled=locked||on;
     row.append(edit,remove);
@@ -238,7 +240,7 @@ function backupDialog(restore){
       const f=file.files[0];
       if(!f)throw Error("Select an encrypted backup.");
       if(isLive()||["Paused","Reconnecting"].includes(model.status.phase))throw Error("Disconnect before restoring.");
-      if(confirm("Replace current data with this backup?"))await submit("importBackup",{data:await f.text(),password:password.value},"Backup restored");
+      if(await ask("Replace current data with this backup?","Replace"))await submit("importBackup",{data:await f.text(),password:password.value},"Backup restored");
     }else{
       if(password.value!==repeat.value)throw Error("Passwords don’t match.");
       if(await invoke("save_backup",{password:password.value})){$("sheet").close();notice("Encrypted backup saved");}
@@ -263,7 +265,7 @@ function feedState(name){
   const until=expiresAtMs-Date.now(), days=Math.ceil(until/DAY);
   const spent=totalBytes>0&&!left, expired=expiresAtMs>0&&until<=0;
   const low=totalBytes>0&&usedBytes>=totalBytes*.9, soon=expiresAtMs>0&&until<=3*DAY;
-  const date=expiresAtMs?new Date(expiresAtMs).toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"}):"";
+  const date=expiresAtMs?new Date(expiresAtMs).toLocaleDateString(i18n.lang==="fa"?"fa-IR-u-ca-persian":undefined,{year:"numeric",month:"short",day:"numeric"}):"";
   return {
     name, urgent:spent||expired, warn:low||soon,
     percent:totalBytes?Math.min(100,Math.floor(usedBytes*100/totalBytes)):null,
@@ -279,7 +281,7 @@ function feedCard(state){
   });
   card.removeAttribute("aria-label");
   const head=node("span","between");
-  head.append(node("b","",state.name),node("span","feed-expiry",state.expiry));
+  head.append(verbatim(node("b","",state.name)),node("span","feed-expiry",state.expiry));
   card.append(head);
   if(state.percent!==null){
     const bar=node("progress");bar.max=100;bar.value=state.percent;
@@ -302,9 +304,14 @@ function renderFeedWarning(){
   if(!worst)return;
   banner.classList.toggle("urgent",worst.urgent);
   const text=worst.alerts.map(key=>worst[key]).join(" · ");
-  banner.replaceChildren(icon("clock"),info(worst.name,states.length>1?text+" · "+(states.length-1)+" more":text),icon("arrow"));
+  const label=info(worst.name,states.length>1?text+" · "+(states.length-1)+" more":text);
+  verbatim(label.firstChild);
+  banner.replaceChildren(icon("clock"),label,icon("arrow"));
   banner.onclick=()=>{ go("servers");$("group-filter").value=states.length>1?"":worst.name;listServers(); };
 }
+
+// Dates follow the calendar of the language.
+addEventListener("languagechanged",()=>{ if(model){renderFeeds($("group-filter").value);renderFeedWarning();} });
 
 let copied=null, offered="", checkingClipboard=false;
 function showCopied(text){
@@ -387,14 +394,14 @@ async function checkUpdates(){
     if(r.updateAvailable && r.canInstall) {
       area.append(action("Update",()=>installUpdate(r),"primary"));
     }
-    if(r.notes)area.append(renderMarkdown(r.notes));
+    if(r.notes){const notes=verbatim(renderMarkdown(r.notes));notes.dir="auto";area.append(notes);};
     if(r.releaseUrl)area.append(action("Copy release URL",async()=>{await navigator.clipboard.writeText(r.releaseUrl);$("sheet").close();notice("Release URL copied");}));
   }catch{area.replaceChildren(node("p","","Couldn’t read GitHub Releases. Check your connection and repository access."));}
 }
 
 // The address others see. Looked up once for each connection, never in Ultra Low Usage.
 let addressKey, addressRequest=0;
-const countryName=code=>catalog.find(c=>c.code===code)?.name||code;
+const countryName=code=>i18n.country(code,catalog.find(c=>c.code===code)?.name||code);
 function renderAddress(){
   const live=isLive(), down=!live&&(model.status.blocked||model.status.phase==="Reconnecting");
   const key=live?"vpn "+model.selected:down?"down":"regular";
@@ -407,11 +414,17 @@ function renderAddress(){
   else if(model.preferences.ultraLowUsage)showAddress("Not checked");
   else lookUpAddress();
 }
+function showAddressCountry(){
+  const code=$("ip-country").dataset.code;
+  $("ip-country").textContent=code?countryName(code):"";
+}
+addEventListener("languagechanged",showAddressCountry);
 function showAddress(text,found){
   $("ip-label").textContent=isLive()?"VPN IP address":"Your IP address";
   $("ip").textContent=$("ip").title=text;
   $("ip").classList.toggle("long",text.length>20);
-  $("ip-country").textContent=found?.country?countryName(found.country):"";
+  $("ip-country").dataset.code=found?.country||"";
+  showAddressCountry();
   $("ip-flag").replaceChildren(found?.country&&catalog.some(c=>c.code===found.country)?flagImage(found.country):icon("globe"));
 }
 async function lookUpAddress(){
@@ -452,7 +465,7 @@ function leakResult(title,kind,verdict,seen){
   card.append(head,node("p","note",leakAdvice[kind][verdict]));
   for(const item of seen){
     const row=node("div","seen "+item.verdict);
-    row.append(node("bdi","",item.ip),node("small","",[item.country&&countryName(item.country),item.network].filter(Boolean).join(" · ")));
+    row.append(node("bdi","",item.ip),verbatim(node("small","",[item.country&&countryName(item.country),item.network].filter(Boolean).join(" · "))));
     card.append(row);
   }
   return card;
@@ -545,7 +558,7 @@ function healthRow(h){
   const measured=h.attempts>0||h.samples.length>0;
   const ms=v=>v==null?"—":v+" ms";
   const head=node("div","between");
-  head.append(node("b","",h.serverName),node("span","result proxy",measured?h.reliabilityScore+"/100":"No data"));
+  head.append(verbatim(node("b","",h.serverName)),node("span","result proxy",measured?h.reliabilityScore+"/100":"No data"));
   row.append(head);
   if(!measured){row.append(node("p","note","Connect or run a latency test to start."));return row;}
   const trace=node("div","trace");
@@ -565,7 +578,7 @@ async function activityView(clear=false){
   pressed("[data-activity]","activity",activity);
   $("events").hidden=raw;$("raw").hidden=!raw;
   syncThumbs();
-  if(clear&&!confirm("Clear "+(raw?"log entries":health?"all health measurements":"the timeline")+"?"))return;
+  if(clear&&!await ask("Clear "+(raw?"log entries":health?"all health measurements":"the timeline")+"?","Clear"))return;
   if(raw)return readLog(clear);
   try{
     if(clear)await invoke(health?"clear_server_health":"clear_timeline");

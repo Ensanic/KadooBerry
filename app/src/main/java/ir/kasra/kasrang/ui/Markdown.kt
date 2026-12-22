@@ -4,16 +4,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 internal enum class NoteKind { HEADING, ITEM, CODE, TEXT }
@@ -119,7 +121,9 @@ internal fun inlineNotes(source: String, strong: Color, link: Color): AnnotatedS
 internal fun ReleaseNotes(source: String) {
     val p = LocalPalette.current
     val blocks = remember(source) { parseNotes(source) }
-    SelectionContainer {
+    // Notes are usually English, so they keep their own direction in the Persian app.
+    val direction = if (hasPersian(source)) LayoutDirection.Rtl else LayoutDirection.Ltr
+    CompositionLocalProvider(LocalLayoutDirection provides direction) { SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (block in blocks) {
                 val text = remember(block, p) {
@@ -142,5 +146,5 @@ internal fun ReleaseNotes(source: String) {
                 }
             }
         }
-    }
+    } }
 }

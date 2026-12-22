@@ -3,6 +3,7 @@ package ir.kasra.kasrang.data
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import ir.kasra.kasrang.core.Language
 import org.json.JSONObject
 import java.util.UUID
 
@@ -102,7 +103,7 @@ data class SubscriptionUsage(
 
     fun expiryText(now: Long): String {
         if (expiresAtMs <= 0) return "No expiry date"
-        val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(expiresAtMs))
+        val date = Language.date(expiresAtMs)
         val left = expiresAtMs - now
         val days = (left + DAY_MS - 1) / DAY_MS
         return when {
@@ -195,3 +196,4 @@ enum class ConnMode { TUN, LOCAL_PROXY }
 enum class SplitMode { OFF, ONLY_LISTED, SKIP_LISTED }
 enum class PingMethod { URL_TEST, REAL_DELAY }
 enum class ThemeMode { DEFAULT, LIGHT, DARK }
+enum class AppLanguage { SYSTEM, EN, FA }

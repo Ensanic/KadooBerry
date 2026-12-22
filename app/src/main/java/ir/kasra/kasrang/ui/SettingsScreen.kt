@@ -48,7 +48,6 @@ import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,13 +59,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ir.kasra.kasrang.KasraApp
 import ir.kasra.kasrang.core.AppState
 import ir.kasra.kasrang.core.ConnectionController
+import ir.kasra.kasrang.core.Language
 import ir.kasra.kasrang.core.LogLevel
 import ir.kasra.kasrang.core.Phase
+import ir.kasra.kasrang.data.AppLanguage
 import ir.kasra.kasrang.data.ConnMode
 import androidx.compose.material.icons.outlined.Dns
 import ir.kasra.kasrang.data.PingMethod
@@ -102,13 +103,17 @@ fun SettingsScreen(
             ToolbarButton(Icons.Outlined.Info, "About KadooBerry", onClick = onAbout)
         }
         Card(Modifier.padding(vertical = 6.dp), contentPadding = 14.dp) {
-            Text("Appearance", color = p.text, style = KasraTypography.titleMedium,
-                modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
+            SettingTitle("Appearance", Modifier.padding(start = 4.dp, bottom = 10.dp))
             SegmentedControl(
                 options = listOf(t("default"), t("light"), t("dark")),
                 icons = listOf(Icons.Outlined.BrightnessAuto, Icons.Outlined.LightMode, Icons.Outlined.DarkMode),
                 selectedIndex = s.theme.ordinal,
             ) { s.updateTheme(ThemeMode.entries[it]) }
+            Spacer(Modifier.height(18.dp))
+            SettingTitle("Language", Modifier.padding(start = 4.dp, bottom = 10.dp))
+            SegmentedControl(listOf("System", "English", "فارسی"), s.language.ordinal) {
+                (context.applicationContext as KasraApp).applyLanguage(AppLanguage.entries[it])
+            }
         }
         val start = if (s.connectAutomatically) "Connect on launch" else "Manual start"
         val stop = if (s.timerMinutes == 0) "No timer" else "Stop after ${s.timerMinutes} min"
@@ -120,7 +125,7 @@ fun SettingsScreen(
                 s.updateStartOnBoot(it)
             }
             Spacer(Modifier.height(16.dp))
-            Text("Disconnect timer", style = KasraTypography.titleSmall, color = p.text)
+            SettingTitle("Disconnect timer", style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
             Spacer(Modifier.height(10.dp))
             val minutes = listOf(0, 15, 30, 60)
             SegmentedControl(
@@ -165,7 +170,7 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f).padding(end = 16.dp)) {
-                    Text(t("qs_tile"), color = p.text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
+                    SettingTitle(t("qs_tile"), style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
                     Spacer(Modifier.height(3.dp))
                     Text(t("qs_tile_desc"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
                 }
@@ -177,7 +182,7 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f).padding(end = 16.dp)) {
-                    Text(t("notifications"), color = p.text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
+                    SettingTitle(t("notifications"), style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
                     Spacer(Modifier.height(3.dp))
                     Text(
                         if (notifGranted) t("notif_allowed") else t("notif_denied"),
@@ -258,7 +263,7 @@ fun SettingsScreen(
                 applyProxyChange { s.updateProxyAccess(s.tunProxy, s.tunLan, it) }
             }
             Spacer(Modifier.height(14.dp))
-            Text(t("local_proxy_port"), color = p.text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
+            SettingTitle(t("local_proxy_port"), style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 InputField(
@@ -277,7 +282,7 @@ fun SettingsScreen(
             if (s.proxyAddress(s.mode) == "0.0.0.0") LanButton(state, onMessage)
         }
         SettingsGroup(Icons.Outlined.Dns, "DNS & network", "DNS ${s.dnsServer} · IPv6 ${if (s.ipv6) "on" else "off"}") {
-            Text(t("dns_server"), color = p.text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
+            SettingTitle(t("dns_server"), style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
             Spacer(Modifier.height(3.dp))
             Text(t("dns_desc"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
             Spacer(Modifier.height(14.dp))
@@ -298,7 +303,7 @@ fun SettingsScreen(
             ToggleRow(t("block_quic"), t("block_quic_desc"), s.blockQuic) { s.updateBlockQuic(it) }
             ToggleRow(t("ipv6"), t("ipv6_desc"), s.ipv6) { s.updateIpv6(it) }
             Spacer(Modifier.height(13.dp))
-            Text("Log level", color = p.text, style = KasraTypography.titleMedium)
+            SettingTitle("Log level", style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
             Spacer(Modifier.height(3.dp))
             Text("How much Xray writes to the activity log, from your next connection. Info and Debug can include the addresses you visit.",
                 color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
@@ -310,6 +315,8 @@ fun SettingsScreen(
         }
         SettingsGroup(Icons.Outlined.NetworkCheck, "Latency tests",
             if (s.pingMethod == PingMethod.URL_TEST) "HTTPS through the server" else "TCP handshake") {
+            SettingTitle("Latency test", style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
+            Spacer(Modifier.height(10.dp))
             SegmentedControl(
                 options = listOf(t("url_test"), t("real_delay")),
                 selectedIndex = if (s.pingMethod == PingMethod.URL_TEST) 0 else 1,
@@ -364,13 +371,13 @@ private fun SettingsGroup(icon: ImageVector, title: String, summary: String, con
     Card(contentPadding = 0.dp) {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }
-                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+                .semantics { stateDescription = Language.tr(if (open) "Expanded" else "Collapsed") }
                 .padding(horizontal = 16.dp, vertical = 13.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = p.accent, modifier = Modifier.size(21.dp))
+            Box(Modifier.size(38.dp).background(p.tonal, Corners.control), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = p.accent, modifier = Modifier.size(20.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text(title, style = KasraTypography.titleMedium, fontSize = 15.sp, color = p.text)
@@ -401,7 +408,7 @@ private fun PermissionRow(title: String, desc: String, button: String, onClick: 
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
-            Text(title, color = p.text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium)
+            SettingTitle(title, style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
             Spacer(Modifier.height(3.dp))
             Text(desc, color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
         }

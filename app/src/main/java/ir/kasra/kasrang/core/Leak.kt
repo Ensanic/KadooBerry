@@ -293,7 +293,7 @@ object Leak {
             val probe = runCatching { probeId(tunnel) }.getOrNull()
                 ?: error("Could not reach the test service through the VPN. Check the connection and try again.")
             val html = assets.open("leak-test.html").bufferedReader().use { it.readText() }
-            LeakPage(html.replace("__PROBE__", probe)).use { page ->
+            LeakPage(html.replace("__PROBE__", probe).replace("__LANG__", if (Language.persian) "fa" else "en")).use { page ->
                 val expected = async { vpnResolvers(tunnel) }
                 val vpn = async { publicIps(tunnel) }
                 val regular = async { publicIps(null) }

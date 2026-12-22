@@ -5,11 +5,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccessTime
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -41,14 +40,14 @@ internal fun SubscriptionCard(name: String, usage: SubscriptionUsage, onClick: (
     val now = System.currentTimeMillis()
     Column(
         Modifier.padding(horizontal = 16.dp).fillMaxWidth()
-            .panel(p, RoundedCornerShape(18.dp))
+            .panel(p, Corners.card)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(name, Modifier.weight(1f), color = p.text, style = KasraTypography.titleMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false)
             Spacer(Modifier.width(12.dp))
             Text(usage.expiryText(now), color = p.of(usage.expiryLevel(now), p.muted),
                 style = KasraTypography.labelMedium)
@@ -75,7 +74,7 @@ internal fun SubscriptionWarning(subscriptions: List<Subscription>, onClick: () 
     val p = LocalPalette.current
     val tint = p.of(level, p.accent)
     Row(
-        Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp))
+        Modifier.fillMaxWidth().padding(top = 12.dp).clip(Corners.card)
             .background(lerp(p.card, tint, .13f)).clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -83,12 +82,13 @@ internal fun SubscriptionWarning(subscriptions: List<Subscription>, onClick: () 
         Icon(Icons.Outlined.AccessTime, null, tint = tint, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
-            Text(name, color = p.text, style = KasraTypography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, color = p.text, style = KasraTypography.titleSmall, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, translate = false)
             Spacer(Modifier.height(2.dp))
             Text(if (due.size > 1) "$text · ${due.size - 1} more" else text, color = p.muted,
                 style = KasraTypography.bodySmall)
         }
-        Icon(Icons.Rounded.ChevronRight, null, tint = p.muted, modifier = Modifier.size(22.dp))
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = p.muted, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -105,7 +105,7 @@ internal fun CopiedNotice(text: String, busy: Boolean, onImport: () -> Unit, onD
     }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-            .background(p.tonal, RoundedCornerShape(16.dp)).padding(start = 14.dp)
+            .background(p.tonal, Corners.card).padding(start = 14.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
     ) {

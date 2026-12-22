@@ -43,6 +43,7 @@ const paths = {
   sun: ["M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z", "M12 2.5v2", "M12 19.5v2", "M4.9 4.9l1.4 1.4", "M17.7 17.7l1.4 1.4", "M2.5 12h2", "M19.5 12h2", "M4.9 19.1l1.4-1.4", "M17.7 6.3l1.4-1.4"],
   moon: ["M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z"],
   monitor: ["M5 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M8.5 20h7", "M12 16v4"],
+  language: ["M4 5.5h9", "M8.5 3.5v2", "M11 5.5c-.8 3.6-3.2 6.4-6.5 8", "M6 9c1.2 2 3 3.6 5 4.5", "M12.5 20.5l4-9.5 4 9.5", "M13.9 17.3h5.2"],
   palette: ["M12 21a9 9 0 1 1 9-9c0 2.5-2 3.5-4 3.5h-1.8a1.7 1.7 0 0 0-1.2 2.9c.6.6.4 2.6-2 2.6Z", "M7.5 11.5h.01", "M10 7.5h.01", "M14.5 7.5h.01"]
 };
 
@@ -77,6 +78,24 @@ document.querySelectorAll("form,input,textarea").forEach(el => {
   el.setAttribute("autocapitalize", "off");
   if (el.tagName !== "FORM") el.spellcheck = false;
 });
+
+/** Mark text that comes from the user, so it is never translated. */
+function verbatim(el) { el.setAttribute("translate","no"); return el; }
+/** Asks before a step. Resolves to true only when the user picks the named action. */
+function ask(text, yes = "Continue") {
+  const box = $("ask"), danger = /^(Delete|Clear|Discard)/.test(yes);
+  $("ask-text").textContent = text;
+  $("ask-yes").textContent = yes;
+  $("ask-yes").className = danger ? "primary danger" : "primary";
+  return new Promise(resolve => {
+    let agreed = false;
+    $("ask-yes").onclick = () => { agreed = true; box.close(); };
+    $("ask-no").onclick = () => box.close();
+    box.onclose = () => resolve(agreed);
+    box.showModal();
+    $(danger ? "ask-no" : "ask-yes").focus();
+  });
+}
 
 function button(cls, name, label, action) {
   const btn = node("button", cls);
@@ -165,6 +184,7 @@ function renderStatus() {
     blocked ? "Kill Switch is blocking the internet." :
     phase === "Connection failed" ? "Open the activity log for details." :
     live ? cleanLabel(server?.name||"") : server ? "Ready to connect" : "Add your first server to get started.";
+  $("subtitle").setAttribute("translate", live ? "no" : "yes");
   if(live && server){
     const flag=serverFlag(server.name);
     if(flag)$("subtitle").prepend(flag);
@@ -202,6 +222,7 @@ function render() {
   renderStatus();
   const server = current(), prefs = model.preferences;
   $("server-name").textContent = server?.name || "No server selected";
+  $("server-name").setAttribute("translate", server ? "no" : "yes");
   $("server-info").textContent = server ? detail(server) : "Choose a configuration";
   $("current").onclick = server ? ()=>go("servers") : openImport;
   pressed("[data-mode]","mode",prefs.tun?"tun":"proxy");
@@ -239,9 +260,9 @@ function render() {
   if (page === "resolver") renderDns();
 }
 
-function go(next) {
+async function go(next) {
   if (!model || locked) return;
-  if (page === "split" && next !== page && dirty() && !confirm("Discard unsaved routing changes?")) return;
+  if (page === "split" && next !== page && dirty() && !await ask("Discard unsaved routing changes?","Discard")) return;
   if (next === "split" && page !== next) draft = normalizeRules(model.preferences.rules);
   page = next;
   $("page-title").textContent = titles[page];
@@ -368,7 +389,7 @@ function listServers() {
     if(flag) badge.append(flag);
     else if (active) badge.append(icon("check"));
     else badge.textContent = protocolMark(server.protocol);
-    select.append(badge,info(cleanLabel(name),detail(server)+(server.notes?" · "+server.notes:"")));
+    select.append(badge,verbatim(info(cleanLabel(name),detail(server)+(server.notes?" · "+server.notes:""))));
     const ms = node("span","pill");
     ms.id = "ping-"+id;
     showLatency(ms, pending.has(id)?"Testing…":delays.get(id)||"");
@@ -397,9 +418,9 @@ $("sort-ping").onclick=()=>{
 $("refresh-feed").onclick=async()=>{
   if(await change("refresh",{group:$("group-filter").value}))notice("Subscription updated");
 };
-$("remove-feed").onclick=()=>{
+$("remove-feed").onclick=async()=>{
   const group=$("group-filter").value;
-  if(confirm("Delete "+group+" and all its servers?"))change("unsubscribe",{group});
+  if(await ask("Delete "+group+" and all its servers?","Delete"))change("unsubscribe",{group});
 };
 async function ping(id) {
   if (!id || pending.has(id)) return;
@@ -523,7 +544,8 @@ function renderCountries() {
   const query = $("country-search").value.toLowerCase().trim();
   const fragment = document.createDocumentFragment();
   for (const c of catalog) {
-    if (!c.name.toLowerCase().includes(query) && c.code.toLowerCase()!==query) continue;
+    const shown = i18n.country(c.code, c.name);
+    if (!c.name.toLowerCase().includes(query) && !shown.includes(query) && c.code.toLowerCase()!==query) continue;
     const row = node("label","row");
     const box = node("input");
     box.type="checkbox";
@@ -535,7 +557,7 @@ function renderCountries() {
       row.classList.toggle("selected",box.checked);
       renderHint();
     };
-    row.append(flagImage(c.code),info(c.name,c.code+" · "+c.prefixes.toLocaleString()+" ranges"),box);
+    row.append(flagImage(c.code),info(shown,c.code+" · "+c.prefixes.toLocaleString()+" ranges"),box);
     fragment.append(row);
   }
   if (!fragment.childNodes.length) fragment.append(node("p","note","No countries found"));
@@ -581,7 +603,9 @@ function renderRunningApps() {
     box.onchange = () => toggleApp(app.exe, box.checked);
     const badge = node("span","badge");
     badge.append(icon(app.windowed ? "monitor" : "apps"));
-    row.append(badge, info(app.title, app.running ? app.exe+" · Running" : app.exe), box);
+    const names = info(app.title, app.running ? app.exe+" · Running" : app.exe);
+    verbatim(names.firstChild);
+    row.append(badge, names, box);
     fragment.append(row);
   }
   if (!fragment.childNodes.length) {
@@ -683,7 +707,7 @@ $("paste-rules").onclick=async()=>{
     const entries=["countries","networks","direct","blocked"];
     if(data.version!==1||!entries.every(k=>Array.isArray(data[k])&&data[k].length<=4096&&data[k].every(x=>typeof x==="string")))throw Error();
     const checked=await invoke("validate_routes",{rules:{...draft,...Object.fromEntries(entries.map(k=>[k,data[k]]))}});
-    if(confirm("Replace destinations with "+checked.countries.length+" countries, "+checked.networks.length+" ranges, "+checked.direct.length+" direct and "+checked.blocked.length+" blocked domains? Direct traffic can reveal your IP.")){
+    if(await ask("Replace destinations with "+checked.countries.length+" countries, "+checked.networks.length+" ranges, "+checked.direct.length+" direct and "+checked.blocked.length+" blocked domains? Direct traffic can reveal your IP.","Replace")){
       draft=checked;renderSplit();notice("Review and save the new rules");
     }
   } catch { notice("Could not read a valid routing preset"); }
@@ -713,7 +737,7 @@ function showLog() {
   const visible=filteredLog(), box=$("lines");
   const follow=box.scrollTop+box.clientHeight>=box.scrollHeight-20;
   box.replaceChildren(...visible.map(entry=>{
-    const row=node("div","line level-"+entry.level);
+    const row=verbatim(node("div","line level-"+entry.level));
     row.append(node("time","",logTime(entry)),node("b","",entry.level),node("span","",entry.text));
     return row;
   }));
@@ -769,8 +793,8 @@ function replay(el, cls) {
   el.classList.add(cls);
 }
 function setPhase(text) {
-  if ($("phase").textContent === text) return;
-  $("phase").textContent = text;
+  if ($("phase").dataset.text === text) return;
+  $("phase").dataset.text = $("phase").textContent = text;
   replay($("phase"), "phase-swap");
 }
 function showLatency(el, text) {
@@ -811,6 +835,16 @@ function syncThumbs() {
   });
 }
 addEventListener("resize", ()=>{ moveIndicator(); syncThumbs(); });
+document.fonts?.addEventListener("loadingdone", ()=>{ moveIndicator(); syncThumbs(); });
+function showLanguage() {
+  invoke("set_language",{persian:i18n.lang === "fa"}).catch(()=>{});
+  if (!model) return;
+  pressed("[data-language]","language",i18n.choice);
+  if (page === "split") renderSplit();
+  moveIndicator();
+}
+addEventListener("languagechanged", showLanguage);
+document.querySelectorAll("[data-language]").forEach(b=>b.onclick=()=>i18n.choose(b.dataset.language));
 document.addEventListener("pointerdown", e=>{
   const btn = e.target.closest("button");
   if (!btn || btn.disabled || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -840,6 +874,6 @@ document.addEventListener("pointerdown", e=>{
   });
 }
 setupDashboard();
-Promise.all([call("load"),invoke("countries")]).then(([initial,countries])=>{
-  model=initial;catalog=countries;go("home");watch();checkClipboard();setTimeout(autoCheck,3000);
+Promise.all([call("load"),invoke("countries"),i18n.ready]).then(([initial,countries])=>{
+  model=initial;catalog=countries;go("home");showLanguage();watch();checkClipboard();setTimeout(autoCheck,3000);
 }).catch(e=>{ $("phase").textContent="Startup failed"; $("subtitle").textContent=String(e); });

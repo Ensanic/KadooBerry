@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import ir.kasra.kasrang.core.Language
 import ir.kasra.kasrang.data.Settings
 
 /** Remembers an unlock across activity restarts, but not across a new process. */
@@ -94,14 +94,14 @@ internal class AppLock(private val activity: ComponentActivity, private val sett
         if (Build.VERSION.SDK_INT < 30) {
             // Older versions offer the fingerprint on the screen lock itself.
             @Suppress("DEPRECATION")
-            val intent: Intent = keyguard.createConfirmDeviceCredentialIntent(title, null) ?: return action()
+            val intent: Intent = keyguard.createConfirmDeviceCredentialIntent(Language.tr(title), null) ?: return action()
             onSuccess = action
             screenLock.launch(intent)
             return
         }
         prompt?.cancel()
         val signal = CancellationSignal().also { prompt = it }
-        BiometricPrompt.Builder(activity).setTitle(title)
+        BiometricPrompt.Builder(activity).setTitle(Language.tr(title))
             .setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
             .build().authenticate(signal, activity.mainExecutor,
             object : BiometricPrompt.AuthenticationCallback() {

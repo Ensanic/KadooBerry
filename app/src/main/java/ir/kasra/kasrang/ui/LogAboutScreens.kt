@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +47,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.kasra.kasrang.R
@@ -104,7 +104,7 @@ fun LogScreen(onMessage: (String) -> Unit) {
         SearchField(query, { query = it }, "Search the log")
         Box(
             Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().weight(1f)
-                .panel(p, RoundedCornerShape(18.dp)).padding(16.dp),
+                .panel(p, Corners.card).padding(16.dp),
         ) {
             if (lines.isEmpty()) Text(if (all.isEmpty()) "No log entries yet" else "No entries match these filters", color = p.muted)
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
@@ -119,7 +119,8 @@ fun LogScreen(onMessage: (String) -> Unit) {
                         withStyle(SpanStyle(color = p.muted)) { append(line.time) }
                         withStyle(SpanStyle(color = tint)) { append(" ${line.level.id} ") }
                         append(line.text)
-                    }, color = p.text, fontSize = 12.sp, fontFamily = JetBrainsMono, lineHeight = 18.sp)
+                    }, color = p.text, fontSize = 12.sp, fontFamily = JetBrainsMono, lineHeight = 18.sp,
+                        textAlign = TextAlign.Left)
                 }
             }
         }
@@ -181,7 +182,7 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
                 Spacer(Modifier.height(16.dp))
                 DEVELOPERS.forEachIndexed { index, (name, login) ->
                     if (index > 0) Spacer(Modifier.height(14.dp))
-                    Text(name, color = p.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
+                    Text(name, color = p.text, translate = false, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
                     Spacer(Modifier.height(4.dp))
                     Text("${t("developer")} · $login", color = p.muted, fontSize = 14.sp)
                 }
