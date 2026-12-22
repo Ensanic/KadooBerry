@@ -118,7 +118,7 @@ fun QrScanner(onClose: () -> Unit, onCode: (String) -> Unit) {
             }
         }
         Spacer(Modifier.height(14.dp))
-        Text(problem ?: "Point the camera at a server or subscription code.",
+        Text(problem ?: if (hasCamera && allowed) "Point the camera at a server or subscription code." else "",
             Modifier.fillMaxWidth(), color = if (problem == null) p.muted else p.danger,
             style = KasraTypography.bodyMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(14.dp))
