@@ -26,6 +26,7 @@
       <button data-go="home"><i data-icon="home"></i>Home</button>
       <button data-go="servers"><i data-icon="servers"></i>Servers</button>
       <button data-go="split"><i data-icon="route"></i>Split tunneling</button>
+      <button data-go="resolver"><i data-icon="globe"></i>DNS</button>
       <button data-go="settings"><i data-icon="settings"></i>Settings</button>
     </nav>
     <div class="bottom">
@@ -255,6 +256,16 @@
         <div class="save-bar"><p id="save-hint"></p><button class="primary" id="save-rules">Save rules</button></div>
       </section>
 
+      <section id="resolver" hidden>
+        <div class="panel between" id="dns-status">
+          <div class="grow"><h3 id="dns-title"></h3><p id="dns-detail" aria-live="polite"></p></div>
+          <button class="secondary" id="dns-stop" hidden>Disconnect DNS</button>
+        </div>
+        <div class="between dns-head"><h3>Saved DNS servers</h3><button class="secondary" id="dns-add"><i data-icon="plus"></i>Add DNS</button></div>
+        <div id="dns-list" class="list"></div>
+        <p class="note">On its own, a DNS changes only name lookups. Your IP address stays the same and traffic is not encrypted. It stops when KadooBerry closes.</p>
+      </section>
+
       <section id="settings" hidden>
         <div class="panel appearance">
           <h3><i data-icon="palette"></i>Appearance</h3>
@@ -343,7 +354,7 @@
           </summary>
           <div class="preference-body">
             <form id="port-form">
-            <div class="tools"><label for="dns">DNS server</label><input id="dns" required></div>
+            <div class="tools"><label for="dns">DNS server inside the VPN</label><input id="dns" required></div>
             <div class="tools"><label for="method">Latency test</label><select id="method"><option value="tcp">TCP connection</option><option value="url">URL through server</option></select></div>
             <div class="tools"><label for="url">Test URL</label><input id="url" type="url" required></div>
             <label class="tools switch"><input type="checkbox" id="ipv6">Enable IPv6</label>
@@ -394,9 +405,23 @@
   <dialog id="import-dialog">
     <form id="import-form">
       <div class="dialog-head"><span class="medal"><i data-icon="import"></i></span><h2>Import servers</h2></div>
-      <p>Paste share links, an HTTPS subscription URL, Xray or sing-box JSON, or Clash YAML.</p>
+      <div class="segments tabs"><button type="button" data-import-mode="text">Links or file</button><button type="button" data-import-mode="proxy">Manual proxy</button></div>
+      <fieldset id="import-text">
+        <p>Paste share links, HTTP or SOCKS proxy links, an HTTPS subscription URL, Xray or sing-box JSON, or Clash YAML.</p>
+        <textarea id="source" class="wide" placeholder="One link per line" spellcheck="false" aria-label="Server configurations" required></textarea>
+      </fieldset>
+      <fieldset id="import-proxy" hidden disabled>
+        <div class="proxy-grid">
+          <label class="entry">Type<select id="proxy-type"><option value="socks5">SOCKS5</option><option value="http">HTTP</option><option value="https">HTTPS (TLS to the proxy)</option></select></label>
+          <label class="entry">Name (optional)<input id="proxy-name" maxlength="128"></label>
+          <label class="entry">Host<input id="proxy-host" maxlength="253" pattern="[^\s\/@?#%]+" title="A hostname or IP address, without http:// or a port" placeholder="192.0.2.1" spellcheck="false" autocomplete="off" required></label>
+          <label class="entry">Port<input id="proxy-port" type="number" min="1" max="65535" placeholder="1080" required></label>
+          <label class="entry">Username (optional)<input id="proxy-user" spellcheck="false" autocomplete="off"></label>
+          <label class="entry">Password (optional)<input id="proxy-pass" type="password" autocomplete="off"></label>
+        </div>
+        <p class="note" id="proxy-hint"></p>
+      </fieldset>
       <input class="wide" id="group" maxlength="128" placeholder="Group name (optional)" aria-label="Group name">
-      <textarea id="source" placeholder="One link per line" spellcheck="false" aria-label="Server configurations" required></textarea>
       <input type="file" id="file" hidden accept=".txt,.json,.conf,.yaml,.yml">
       <p id="import-error" class="error" role="alert"></p>
       <div class="tools">

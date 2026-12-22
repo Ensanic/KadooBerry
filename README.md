@@ -41,7 +41,15 @@ Dismiss the banner to skip that version. You can still check manually in **About
 3. Choose **TUN** to route device traffic, or **Local proxy** for apps you configure to use the HTTP or SOCKS proxy.
 4. Select **Connect**. The dashboard shows the active server, session time and traffic. Pause stops the tunnel, so traffic can go directly until you resume.
 
-Supported imports include VLESS, VMess, Trojan, Shadowsocks, SOCKS, Hysteria 2 and WireGuard links, plus supported entries in Clash YAML, Xray JSON and sing-box JSON.
+Supported imports include VLESS, VMess, Trojan, Shadowsocks, HTTP, SOCKS, Hysteria 2 and WireGuard links, plus supported entries in Clash YAML, Xray JSON and sing-box JSON.
+
+### Connect through an HTTP or SOCKS proxy
+
+Paste a link such as `http://user:password@host:8080`, `https://host:443` or `socks5://user:password@host:1080`, or choose **Import → Manual proxy** and fill in the address. An `https://` address with a path is read as a subscription. The proxy then works like any other server, in TUN or Local proxy mode.
+
+- HTTP proxies carry TCP only. SOCKS5 carries UDP when the proxy allows it.
+- Only HTTPS proxies encrypt the connection to the proxy itself.
+- If the proxy is an app on the same device, exclude that app from the tunnel in **Split**. Otherwise its own traffic loops back into TUN.
 
 ### Proxy access
 

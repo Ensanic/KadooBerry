@@ -6,6 +6,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -20,6 +21,7 @@ enum class Tab(val icon: ImageVector) {
     Home(Icons.Outlined.Home),
     Servers(Icons.Outlined.Dns),
     Split(Icons.Outlined.AccountTree),
+    DNS(Icons.Outlined.Language),
     Settings(Icons.Outlined.Settings),
 }
 

@@ -94,7 +94,7 @@ function info(name, detail) {
 }
 let model, draft, catalog = [], runningApps = [], page = "home", locked = false, toastTimer;
 const delays = new Map(), pending = new Set();
-const titles = {home:"Home",servers:"Servers",split:"Split tunneling",settings:"Settings",log:"Activity"};
+const titles = {home:"Home",servers:"Servers",split:"Split tunneling",resolver:"DNS",settings:"Settings",log:"Activity"};
 const osDark = matchMedia("(prefers-color-scheme: dark)");
 const isLive = () => model.status.phase === "Connected";
 const current = () => model.servers.find(s => s.id === model.selected);
@@ -123,7 +123,7 @@ async function change(kind, args = {}) {
   if (locked) return false;
   locked = true;
   const phase = {select:"Switching server", connect:"Connecting",resume:"Connecting",
-    disconnect:"Disconnecting",pause:"Pausing",configure:"Applying changes"};
+    disconnect:"Disconnecting",pause:"Pausing",configure:"Applying changes",connectDns:"Checking DNS"};
   if (phase[kind] && (kind!=="select" || isLive())) {
     $("side-status").textContent = phase[kind]+"…";
     setPhase(phase[kind]+"…");
@@ -226,6 +226,7 @@ function render() {
   if (page === "servers") listServers();
   if (page === "log") activityView();
   if (page === "split") renderSplit();
+  if (page === "resolver") renderDns();
 }
 
 function go(next) {
@@ -251,10 +252,36 @@ function go(next) {
 }
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go));
 
-function openImport() {
+function importMode(mode) {
+  const manual = mode === "proxy";
+  for (const [id, on] of [["import-text",!manual],["import-proxy",manual]]) {
+    $(id).hidden = $(id).disabled = !on;
+  }
+  $("open-file").hidden = manual;
   $("import-error").textContent = "";
+  pressed("[data-import-mode]","importMode",mode);
+  $(manual ? "proxy-host" : "source").focus();
+}
+document.querySelectorAll("[data-import-mode]").forEach(b=>b.onclick=()=>importMode(b.dataset.importMode));
+function proxyHint() {
+  const type = $("proxy-type").value;
+  $("proxy-port").placeholder = {socks5:"1080",http:"8080",https:"443"}[type];
+  $("proxy-hint").textContent = type === "socks5" ?
+    "SOCKS5 does not encrypt traffic to the proxy. Games and calls need a proxy that supports UDP." :
+    (type === "http" ? "HTTP does not encrypt traffic to the proxy. " : "")+"HTTP proxies carry TCP only, so games and calls that need UDP will not work.";
+}
+$("proxy-type").onchange = proxyHint;
+proxyHint();
+function proxyLink() {
+  const enc = encodeURIComponent, value = id=>$(id).value;
+  const host = value("proxy-host").trim().replace(/^\[|\]$/g,"");
+  const auth = value("proxy-user") || value("proxy-pass") ? enc(value("proxy-user"))+":"+enc(value("proxy-pass"))+"@" : "";
+  return value("proxy-type")+"://"+auth+(host.includes(":")?"["+host+"]":host)+":"+Number(value("proxy-port"))+"#"+enc(value("proxy-name").trim());
+}
+
+function openImport() {
   $("import-dialog").showModal();
-  $("source").focus();
+  importMode("text");
 }
 document.querySelectorAll("[data-import]").forEach(b=>b.onclick=openImport);
 $("open-file").onclick = ()=>$("file").click();
@@ -267,10 +294,10 @@ $("file").onchange = async e=>{
   } catch(e) { $("import-error").textContent=String(e); }
 };
 $("cancel-import").onclick=()=>$("import-dialog").close();
-$("import-dialog").onclose=()=>{ $("source").value=""; $("file").value=""; $("group").value=""; };
+$("import-dialog").onclose=()=>{ $("import-form").reset(); proxyHint(); };
 $("import-form").onsubmit=async e=>{
   e.preventDefault();
-  if (await change("import",{text:$("source").value,group:$("group").value})) $("import-dialog").close();
+  if (await change("import",{text:$("import-proxy").disabled ? $("source").value : proxyLink(),group:$("group").value})) $("import-dialog").close();
 };
 
 let favorites=false, batch=false;
@@ -437,6 +464,8 @@ $("port-form").onsubmit=async e=>{
     delays.clear();notice("Network settings saved");
   }
 };
+$("dns-add").onclick=()=>dnsEditor();
+$("dns-stop").onclick=()=>change("disconnectDns");
 for (const key of ["autoConnect","login","tray"]) $(key).onchange=()=>configure({[key]:$(key).checked});
 $("timer").onchange=()=>configure({timer:Number($("timer").value)});
 
@@ -642,7 +671,8 @@ async function watch() {
     try {
       const status=await call("status");
       if(prior===model && !locked) {
-        const changed=status.phase!==model.status.phase;
+        const changed=status.phase!==model.status.phase || JSON.stringify(status.dns)!==JSON.stringify(model.dns);
+        model.dns=status.dns;
         model.status=status;
         model.budget=status.budget;
         if(status.revision!==model.revision || status.selected!==model.selected){
