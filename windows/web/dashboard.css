@@ -150,3 +150,4 @@
 .release-notes pre code {background:none;border:0;padding:0}
 .release-notes blockquote {border-inline-start:3px solid var(--line-strong);padding-inline-start:12px}
 .release-notes hr {width:100%;border:0;border-top:1px solid var(--line)}
+#apps-tun {white-space:nowrap;flex-shrink:0}

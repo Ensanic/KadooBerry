@@ -3,10 +3,13 @@
 mod dns;
 mod engine;
 mod features;
+mod killswitch;
 mod leak;
 mod logs;
 mod presence;
 mod profile;
+mod recovery;
+mod session;
 mod storage;
 mod subscriptions;
 mod system;
@@ -34,6 +37,12 @@ struct Desktop {
     resolver_id: Option<String>,
     discord: presence::Presence,
     timeline: features::Timeline,
+    /// Holds back everything but the tunnel while Kill Switch protects a session.
+    lock: Option<killswitch::Lock>,
+    health: recovery::Health,
+    recovery: Option<recovery::Recovery>,
+    /// The session has been up since the user started it, so losing it is worth acting on.
+    live: bool,
     revision: u64,
     /// The addresses last seen without the VPN, to recognize them in a leak test.
     regular_ips: Vec<leak::PublicIp>,
@@ -124,7 +133,9 @@ enum Request {
         verdict: Result<u64, String>,
     },
     DisconnectDns,
-    Discord { settings: presence::Settings },
+    Discord {
+        settings: presence::Settings,
+    },
     DiscordPreview,
     Configure {
         preferences: Preferences,
@@ -185,38 +196,9 @@ impl Desktop {
         val
     }
 
-    fn start(&mut self) -> Result<(), String> {
-        let server_id = self.profile.current()?.id.clone();
-        if self.profile.preferences.tun {
-            if !system::admin() {
-                system::elevated_start("--connect")?;
-                self.app.exit(0);
-                return Ok(());
-            }
-            // Inside the VPN, its own DNS setting takes over.
-            self.stop_dns();
-        }
-        let res = self.engine.start(
-            &self.folder,
-            self.profile.current()?,
-            &self.profile.preferences,
-        );
-        self.profile
-            .health
-            .entry(server_id)
-            .or_default()
-            .record_connect(res.is_ok());
-        let _ = storage::save(&self.folder, &self.profile);
-        match &res {
-            Ok(()) => self.record_timeline("connected", "Session started"),
-            Err(e) => self.record_timeline("error", e),
-        }
-        res
-    }
-
     /// A TUN session handles the whole device's DNS. A local proxy leaves it alone.
     fn vpn_owns_dns(&self) -> bool {
-        self.profile.preferences.tun && (self.engine.running() || self.engine.paused())
+        self.profile.preferences.tun && (self.in_session() || self.lock.is_some())
     }
 
     fn find_dns(&self, id: &str) -> Result<dns::DnsServer, String> {
@@ -252,7 +234,11 @@ impl Desktop {
             return Err("Disconnect the VPN to use this DNS on its own.".into());
         }
         if cfg!(target_os = "windows") && !system::admin() {
-            let proxy = if self.engine.running() { " --connect" } else { "" };
+            let proxy = if self.engine.running() {
+                " --connect"
+            } else {
+                ""
+            };
             system::elevated_start(&format!("--dns={id}{proxy}"))?;
             self.app.exit(0);
             return Ok(());
@@ -290,7 +276,7 @@ impl Desktop {
     }
 
     fn execute(&mut self, request: Request) -> Result<Value, String> {
-        let status = self.engine.status();
+        let status = self.session_status();
         let mut added = 0;
         match request {
             Request::Status => {
@@ -307,7 +293,9 @@ impl Desktop {
             }
             Request::Log { clear } => return Ok(json!(self.engine.log(clear))),
             Request::Load => {}
-            Request::DiscordPreview => return Ok(self.discord.preview(&self.profile, &self.engine)),
+            Request::DiscordPreview => {
+                return Ok(self.discord.preview(&self.profile, &self.engine))
+            }
             Request::SaveDns { dns } => {
                 let mut next = self.profile.clone();
                 let address = dns.address.trim().to_owned();
@@ -320,7 +308,9 @@ impl Desktop {
                 let id = dns.id.clone();
                 dns::upsert(&mut next.preferences.dns_servers, dns)?;
                 // Keep the VPN on the entry it was set to, if the new address allows that.
-                if previous.as_ref() == Some(&next.preferences.dns) && next.preferences.dns != address {
+                if previous.as_ref() == Some(&next.preferences.dns)
+                    && next.preferences.dns != address
+                {
                     if let Some(edited) = next.preferences.dns_servers.iter().find(|d| d.id == id) {
                         if edited.vpn_block(next.preferences.ipv6).is_none() {
                             next.preferences.dns = edited.address.clone();
@@ -338,6 +328,7 @@ impl Desktop {
             Request::ConnectDns { id, leave_vpn } => {
                 if leave_vpn && self.vpn_owns_dns() {
                     self.engine.stop(false);
+                    self.settle();
                     self.record_timeline("disconnected", "Disconnected to use DNS on its own");
                 }
                 self.start_dns(&id)?;
@@ -363,8 +354,8 @@ impl Desktop {
             }
             Request::DisconnectDns => self.stop_dns(),
             Request::Discord { settings } => {
-                let mut next=self.profile.clone();
-                next.discord=settings;
+                let mut next = self.profile.clone();
+                next.discord = settings;
                 self.commit(next)?;
             }
             Request::Connect | Request::Resume => {
@@ -497,7 +488,7 @@ impl Desktop {
                 added = import.apply(&mut next)?;
                 if self.profile.selected.is_some()
                     && self.profile.selected != next.selected
-                    && (self.engine.running() || status["phase"] == "Paused")
+                    && self.in_session()
                 {
                     return Err("Disconnect before replacing the active server.".into());
                 }
@@ -551,7 +542,7 @@ impl Desktop {
                 next.usage.remove(&group);
                 next.servers.retain(|s| s.group != group);
                 if next.current().is_err() {
-                    if self.engine.running() || status["phase"] == "Paused" {
+                    if self.in_session() {
                         return Err("Disconnect before removing the active server.".into());
                     }
                     next.selected = next.servers.first().map(|s| s.id.clone());
@@ -575,9 +566,7 @@ impl Desktop {
             }
             Request::Remove { id } => {
                 let mut next = self.profile.clone();
-                if next.selected.as_ref() == Some(&id)
-                    && (self.engine.running() || status["phase"] == "Paused")
-                {
+                if next.selected.as_ref() == Some(&id) && self.in_session() {
                     return Err("Disconnect before deleting the active server.".into());
                 }
                 next.servers.retain(|s| s.id != id);
@@ -624,6 +613,9 @@ impl Desktop {
                     || previous.ultra_low_usage != preferences.ultra_low_usage
                     || previous.system_proxy != preferences.system_proxy
                     || previous.rules != preferences.rules;
+                if previous.kill_switch != preferences.kill_switch {
+                    self.switch_lock(preferences.kill_switch)?;
+                }
                 next.preferences = preferences;
                 self.commit(next)?;
                 if restart && self.engine.running() {
@@ -632,7 +624,9 @@ impl Desktop {
                 }
             }
         }
+        self.settle();
         self.discord.sync(&self.profile, &self.engine);
+        let status = self.session_status();
         let dns = self.dns_state();
         let profile = &self.profile;
         let servers: Vec<_> = profile
@@ -652,7 +646,7 @@ impl Desktop {
             "usage":profile.usage,
             "servers":servers, "selected":profile.selected, "preferences":profile.preferences,
             "discord":profile.discord, "dns":dns,
-            "status":self.engine.status(), "added":added, "revision":self.revision,
+            "status":status, "added":added, "revision":self.revision,
             "budget":profile.selected.as_ref().and_then(|id|profile.budgets.get(id))
         }))
     }
@@ -688,6 +682,9 @@ async fn dispatch(request: Request, state: State<'_, Shared>) -> Result<Value, S
                     let prefs = &client.profile.preferences;
                     if client.engine.paused() && prefs.tun {
                         return Err("Resume or disconnect the VPN first.".into());
+                    }
+                    if client.recovery.is_some() && prefs.tun {
+                        return Err("Wait for the VPN to reconnect, or disconnect it first.".into());
                     }
                     if client.engine.running() && prefs.tun {
                         Some((
@@ -853,7 +850,7 @@ fn list_budgets(state: State<'_, Shared>) -> Result<Value, String> {
 #[tauri::command]
 fn widget_state(state: State<'_, Shared>) -> Result<Value, String> {
     let mut client = state.lock().map_err(|_| "Session unavailable.")?;
-    let status = client.engine.status();
+    let status = client.session_status();
     let (up_bps, down_bps) = client.engine.last_bps();
     let server = client.profile.current().ok().cloned();
     let budget_pct = server
@@ -863,6 +860,7 @@ fn widget_state(state: State<'_, Shared>) -> Result<Value, String> {
         .map(|b| b.percent());
     Ok(json!({
         "phase": status["phase"],
+        "blocked": status["blocked"],
         "elapsed": status["elapsed"],
         "resumeAtMs": status["resumeAtMs"],
         "pauseRemainingSec": status["pauseRemainingSec"],
@@ -980,7 +978,12 @@ async fn public_ip(state: State<'_, Shared>) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let tunnel = {
             let client = shared.lock().map_err(|_| "Session unavailable.")?;
-            client.engine.tunnel()
+            let tunnel = client.engine.tunnel();
+            // Asking directly would go around the Kill Switch, or fail because of it.
+            if tunnel.is_none() && (client.engine.recovering || client.holding_back()) {
+                return Err("The VPN is down at the moment.".into());
+            }
+            tunnel
         };
         let found = leak::public_ip(tunnel.as_ref())?;
         if tunnel.is_none() {
@@ -1019,10 +1022,7 @@ async fn start_leak_test(state: State<'_, Shared>) -> Result<String, String> {
         }
         let test = leak::Test::new(tunnel, regular)?;
         let url = test.url();
-        shared
-            .lock()
-            .map_err(|_| "Session unavailable.")?
-            .leak_test = Some(test);
+        shared.lock().map_err(|_| "Session unavailable.")?.leak_test = Some(test);
         system::browse(&url);
         Ok(url)
     })
@@ -1132,6 +1132,10 @@ fn main() {
                 resolver_id: None,
                 discord: presence::Presence::new(),
                 timeline: features::Timeline::default(),
+                lock: None,
+                health: recovery::Health::new(Instant::now()),
+                recovery: None,
+                live: false,
                 revision: 0,
                 regular_ips: Vec::new(),
                 leak_test: None,
@@ -1197,6 +1201,7 @@ fn main() {
                 if let Ok(mut client) = state.lock() {
                     client.resolver.stop(false);
                     client.engine.stop(false);
+                    client.lock = None;
                 };
             }
         });

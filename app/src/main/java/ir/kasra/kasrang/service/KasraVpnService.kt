@@ -105,8 +105,10 @@ class KasraVpnService : VpnService() {
         CoreManager.start(this, server, settings, ConnMode.TUN, pfd)
     }
 
-    private fun stopTunnel() {
+    /** While held, the open interface still takes in all traffic, but nothing forwards it. */
+    private fun stopTunnel(hold: Boolean) {
         CoreManager.stop()
+        if (hold) return
         val pfd = vpnInterface
         vpnInterface = null
         runCatching { pfd?.close() }

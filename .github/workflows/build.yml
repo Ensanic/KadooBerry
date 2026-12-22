@@ -95,6 +95,9 @@ jobs:
           restore-keys: kasrang-${{ runner.os }}-${{ hashFiles('windows/Cargo.lock') }}-
       - name: Compile Rust, run tests and build both installers
         shell: pwsh
+        env:
+          # The runner is thrown away, so the Kill Switch test may change its firewall.
+          KADOOBERRY_TEST_LOCK: 1
         run: ./windows/package.ps1
       - name: Test silent installation
         shell: pwsh

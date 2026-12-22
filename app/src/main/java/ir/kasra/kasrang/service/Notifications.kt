@@ -105,7 +105,7 @@ object Notifications {
         val builder = base(context)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentTitle(tr("$label · ${session.phase.title}"))
-            .setContentText(session.server?.name)
+            .setContentText(if (session.phase == Phase.Blocked) tr("Kill Switch is holding traffic back.") else session.server?.name)
         fun action(title: String, command: String) {
             val intent = ConnectionController.command(context, mode, command)
             builder.addAction(0, tr(title), PendingIntent.getService(context, 1, intent, PendingIntent.FLAG_IMMUTABLE))
@@ -116,6 +116,7 @@ object Notifications {
                 action("Pause", ConnectionController.PAUSE)
             }
             Phase.Paused -> action("Resume", ConnectionController.RESUME)
+            Phase.Blocked -> action("Connect", ConnectionController.CONNECT)
             else -> Unit
         }
         if (session.phase != Phase.Disconnecting) action("Disconnect", ConnectionController.DISCONNECT)

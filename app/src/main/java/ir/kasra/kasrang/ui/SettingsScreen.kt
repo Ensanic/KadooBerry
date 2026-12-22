@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Router
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -80,6 +81,7 @@ fun SettingsScreen(
     onMessage: (String) -> Unit,
     onLog: () -> Unit,
     onAbout: () -> Unit,
+    onAppLock: (Boolean) -> Unit,
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
@@ -132,6 +134,22 @@ fun SettingsScreen(
             ) { s.updateTimer(minutes[it]) }
             Spacer(Modifier.height(12.dp))
             Text("The timer resets when you connect or resume. Traffic may go directly when it ends.",
+                color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
+        }
+        SettingsGroup(Icons.Outlined.Shield, "Connection protection",
+            "Kill Switch ${if (s.killSwitch) "on" else "off"} · Auto Reconnect ${if (s.autoReconnect) "on" else "off"}") {
+            ToggleRow("Kill Switch",
+                "If the VPN drops in TUN mode, holds back traffic until it returns or you disconnect. Apps that skip the VPN stay online.",
+                s.killSwitch) {
+                s.updateKillSwitch(it)
+                if (!it && ConnectionController.session.phase == Phase.Blocked)
+                    ConnectionController.control(context, ConnectionController.DISCONNECT)
+            }
+            ToggleRow("Auto Reconnect",
+                "Checks that the server still answers and connects again if it stops. Ultra Low Usage pauses the checks.",
+                s.autoReconnect) { s.updateAutoReconnect(it) }
+            Spacer(Modifier.height(12.dp))
+            Text("To block traffic even when KadooBerry is not running, turn on Always-on VPN under Android controls.",
                 color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
         }
         val refresh = if (s.subAutoRefreshHours == 0) "Manual refresh" else "Refresh every ${s.subAutoRefreshHours} h"
@@ -326,6 +344,8 @@ fun SettingsScreen(
         }
         SettingsGroup(Icons.Outlined.Lock, "Backups & security",
             if (s.encryptServers) "Saved servers are encrypted" else "Saved servers are unencrypted") {
+            ToggleRow("App lock", "Ask for your fingerprint, face or screen lock when you open KadooBerry.",
+                s.appLock, onChange = onAppLock)
             ToggleRow(t("encrypt"), t("encrypt_desc"), s.encryptServers) { v ->
                 s.updateEncryptServers(v)
                 scope.launch {

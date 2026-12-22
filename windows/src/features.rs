@@ -841,10 +841,7 @@ mod tests {
         let exported = export_backup("secret123", &p).unwrap();
         let restored = import_backup("secret123", &exported).unwrap();
         assert_eq!(restored.preferences.dns, "9.9.9.9");
-        assert_eq!(
-            restored.preferences.dns_servers,
-            p.preferences.dns_servers
-        );
+        assert_eq!(restored.preferences.dns_servers, p.preferences.dns_servers);
         assert!(import_backup("wrongpass", &exported).is_err());
     }
 

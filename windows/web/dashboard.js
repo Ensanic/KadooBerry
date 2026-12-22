@@ -239,7 +239,7 @@ function backupDialog(restore){
     if(restore){
       const f=file.files[0];
       if(!f)throw Error("Select an encrypted backup.");
-      if(isLive()||model.status.phase==="Paused")throw Error("Disconnect before restoring.");
+      if(isLive()||["Paused","Reconnecting"].includes(model.status.phase))throw Error("Disconnect before restoring.");
       if(await ask("Replace current data with this backup?","Replace"))await submit("importBackup",{data:await f.text(),password:password.value},"Backup restored");
     }else{
       if(password.value!==repeat.value)throw Error("Passwords don’t match.");
@@ -403,12 +403,15 @@ async function checkUpdates(){
 let addressKey, addressRequest=0;
 const countryName=code=>i18n.country(code,catalog.find(c=>c.code===code)?.name||code);
 function renderAddress(){
-  const live=isLive(), key=live?"vpn "+model.selected:"regular";
+  const live=isLive(), down=!live&&(model.status.blocked||model.status.phase==="Reconnecting");
+  const key=live?"vpn "+model.selected:down?"down":"regular";
   $("leak-test").disabled=!live||locked;
   $("leak-test").title=live?"":"Connect to a server first";
   if(locked||key===addressKey)return;
   addressKey=key;
-  if(model.preferences.ultraLowUsage)showAddress("Not checked");
+  $("ip-refresh").disabled=down;
+  if(down){addressRequest++;showAddress("Not connected");}
+  else if(model.preferences.ultraLowUsage)showAddress("Not checked");
   else lookUpAddress();
 }
 function showAddressCountry(){

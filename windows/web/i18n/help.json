@@ -65,6 +65,20 @@
  },
  {
   "for": [
+   "Kill Switch"
+  ],
+  "en": "If the VPN drops by itself, your real IP address could show. Kill Switch stops the internet until the VPN is back. It works in TUN mode, and Pause or Disconnect lifts it.",
+  "fa": "اگر VPN ناگهان قطع شود، ممکن است IP اصلی‌تان دیده شود. Kill Switch اینترنت را می‌بندد تا VPN دوباره وصل شود. فقط در حالت TUN کار می‌کند و با «توقف موقت» یا «قطع اتصال» برداشته می‌شود."
+ },
+ {
+  "for": [
+   "Auto Reconnect"
+  ],
+  "en": "Brings the VPN back by itself after a drop. If automatic failover is on too, it tries your other servers after two failed attempts.",
+  "fa": "اگر اتصال بیفتد، خودش دوباره وصل می‌شود. اگر «تعویض خودکار سرور» هم روشن باشد، بعد از دو تلاش ناموفق سراغ سرورهای دیگر می‌رود."
+ },
+ {
+  "for": [
    "Switch servers if the connection drops",
    "Automatic failover"
   ],
@@ -167,6 +181,13 @@
   ],
   "en": "One file with your servers, subscriptions and rules, locked with your password. If you forget the password, nobody can open the file.",
   "fa": "یک فایل شامل سرورها، اشتراک‌ها و قوانین شما که با رمز خودتان قفل می‌شود. اگر رمز را فراموش کنید، هیچ‌کس نمی‌تواند فایل را باز کند."
+ },
+ {
+  "for": [
+   "App lock"
+  ],
+  "en": "Keeps others who use your phone out of your servers and settings. The VPN keeps working while the app is locked. It needs a screen lock on the phone.",
+  "fa": "نمی‌گذارد کسی که گوشی‌تان دستش است سرورها و تنظیمات را ببیند. وقتی برنامه قفل است، VPN به کارش ادامه می‌دهد. گوشی باید قفل صفحه داشته باشد."
  },
  {
   "for": [

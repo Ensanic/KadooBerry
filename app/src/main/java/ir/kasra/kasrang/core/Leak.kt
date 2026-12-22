@@ -113,22 +113,36 @@ class Tunnel(
         }
     }
 
-    fun get(url: URL): String {
+    private fun <T> request(url: URL, read: (status: Int?, body: InputStream) -> T): T {
         val host = url.host.trim('[', ']')
-        connect(host, 443).use { plain ->
+        val port = if (url.port > 0) url.port else url.defaultPort
+        fun ask(socket: Socket): T {
+            // HTTP/1.0 keeps the server from splitting its answer into chunks.
+            socket.getOutputStream().write(("GET ${url.file.ifEmpty { "/" }} HTTP/1.0\r\nHost: ${url.authority}\r\n" +
+                "User-Agent: KadooBerry\r\nAccept: */*\r\nConnection: close\r\n\r\n").toByteArray())
+            val input = BufferedInputStream(socket.getInputStream())
+            return read(input.head().firstOrNull().orEmpty().split(' ').getOrNull(1)?.toIntOrNull(), input)
+        }
+        return connect(host, port).use { plain ->
+            if (url.protocol != "https") return@use ask(plain)
             val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-            (factory.createSocket(plain, host, 443, true) as SSLSocket).use { socket ->
+            (factory.createSocket(plain, host, port, true) as SSLSocket).use { socket ->
                 socket.sslParameters = socket.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
                 socket.startHandshake()
-                // HTTP/1.0 keeps the server from splitting its answer into chunks.
-                socket.outputStream.write(("GET ${url.file} HTTP/1.0\r\nHost: ${url.host}\r\n" +
-                    "User-Agent: KadooBerry\r\nAccept: */*\r\nConnection: close\r\n\r\n").toByteArray())
-                val input = BufferedInputStream(socket.inputStream)
-                if (input.head().firstOrNull().orEmpty().split(' ').getOrNull(1) != "200") throw IOException("No answer")
-                return input.text()
+                ask(socket)
             }
         }
     }
+
+    fun get(url: URL): String = request(url) { status, body ->
+        if (status != 200) throw IOException("No answer")
+        body.text()
+    }
+
+    /** Whether the VPN server still passes traffic on. */
+    fun works(url: String): Boolean = runCatching {
+        request(URL(url)) { status, _ -> status in 200..399 }
+    }.getOrDefault(false)
 }
 
 data class PublicIp(val address: InetAddress, /** ISO code, if the service knows it. */ val country: String?) {

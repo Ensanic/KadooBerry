@@ -136,6 +136,13 @@ class Settings(context: Context) {
         private set
     var autoFailover by mutableStateOf(prefs.getBoolean("autoFailover", false))
         private set
+    var autoReconnect by mutableStateOf(prefs.getBoolean("autoReconnect", true))
+        private set
+    var killSwitch by mutableStateOf(prefs.getBoolean("killSwitch", false))
+        private set
+    /** Belongs to this device, so backups leave it out. */
+    var appLock by mutableStateOf(prefs.getBoolean("appLock", false))
+        private set
     var subAutoRefreshHours by mutableStateOf(prefs.getInt("subAutoRefreshHours", 0))
         private set
     var lastSubAutoRefreshMs by mutableStateOf(prefs.getLong("lastSubAutoRefreshMs", 0L))
@@ -200,6 +207,9 @@ class Settings(context: Context) {
     fun updateUltraLowUsage(v: Boolean) { ultraLowUsage = v; prefs.edit().putBoolean("ultraLowUsage", v).apply() }
     fun updateBlockAds(v: Boolean) { blockAds = v; prefs.edit().putBoolean("blockAds", v).apply() }
     fun updateAutoFailover(v: Boolean) { autoFailover = v; prefs.edit().putBoolean("autoFailover", v).apply() }
+    fun updateAutoReconnect(v: Boolean) { autoReconnect = v; prefs.edit().putBoolean("autoReconnect", v).apply() }
+    fun updateKillSwitch(v: Boolean) { killSwitch = v; prefs.edit().putBoolean("killSwitch", v).apply() }
+    fun updateAppLock(v: Boolean) { appLock = v; prefs.edit().putBoolean("appLock", v).apply() }
     fun updateSubAutoRefreshHours(hours: Int) {
         require(hours in listOf(0, 6, 12, 24)) { "Use 0, 6, 12, or 24 hours." }
         subAutoRefreshHours = hours

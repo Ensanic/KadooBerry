@@ -17,6 +17,10 @@ enum class Phase(val title: String) {
     Idle("Disconnected"), Connecting("Connecting"), Switching("Switching server"),
     Connected("Connected"), Pausing("Pausing"), Paused("Paused"),
     Disconnecting("Disconnecting"), Failed("Connection failed"),
+    /** The connection was lost and is being brought back. */
+    Reconnecting("Reconnecting"),
+    /** The connection is gone, and Kill Switch keeps traffic from going around it. */
+    Blocked("Traffic blocked"),
 }
 
 data class Session(
@@ -28,7 +32,9 @@ data class Session(
 ) {
     val busy get() = phase == Phase.Connecting || phase == Phase.Switching ||
         phase == Phase.Disconnecting || phase == Phase.Pausing
-    val active get() = phase == Phase.Connected || phase == Phase.Paused || busy
+    /** The user wants to be connected, whether or not that works at the moment. */
+    val wanted get() = phase == Phase.Connected || phase == Phase.Reconnecting || phase == Phase.Blocked
+    val active get() = wanted || phase == Phase.Paused || busy
 }
 
 object ConnectionController {
@@ -54,7 +60,7 @@ object ConnectionController {
         val app = context.applicationContext as KasraApp
         if (session.busy) return null
         if (mode == ConnMode.TUN) VpnService.prepare(context)?.let { return it }
-        val phase = if (session.phase == Phase.Connected) Phase.Switching else Phase.Connecting
+        val phase = if (session.wanted) Phase.Switching else Phase.Connecting
         val before = session
         try {
             ContextCompat.startForegroundService(

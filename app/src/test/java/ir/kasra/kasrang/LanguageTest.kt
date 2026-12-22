@@ -145,6 +145,26 @@ class LanguageTest {
         capture("fa-scanner")
     }
 
+    @Test fun persianProtection() {
+        val server = testServer("Berlin")
+        compose.runOnIdle {
+            app.applyLanguage(AppLanguage.FA)
+            app.state.servers.add(server)
+            app.state.select(server)
+        }
+        compose.onNodeWithText("تنظیمات").performClick()
+        compose.onNodeWithText(Language.tr("Connection protection")).performScrollTo().performClick()
+        compose.onNodeWithText("Kill Switch").performScrollTo().performClick().assertIsOn()
+        capture("fa-protection")
+        compose.onNodeWithText("خانه").performClick()
+        compose.runOnIdle { ConnectionController.session = Session(Phase.Reconnecting, server, ConnMode.TUN) }
+        compose.onNodeWithText("در حال اتصال دوباره").assertIsDisplayed()
+        capture("fa-reconnecting")
+        compose.runOnIdle { ConnectionController.session = Session(Phase.Blocked, server, ConnMode.TUN) }
+        compose.onNodeWithText("اینترنت بسته است").assertIsDisplayed()
+        capture("fa-blocked")
+    }
+
     @Test fun everySettingHasHelp() {
         for (label in listOf("Appearance", "Language", "Connection mode", "Connect on launch", "Connect after restart",
             "Disconnect timer", "Ultra Low Usage", "Automatic failover", "Refresh subscriptions",
@@ -152,7 +172,7 @@ class LanguageTest {
             "Always-on VPN", "Proxy in TUN mode", "Share TUN proxy on LAN", "Share in Local proxy mode",
             "SOCKS5 port", "DNS server", "Block QUIC (UDP 443)", "IPv6", "Log level", "Latency tests",
             "Encrypt saved servers", "Encrypted backup", "App routing", "Bypass the VPN", "Domain routing",
-            "Block ads and trackers", "Enforce budget")) {
+            "Block ads and trackers", "Enforce budget", "Kill Switch", "Auto Reconnect", "App lock")) {
             assertNotNull(label, Language.help(label))
         }
     }

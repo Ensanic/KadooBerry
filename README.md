@@ -81,6 +81,15 @@ You can also select apps in TUN mode, enter IPv4 or IPv6 ranges, and set domain 
   <img src="docs/assets/android.png" width="22%" alt="Android session dashboard">
 </p>
 
+## Stay protected when the connection drops
+
+Open **Settings → Connection protection**.
+
+- **Kill Switch** is off by default. In TUN mode it holds back traffic if the VPN drops, until it returns or you disconnect. Pause and Disconnect lift it. On Windows and Linux your local network stays reachable, and the block ends if KadooBerry itself closes. Linux needs the `nftables` package. On Android, apps that skip the VPN stay online. To block traffic even when KadooBerry is not running, turn on Always-on VPN in Android's settings.
+- **Auto Reconnect** is on by default. It notices a stopped core or a server that no longer answers, and tries again with growing pauses. With failover on, it moves to your other servers after two attempts. Idle connections are checked with a small request to your latency test URL. Ultra Low Usage pauses these checks.
+
+On Android, **Settings → Backups & security → App lock** asks for your fingerprint, face or screen lock when you open the app.
+
 ## Discord Rich Presence
 
 On Windows and Linux, open **Settings → Discord Rich Presence**. Preview the fields and enable sharing if you want other Discord users to see your activity. The feature is off by default and requires the Discord desktop app. Choose whether to show country, recent latency, mode, elapsed time, transfer rates and a download button. Country comes from the server label. The integration never publishes the raw server label, address or credentials. Disconnecting hides the activity by default.

@@ -321,6 +321,43 @@ class ScreenTest {
         compose.onNodeWithText("Try again").assertIsDisplayed()
     }
 
+    @Test fun connectionProtectionAndItsStates() {
+        compose.runOnIdle {
+            state.servers.add(first)
+            state.select(first)
+        }
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Connection protection").performScrollTo().performClick()
+        compose.onNodeWithText("Auto Reconnect").performScrollTo().assertIsOn()
+        compose.onNodeWithText("Kill Switch").performScrollTo().assertIsOff().performClick().assertIsOn()
+        capture("protection")
+        compose.onNodeWithText("Home").performClick()
+        compose.runOnIdle { ConnectionController.session = Session(Phase.Reconnecting, first, ConnMode.TUN) }
+        compose.onNodeWithText("Reconnecting").assertIsDisplayed()
+        capture("reconnecting")
+        compose.runOnIdle { ConnectionController.session = Session(Phase.Blocked, first, ConnMode.TUN) }
+        compose.onNodeWithText("Traffic blocked").assertIsDisplayed()
+        compose.onNodeWithText("Disconnect").assertIsDisplayed()
+        capture("blocked")
+    }
+
+    @Test fun appLockHidesTheAppUntilConfirmed() {
+        val keyguard = org.robolectric.Shadows.shadowOf(
+            compose.activity.getSystemService(android.app.KeyguardManager::class.java))
+        compose.runOnIdle {
+            keyguard.setIsDeviceSecure(true)
+            state.settings.updateAppLock(true)
+            ir.kasra.kasrang.ui.AppLockState.unlocked = false
+        }
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("KadooBerry is locked").assertIsDisplayed()
+        compose.onNodeWithText("Settings").assertDoesNotExist()
+        capture("locked")
+        compose.runOnIdle { ir.kasra.kasrang.ui.AppLockState.unlocked = true }
+        compose.onNodeWithText("KadooBerry is locked").assertDoesNotExist()
+        compose.onNodeWithText("Settings").assertIsDisplayed()
+    }
+
     @Test
     @Config(qualifiers = "w320dp-h568dp-notnight-xhdpi")
     fun smallScreenScrolls() {
