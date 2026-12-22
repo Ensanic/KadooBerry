@@ -83,7 +83,7 @@ fn parse_release(body: &Value) -> Result<Update, String> {
             .as_str()
             .unwrap_or("")
             .chars()
-            .take(4096)
+            .take(32_768)
             .collect(),
         can_install: digest.is_some(),
         digest,

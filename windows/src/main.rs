@@ -870,8 +870,10 @@ fn widget_state(state: State<'_, Shared>) -> Result<Value, String> {
     }))
 }
 
+// Creating a window from a synchronous command deadlocks WebView2 on Windows and
+// leaves the new window blank, so this command must stay async.
 #[tauri::command]
-fn toggle_mini_window(show: Option<bool>, app: tauri::AppHandle) -> Result<bool, String> {
+async fn toggle_mini_window(show: Option<bool>, app: tauri::AppHandle) -> Result<bool, String> {
     system::toggle_mini_window(&app, show)
 }
 
