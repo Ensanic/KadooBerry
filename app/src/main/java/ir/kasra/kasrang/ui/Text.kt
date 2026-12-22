@@ -4,6 +4,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -55,3 +56,19 @@ internal fun Text(
         style = if (own) style.copy(textDirection = TextDirection.Ltr) else style,
     )
 }
+
+/** Styled text, such as log lines and release notes. It is shown as it is. */
+@Composable
+internal fun Text(
+    text: AnnotatedString,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    fontSize: TextUnit = TextUnit.Unspecified,
+    fontFamily: FontFamily? = null,
+    textAlign: TextAlign? = null,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    style: TextStyle = LocalTextStyle.current,
+) = androidx.compose.material3.Text(
+    text, modifier, color, fontSize, fontFamily = fontFamily, textAlign = textAlign, lineHeight = lineHeight,
+    style = if (Language.persian && !hasPersian(text.text)) style.copy(textDirection = TextDirection.Ltr) else style,
+)

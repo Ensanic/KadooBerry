@@ -1,6 +1,8 @@
 use crate::{
     dns::{self, DnsServer},
     features::{now_ms, TrafficHistory, TrafficPoint},
+    leak::Tunnel,
+    logs::{Entry, Level, Log},
     profile::{Preferences, Server, AD_BLOCK_DOMAINS, GEOIP},
     system,
 };
@@ -8,7 +10,6 @@ use serde_json::{json, Value};
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 use std::{
-    collections::VecDeque,
     fs,
     io::{BufRead, BufReader, Write},
     net::{IpAddr, Ipv4Addr, TcpListener, ToSocketAddrs},
@@ -197,7 +198,7 @@ fn config(
     }
     routes.push(json!({"type":"field","network":"tcp,udp","outboundTag":"proxy"}));
     let mut cfg = json!({
-        "log":{"loglevel":if prefs.verbose {"debug"} else {"warning"},"access":"none"},
+        "log":{"loglevel":prefs.log_level.for_core(),"access":"none"},
         "dns":{"tag":"dns-in","servers":prefs.vpn_dns(),"queryStrategy":if prefs.ipv6 {"UseIP"} else {"UseIPv4"}},
         "inbounds":inbounds,
         "outbounds":[server.outbound,{"tag":"direct","protocol":"freedom","settings":{"domainStrategy":"UseIP"}},
@@ -240,7 +241,8 @@ pub struct Engine {
     resume_at_ms: Option<u64>,
     paused: bool,
     failed: bool,
-    logs: Arc<Mutex<VecDeque<String>>>,
+    logs: Arc<Mutex<Log>>,
+    tunnel: Option<Tunnel>,
 }
 
 impl Engine {
@@ -262,7 +264,7 @@ impl Engine {
                 self.child = None;
                 self.stop(false);
                 self.failed = true;
-                self.record(format!("Core stopped ({exit})"));
+                self.report(Level::Error, format!("Core stopped ({exit})"));
             }
         }
         let phase = if self.running() {
@@ -315,16 +317,33 @@ impl Engine {
         self.history.query(range, self.ultra_low_usage)
     }
 
-    pub fn log(&self, clear: bool) -> Vec<String> {
-        let mut lines = self.logs.lock().unwrap();
+    pub fn log(&self, clear: bool) -> Vec<Entry> {
+        let mut log = self.logs.lock().unwrap();
         if clear {
-            lines.clear();
+            log.clear();
         }
-        lines.iter().cloned().collect()
+        log.entries()
     }
 
     pub fn record(&self, message: String) {
-        append(&self.logs, message);
+        self.report(Level::Info, message);
+    }
+
+    pub fn report(&self, level: Level, message: String) {
+        self.logs.lock().unwrap().app(level, message);
+    }
+
+    /// Move everything another engine logged into this log.
+    pub fn absorb(&self, other: &Engine) {
+        let entries = other.log(false);
+        other.log(true);
+        let mut log = self.logs.lock().unwrap();
+        entries.into_iter().for_each(|entry| log.push(entry));
+    }
+
+    /// The way into the running VPN for the app's own checks.
+    pub fn tunnel(&self) -> Option<Tunnel> {
+        self.tunnel.clone().filter(|_| self.running())
     }
 
     pub fn traffic(&mut self) -> (Value, u64) {
@@ -475,8 +494,13 @@ impl Engine {
         } else {
             Vec::new()
         };
-        let bytes = serde_json::to_vec(&config(server, prefs, stats_port, &addresses))
-            .map_err(|e| e.to_string())?;
+        let mut settings = config(server, prefs, stats_port, &addresses);
+        let tunnel = regular_session.then(Tunnel::new).transpose()?;
+        if let Some(tunnel) = &tunnel {
+            tunnel.add_to(&mut settings);
+        }
+        self.logs.lock().unwrap().level = prefs.log_level;
+        let bytes = serde_json::to_vec(&settings).map_err(|e| e.to_string())?;
         let mut cmd = Command::new(&exe);
         cmd.current_dir(exe.parent().unwrap())
             .env("XRAY_LOCATION_ASSET", &assets)
@@ -485,6 +509,7 @@ impl Engine {
         self.child = Some(child);
         self.exe = Some(exe);
         self.stats_port = stats_port;
+        self.tunnel = tunnel;
         self.ultra_low_usage = prefs.ultra_low_usage;
         self.last_sample = None;
         self.last_bps = (0, 0);
@@ -498,7 +523,7 @@ impl Engine {
         if regular_session && prefs.system_proxy && !prefs.tun {
             match system::SystemProxy::enable(prefs.port + 1) {
                 Ok(proxy) => self.system_proxy = Some(proxy),
-                Err(e) => self.record(format!("System proxy error: {e}")),
+                Err(e) => self.report(Level::Error, format!("System proxy error: {e}")),
             }
         }
         self.record(format!("Started {}", server.name));
@@ -595,6 +620,7 @@ impl Engine {
             self.record(if pause { "Paused" } else { "Disconnected" }.into());
         }
         self.stats_port = None;
+        self.tunnel = None;
         self.last_sample = None;
         self.last_bps = (0, 0);
         self.resume_at = None;
@@ -619,17 +645,22 @@ fn xray() -> Result<PathBuf, String> {
     Ok(exe)
 }
 
-fn append(logs: &Mutex<VecDeque<String>>, line: String) {
-    let mut lines = logs.lock().unwrap();
-    if lines.len() == 500 {
-        lines.pop_front();
-    }
-    lines.push_back(line);
+/// The version of the core that ships with this app, such as "26.11.9".
+pub fn version() -> Result<String, String> {
+    let mut cmd = Command::new(xray()?);
+    let output = configure_hidden(cmd.arg("version"), false)
+        .output()
+        .map_err(|e| e.to_string())?;
+    String::from_utf8_lossy(&output.stdout)
+        .split_whitespace()
+        .nth(1)
+        .map(str::to_owned)
+        .ok_or_else(|| "Unknown core version.".into())
 }
 
 fn read_log(
     input: impl std::io::Read + Send + 'static,
-    logs: Arc<Mutex<VecDeque<String>>>,
+    logs: Arc<Mutex<Log>>,
     ready: std::sync::mpsc::Sender<()>,
 ) {
     thread::spawn(move || {
@@ -637,7 +668,7 @@ fn read_log(
             if line.contains("core: Xray ") && line.trim_end().ends_with(" started") {
                 let _ = ready.send(());
             }
-            append(&logs, line.chars().take(1000).collect());
+            logs.lock().unwrap().core(&line);
         }
     });
 }
@@ -887,6 +918,108 @@ mod integration {
         let dns = &dns::defaults()[0];
         assert!(probe_dns(&dir, &server, &Preferences::default(), dns).is_err());
         let _ = fs::remove_dir_all(dir);
+    }
+
+    /// A new core must still accept everything that this app can write.
+    #[test]
+    fn packaged_core_accepts_every_kind_of_config() {
+        let Some(exe) = std::env::var_os("KASRANG_TEST_XRAY") else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("geoip.dat"), GEOIP).unwrap();
+        let id = "b831381d-6324-4d53-ad4f-8cda48b30811";
+        let key = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+        let reality = "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0";
+        let servers = [
+            format!("vless://{id}@example.com:443?security=reality&sni=example.org&fp=chrome&pbk={reality}&sid=01&flow=xtls-rprx-vision&type=tcp"),
+            format!("vless://{id}@example.com:443?security=tls&sni=example.org&type=ws&path=%2Fws&host=example.org"),
+            format!("vless://{id}@example.com:443?security=tls&type=grpc&serviceName=grpc"),
+            format!("vless://{id}@example.com:443?security=tls&type=xhttp&path=%2Fx"),
+            "trojan://secret@example.com:443?sni=example.org".into(),
+            "ss://YWVzLTI1Ni1nY206c2VjcmV0@example.com:8388".into(),
+            "hysteria2://secret@example.com:443?sni=example.org".into(),
+            format!("wireguard://{}@example.com:51820?publickey={}&address=10.0.0.2%2F32", key.replace('=', "%3D"), key.replace('=', "%3D")),
+            "socks5://user:pass@example.com:1080".into(),
+            "https://user:pass@example.com:443#Proxy".into(),
+        ];
+        let mut full = Preferences {
+            tun: true,
+            tun_proxy: true,
+            log_level: Level::Debug,
+            ..Default::default()
+        };
+        full.rules.countries.insert("DE".into());
+        full.rules.direct.insert("direct.invalid".into());
+        full.rules.block_ads = true;
+        full.rules.bypass_apps.insert("example.exe".into());
+        for link in &servers {
+            let server = crate::profile::parse(link)
+                .unwrap_or_else(|e| panic!("{link}: {e}"))
+                .remove(0);
+            for prefs in [&Preferences::default(), &full] {
+                let mut settings = config(&server, prefs, Some(18080), &[]);
+                Tunnel::new().unwrap().add_to(&mut settings);
+                let mut child = Command::new(&exe)
+                    .env("XRAY_LOCATION_ASSET", &dir)
+                    .args(["run", "-test", "-format", "json", "-c", "stdin:"])
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                let mut input = child.stdin.take().unwrap();
+                input.write_all(settings.to_string().as_bytes()).unwrap();
+                drop(input);
+                let output = child.wait_with_output().unwrap();
+                assert!(
+                    output.status.success(),
+                    "{link}: {}",
+                    String::from_utf8_lossy(&output.stdout)
+                );
+            }
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn own_checks_use_the_vpn_and_need_the_password() {
+        if std::env::var_os("KASRANG_TEST_XRAY").is_none() {
+            return;
+        }
+        let _ports = PORTS.lock().unwrap_or_else(|e| e.into_inner());
+        let upstream = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let server = crate::profile::parse(&format!("socks5://{}", upstream.local_addr().unwrap()))
+            .unwrap()
+            .remove(0);
+        for level in [Level::Error, Level::Debug] {
+            let mut prefs = Preferences {
+                port: probe_port().unwrap(),
+                log_level: level,
+                ..Default::default()
+            };
+            // A bypass rule must not make a check show the regular address.
+            prefs.rules.networks.insert("203.0.113.0/24".into());
+            let mut engine = Engine::default();
+            let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+            assert!(engine.tunnel().is_none());
+            engine
+                .start(&dir, &server, &prefs)
+                .unwrap_or_else(|e| panic!("{e}: {:?}", engine.log(false)));
+            let tunnel = engine.tunnel().unwrap();
+            assert!(tunnel.reaches("203.0.113.9:80"));
+            assert!(!tunnel.with_password("wrong").reaches("203.0.113.9:80"));
+            let (mut client, _) = upstream.accept().unwrap();
+            let mut hello = [0; 2];
+            client.read_exact(&mut hello).unwrap();
+            assert_eq!(hello[0], 5);
+            let detailed = engine.log(false).iter().any(|e| e.level == Level::Debug);
+            assert_eq!(detailed, level == Level::Debug, "{:?}", engine.log(false));
+            engine.stop(false);
+            assert!(engine.tunnel().is_none());
+            let _ = fs::remove_dir_all(dir);
+        }
+        assert!(version().unwrap().contains('.'));
     }
 
     #[test]

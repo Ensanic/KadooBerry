@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import ir.kasra.kasrang.core.LogLevel
 
 /** All user settings, persisted in SharedPreferences, observable by Compose. */
 class Settings(context: Context) {
@@ -123,7 +124,11 @@ class Settings(context: Context) {
         private set
     var ipv6 by mutableStateOf(prefs.getBoolean("ipv6", false))
         private set
-    var verboseLog by mutableStateOf(prefs.getBoolean("verboseLog", false))
+    /** Older versions had one switch for a detailed log. */
+    var logLevel by mutableStateOf(
+        if (!prefs.contains("logLevel") && prefs.getBoolean("verboseLog", false)) LogLevel.DEBUG
+        else LogLevel.of(prefs.getString("logLevel", null))
+    )
         private set
     var ultraLowUsage by mutableStateOf(prefs.getBoolean("ultraLowUsage", false))
         private set
@@ -180,7 +185,7 @@ class Settings(context: Context) {
     fun updateEncryptServers(v: Boolean) { encryptServers = v; prefs.edit().putBoolean("encrypt", v).apply() }
     fun updateBlockQuic(v: Boolean) { blockQuic = v; prefs.edit().putBoolean("blockQuic", v).apply() }
     fun updateIpv6(v: Boolean) { ipv6 = v; prefs.edit().putBoolean("ipv6", v).apply() }
-    fun updateVerboseLog(v: Boolean) { verboseLog = v; prefs.edit().putBoolean("verboseLog", v).apply() }
+    fun updateLogLevel(v: LogLevel) { logLevel = v; prefs.edit().putString("logLevel", v.id).apply() }
     fun updateUltraLowUsage(v: Boolean) { ultraLowUsage = v; prefs.edit().putBoolean("ultraLowUsage", v).apply() }
     fun updateBlockAds(v: Boolean) { blockAds = v; prefs.edit().putBoolean("blockAds", v).apply() }
     fun updateAutoFailover(v: Boolean) { autoFailover = v; prefs.edit().putBoolean("autoFailover", v).apply() }

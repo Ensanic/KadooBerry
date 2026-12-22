@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,7 +28,10 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -39,12 +43,18 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.kasra.kasrang.R
 import ir.kasra.kasrang.core.CoreManager
 import ir.kasra.kasrang.core.LogBus
+import ir.kasra.kasrang.core.LogEntry
+import ir.kasra.kasrang.core.LogLevel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,33 +64,63 @@ fun LogScreen(onMessage: (String) -> Unit) {
     val p = LocalPalette.current
     val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()
-    // Conflate bursts from verbose logcat while this screen is visible.
-    val lines by produceState(initialValue = emptyList<String>()) {
+    // From everything down to errors only.
+    val limits = listOf(LogLevel.DEBUG, LogLevel.INFO, LogLevel.WARNING, LogLevel.ERROR)
+    var limit by rememberSaveable { mutableIntStateOf(0) }
+    var app by rememberSaveable { mutableStateOf(true) }
+    var core by rememberSaveable { mutableStateOf(true) }
+    var query by rememberSaveable { mutableStateOf("") }
+    // Conflate bursts from detailed logs while this screen is visible.
+    val all by produceState(initialValue = emptyList<LogEntry>()) {
         LogBus.changes.collect {
-            val follow = value.isEmpty() || !listState.canScrollForward
             value = LogBus.snapshot()
-            if (follow && value.isNotEmpty()) listState.requestScrollToItem(value.lastIndex)
             delay(150)
         }
     }
-    Column(Modifier.fillMaxSize().padding(top = 18.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Raw log", Modifier.weight(1f), color = p.text, style = KasraTypography.titleMedium)
+    val lines = remember(all, limit, app, core, query) {
+        all.filter {
+            it.level <= limits[limit] && (if (it.fromCore) core else app) && it.text.contains(query.trim(), ignoreCase = true)
+        }
+    }
+    // The list still shows its previous length here, so this tells whether its end was visible.
+    val follow = !listState.canScrollForward
+    LaunchedEffect(lines) {
+        if (follow && lines.isNotEmpty()) listState.requestScrollToItem(lines.lastIndex)
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("KadooBerry", app) { app = !app }
+            Chip("Xray", core) { core = !core }
+            Spacer(Modifier.weight(1f))
             ToolbarButton(Icons.Filled.ContentCopy, t("copy")) {
-                clipboard.setText(AnnotatedString(LogBus.dump()))
+                clipboard.setText(AnnotatedString(lines.joinToString("\n")))
                 onMessage("Log copied")
             }
             ToolbarButton(Icons.Filled.Delete, t("clear")) { LogBus.clear() }
         }
-        Spacer(Modifier.height(18.dp))
+        SegmentedControl(listOf("All", "Info", "Warnings", "Errors"), limit,
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { limit = it }
+        SearchField(query, { query = it }, "Search the log")
         Box(
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().weight(1f)
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().weight(1f)
                 .panel(p, Corners.card).padding(16.dp),
         ) {
-            if (lines.isEmpty()) Text("No log entries yet", color = p.muted)
+            if (lines.isEmpty()) Text(if (all.isEmpty()) "No log entries yet" else "No entries match these filters", color = p.muted)
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 items(lines) { line ->
-                    Text(line, color = p.text, fontSize = 12.sp, fontFamily = JetBrainsMono, lineHeight = 18.sp, translate = false)
+                    val tint = when (line.level) {
+                        LogLevel.ERROR -> p.danger
+                        LogLevel.WARNING -> p.warning
+                        LogLevel.INFO -> p.accent
+                        LogLevel.DEBUG -> p.muted
+                    }
+                    Text(buildAnnotatedString {
+                        withStyle(SpanStyle(color = p.muted)) { append(line.time) }
+                        withStyle(SpanStyle(color = tint)) { append(" ${line.level.id} ") }
+                        append(line.text)
+                    }, color = p.text, fontSize = 12.sp, fontFamily = JetBrainsMono, lineHeight = 18.sp,
+                        textAlign = TextAlign.Left)
                 }
             }
         }

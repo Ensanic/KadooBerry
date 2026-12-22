@@ -311,6 +311,99 @@ async function checkUpdates(){
   }catch{area.replaceChildren(node("p","","Couldn’t read GitHub Releases. Check your connection and repository access."));}
 }
 
+// The address others see. Looked up once for each connection, never in Ultra Low Usage.
+let addressKey, addressRequest=0;
+const countryName=code=>i18n.country(code,catalog.find(c=>c.code===code)?.name||code);
+function renderAddress(){
+  const live=isLive(), key=live?"vpn "+model.selected:"regular";
+  $("leak-test").disabled=!live||locked;
+  $("leak-test").title=live?"":"Connect to a server first";
+  if(locked||key===addressKey)return;
+  addressKey=key;
+  if(model.preferences.ultraLowUsage)showAddress("Not checked");
+  else lookUpAddress();
+}
+function showAddressCountry(){
+  const code=$("ip-country").dataset.code;
+  $("ip-country").textContent=code?countryName(code):"";
+}
+addEventListener("languagechanged",showAddressCountry);
+function showAddress(text,found){
+  $("ip-label").textContent=isLive()?"VPN IP address":"Your IP address";
+  $("ip").textContent=$("ip").title=text;
+  $("ip").classList.toggle("long",text.length>20);
+  $("ip-country").dataset.code=found?.country||"";
+  showAddressCountry();
+  $("ip-flag").replaceChildren(found?.country&&catalog.some(c=>c.code===found.country)?flagImage(found.country):icon("globe"));
+}
+async function lookUpAddress(){
+  const request=++addressRequest;
+  showAddress("Checking…");
+  $("ip-refresh").disabled=true;
+  try{
+    const found=await invoke("public_ip");
+    if(request!==addressRequest)return;
+    // The session changed on the way: this answer is about the other connection.
+    if(found.vpn!==isLive()){addressKey=null;showAddress("—");}
+    else showAddress(found.ip,found);
+  }catch{if(request===addressRequest)showAddress("Unavailable");}
+  finally{if(request===addressRequest)$("ip-refresh").disabled=false;}
+}
+
+const verdicts={
+  safe:["No leak found","direct"],check:["Worth a look","warn"],leak:["Leak found","block"],unknown:["No answer","warn"]
+};
+const leakAdvice={
+  dns:{
+    safe:"Your browser uses the same DNS servers as the VPN.",
+    check:"Your browser uses DNS servers that the VPN does not. A secure DNS setting in the browser can cause this.",
+    leak:"DNS servers in your own country handle your browser’s lookups, so they can see which sites you open.",
+    unknown:"The test service saw no lookups from your browser."
+  },
+  webrtc:{
+    safe:"Sites cannot get your real address through WebRTC.",
+    check:"WebRTC shows an address that is neither the VPN’s nor one known to be yours.",
+    leak:"Sites can see your real address through WebRTC. Use TUN mode, or turn WebRTC off in the browser.",
+    unknown:"WebRTC is off or blocked in this browser, so it cannot reveal your address."
+  }
+};
+function leakResult(title,kind,verdict,seen){
+  const card=node("div","health"), head=node("div","between");
+  const [label,tone]=verdicts[kind==="webrtc"&&verdict==="unknown"?"safe":verdict];
+  head.append(node("b","",title),node("span","result "+tone,label));
+  card.append(head,node("p","note",leakAdvice[kind][verdict]));
+  for(const item of seen){
+    const row=node("div","seen "+item.verdict);
+    row.append(node("bdi","",item.ip),verbatim(node("small","",[item.country&&countryName(item.country),item.network].filter(Boolean).join(" · "))));
+    card.append(row);
+  }
+  return card;
+}
+function leakTest(){
+  const area=panel("Leak test","Checks whether your default browser reveals your real address or DNS servers while the VPN is on. A test page opens in the browser for about ten seconds.");
+  const note=node("p","note","The test contacts bash.ws, Cloudflare and Google. It works best without other VPN or proxy extensions.");
+  const start=action("Start test",async()=>{
+    $("sheet-error").textContent="";
+    const progress=node("p","result proxy","Preparing the test…");
+    progress.setAttribute("role","status");
+    start.hidden=true;area.append(progress);
+    let copy;
+    try{
+      const url=await invoke("start_leak_test");
+      progress.textContent="Testing in your browser…";
+      copy=action("Copy test link",async()=>{await navigator.clipboard.writeText(url);notice("Link copied. Open it in your browser.");},"plain");
+      area.append(copy);
+      const report=await invoke("finish_leak_test");
+      if(!area.isConnected){notice("Leak test finished");return;}
+      area.querySelectorAll(".health").forEach(el=>el.remove());
+      note.before(leakResult("DNS","dns",report.dns,report.dnsServers),leakResult("WebRTC","webrtc",report.webrtc,report.webrtcAddresses));
+      start.textContent="Test again";
+    }catch(e){if(area.isConnected)throw e;}
+    finally{progress.remove();copy?.remove();start.hidden=false;}
+  },"primary");
+  area.append(note,start);
+}
+
 function drawChart(data){
   const chart=$("chart"), scale=devicePixelRatio, w=chart.clientWidth, h=chart.clientHeight;
   if(!w)return;
@@ -392,7 +485,7 @@ function healthRow(h){
 async function activityView(clear=false){
   const id=++activityRequest, raw=activity==="raw", health=activity==="health";
   pressed("[data-activity]","activity",activity);
-  $("events").hidden=raw;$("lines").hidden=!raw;
+  $("events").hidden=raw;$("raw").hidden=!raw;
   syncThumbs();
   if(clear&&!await ask("Clear "+(raw?"log entries":health?"all health measurements":"the timeline")+"?","Clear"))return;
   if(raw)return readLog(clear);
@@ -437,6 +530,7 @@ function setupDashboard(){
   document.addEventListener("visibilitychange",autoCheck);
   window.addEventListener("online",autoCheck);
   setInterval(autoCheck, 60000);
+  invoke("core_version").then(v=>{$("core-version").textContent="Xray-core "+v;$("core-version").hidden=false;}).catch(()=>{});
   $("sheet").onclose=()=>{if(!$("sheet").open)$("sheet-body").replaceChildren();};
   $("close-sheet").onclick=()=>$("sheet").close();
   window.__TAURI__.app.getVersion().then(v=>{$("app-version").textContent=v;}).catch(()=>{});
@@ -444,7 +538,7 @@ function setupDashboard(){
     $("mini").disabled=true;
     try{await invoke("toggle_mini_window");}finally{$("mini").disabled=false;}
   };
-  for(const [id,fn] of Object.entries({profiles,mini,lan:lanPanel,
+  for(const [id,fn] of Object.entries({profiles,mini,"ip-refresh":lookUpAddress,"leak-test":leakTest,lan:lanPanel,
     simulate:simulator,updates:checkUpdates,backup:()=>backupDialog(false),restore:()=>backupDialog(true)}))
     $(id).onclick=()=>Promise.resolve().then(fn).catch(message);
   for(const key of ["ultraLowUsage","autoFailover","systemProxy"])$(key).onchange=()=>configure({[key]:$(key).checked});

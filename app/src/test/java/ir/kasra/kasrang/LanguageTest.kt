@@ -119,7 +119,7 @@ class LanguageTest {
             "Disconnect timer", "Ultra Low Usage", "Automatic failover", "Refresh subscriptions",
             "Keep a shortcut when offline", "Quick Settings", "Notifications", "Battery optimization",
             "Always-on VPN", "Proxy in TUN mode", "Share TUN proxy on LAN", "Share in Local proxy mode",
-            "SOCKS5 port", "DNS server", "Block QUIC (UDP 443)", "IPv6", "Detailed activity log", "Latency tests",
+            "SOCKS5 port", "DNS server", "Block QUIC (UDP 443)", "IPv6", "Log level", "Latency tests",
             "Encrypt saved servers", "Encrypted backup", "App routing", "Bypass the VPN", "Domain routing",
             "Block ads and trackers", "Enforce budget")) {
             assertNotNull(label, Language.help(label))

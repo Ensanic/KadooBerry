@@ -155,10 +155,10 @@
  },
  {
   "for": [
-   "Detailed activity log"
+   "Log level"
   ],
-  "en": "Writes more detail to the log. Turn it on when something does not work, and off again afterwards. The log can contain the addresses you visit.",
-  "fa": "جزئیات بیشتری در لاگ می‌نویسد. وقتی مشکلی دارید روشنش کنید و بعد خاموش کنید. آدرس سایت‌هایی که باز می‌کنید ممکن است در لاگ بیاید."
+  "en": "Sets how much detail the log keeps. Warnings is enough for daily use. Choose Info or Debug when something does not work, and go back afterwards.",
+  "fa": "مشخص می‌کند لاگ چقدر جزئیات داشته باشد. برای استفادهٔ روزمره «هشدارها» کافی است. وقتی مشکلی پیش آمد «اطلاعات» یا Debug را انتخاب کنید و بعد به حالت قبل برگردانید."
  },
  {
   "for": [

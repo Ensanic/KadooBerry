@@ -70,6 +70,9 @@ internal class OutboundMeter {
  */
 object CoreManager {
     @Volatile private var controller: CoreController? = null
+    /** The way into the running VPN for the app's own checks. */
+    @Volatile var tunnel: Tunnel? = null
+        private set
     private val meter = OutboundMeter()
     private var envReady = false
     private var logcatThread: Thread? = null
@@ -119,18 +122,21 @@ object CoreManager {
     @Synchronized
     fun start(context: Context, server: ServerConfig, settings: Settings, mode: ConnMode, tun: ParcelFileDescriptor? = null) {
         ensureEnv(context)
-        val config = XrayConfig.build(server, settings, mode)
+        val entrance = Tunnel()
+        val config = entrance.addTo(XrayConfig.build(server, settings, mode))
+        LogBus.coreLevel = settings.logLevel
         LogBus.add("Starting core (${if (mode == ConnMode.TUN) "TUN" else "local proxy"}) -> ${server.name} [${server.protocol} ${server.address}:${server.port}]")
         val ctrl = Libv2ray.newCoreController(object : CoreCallbackHandler {
             override fun startup(): Long { LogBus.add("Core started"); return 0 }
             override fun shutdown(): Long { LogBus.add("Core stopped"); return 0 }
             override fun onEmitStatus(code: Long, message: String?): Long {
-                if (!message.isNullOrBlank()) LogBus.add(message)
+                if (!message.isNullOrBlank()) LogBus.core(message)
                 return 0
             }
         })
         controller = ctrl
         ctrl.startLoop(config, tun?.fd ?: 0)
+        tunnel = entrance
         meter.reset(android.os.SystemClock.elapsedRealtime())
         startLogcatPump()
         // Measure a first ping for the Home card unless Ultra Low Usage mode is enabled.
@@ -178,7 +184,7 @@ object CoreManager {
                     dns = usable, pingPort = port), 0)
                 Dns.respondsThrough(port)
             } catch (e: Exception) {
-                LogBus.add("DNS check failed: ${e.message}")
+                LogBus.error("DNS check failed: ${e.message}")
                 false
             } finally {
                 runCatching { ctrl.stopLoop() }
@@ -195,6 +201,7 @@ object CoreManager {
     fun stop() {
         val old = controller
         controller = null
+        tunnel = null
         runCatching { old?.stopLoop() }
     }
 
@@ -245,10 +252,11 @@ object CoreManager {
                     if (line.contains("accepted") || line.contains("[tun") ||
                         line.contains("xray") || line.contains("Xray") ||
                         line.contains("[Warning]") || line.contains("[Error]") ||
+                        line.contains("[Info]") || line.contains("[Debug]") ||
                         line.contains("proxy/") || line.contains("app/proxyman")
                     ) {
                         // strip logcat prefix "I/GoLog( 1234): "
-                        LogBus.add(line.substringAfter("): ", line))
+                        LogBus.core(line.substringAfter("): ", line))
                     }
                 }
             }
