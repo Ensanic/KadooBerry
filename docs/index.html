@@ -109,6 +109,12 @@
             </div>
             <div class="actions">
               <a class="download" href="https://github.com/Kasra-Borjloo/KadooBerry/releases/latest" data-asset="exe" aria-label="Download Windows EXE"><svg class="icon" aria-hidden="true"><use href="#down"/></svg> Download EXE</a>
+              <details class="packages">
+                <summary aria-label="Other Windows installers" title="Offline installer"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></summary>
+                <div class="package-list">
+                  <a data-asset="offline" href="https://github.com/Kasra-Borjloo/KadooBerry/releases/latest"><b>.exe</b> Offline installer <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+                </div>
+              </details>
             </div>
           </article>
           <article class="platform">
@@ -136,7 +142,7 @@
           <a data-asset="sums" href="https://github.com/Kasra-Borjloo/KadooBerry/releases/latest"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg> SHA-256 checksums</a>
           <a href="https://github.com/Kasra-Borjloo/KadooBerry/releases"><svg class="icon" aria-hidden="true"><use href="#history"/></svg> All releases <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
         </div>
-        <p id="release-status" role="status">KadooBerry was previously named KasraNG.</p>
+        <p id="release-status" role="status"></p>
       </div>
     </section>
 
@@ -146,22 +152,29 @@
         <p>Bring your own servers or subscription. Use a full-device tunnel or a local proxy, with no KadooBerry account required.</p>
         <div class="feature-list">
           <div class="feature">
-            <h3><button type="button" aria-expanded="true" aria-controls="info-desktop" data-screen="desktop" data-alt="KadooBerry desktop dashboard with connection time, latency and traffic graph"><svg class="icon" aria-hidden="true"><use href="#activity"/></svg>Live traffic<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button></h3>
-            <p id="info-desktop">Track upload and download speeds, latency, and data use. Set a budget for each server and pause your connection right from the dashboard.</p>
+            <h3><button type="button" aria-expanded="true" aria-controls="info-desktop" data-screen="desktop"><svg class="icon" aria-hidden="true"><use href="#activity"/></svg>Live traffic<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button></h3>
+            <div class="feature-detail"><div><p id="info-desktop">Track upload and download speeds, latency, and data use. Set a budget for each server and pause your connection right from the dashboard.</p></div></div>
           </div>
           <div class="feature">
-            <h3><button type="button" aria-expanded="false" aria-controls="info-routing" data-screen="routing" data-alt="Split tunneling settings with a country and a custom network selected"><svg class="icon" aria-hidden="true"><use href="#route"/></svg>Split tunneling<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button></h3>
-            <p id="info-routing">Choose which apps use the VPN. Route IP ranges by country with the built-in offline database, or add your own networks.</p>
+            <h3><button type="button" aria-expanded="false" aria-controls="info-routing" data-screen="routing"><svg class="icon" aria-hidden="true"><use href="#route"/></svg>Split tunneling<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button></h3>
+            <div class="feature-detail"><div><p id="info-routing">Choose which apps use the VPN. Route IP ranges by country with the built-in offline database, or add your own networks.</p></div></div>
           </div>
           <div class="feature">
-            <h3><button type="button" aria-expanded="false" aria-controls="info-domains" data-screen="domains" data-alt="KadooBerry domain rules for direct, VPN and blocked destinations"><svg class="icon" aria-hidden="true"><use href="#filter"/></svg>Domain rules<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button></h3>
-            <p id="info-domains">Send specific domains through the VPN, connect directly, or block them. Preview how your saved domain rules handle an address.</p>
+            <h3><button type="button" aria-expanded="false" aria-controls="info-domains" data-screen="domains"><svg class="icon" aria-hidden="true"><use href="#filter"/></svg>Domain rules<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button></h3>
+            <div class="feature-detail"><div><p id="info-domains">Send specific domains through the VPN, connect directly, or block them. Preview how your saved domain rules handle an address.</p></div></div>
+          </div>
+          <div class="feature">
+            <h3><button type="button" aria-expanded="false" aria-controls="info-proxy" data-screen="proxy"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>Proxy access<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button></h3>
+            <div class="feature-detail"><div><p id="info-proxy">Run a SOCKS5 and HTTP proxy alongside TUN when you need it. Keep it on your device or share it with others on a trusted network.</p></div></div>
           </div>
         </div>
       </div>
       <div class="preview">
         <button class="show-screen" type="button" aria-label="Enlarge desktop preview" aria-haspopup="dialog">
-          <img id="desktop" src="assets/desktop.png" loading="lazy" alt="KadooBerry desktop dashboard with connection time, latency and traffic graph" width="1090" height="800">
+          <img id="desktop" class="screen active" src="assets/desktop.png" loading="lazy" alt="KadooBerry desktop dashboard with connection time, latency and traffic graph" width="1090" height="800">
+          <img id="routing" class="screen" src="assets/routing.png" loading="lazy" alt="Split tunneling by country and custom IP range" width="1090" height="800" aria-hidden="true">
+          <img id="domains" class="screen" src="assets/domains.png" loading="lazy" alt="Direct and blocked domain rules" width="1090" height="800" aria-hidden="true">
+          <img id="proxy" class="screen" src="assets/proxy.png" loading="lazy" alt="KadooBerry proxy access settings with TUN proxy enabled and LAN sharing off" width="1090" height="800" aria-hidden="true">
           <svg class="icon" aria-hidden="true"><use href="#expand"/></svg>
         </button>
         <button type="button" class="phone" aria-label="Enlarge Android preview" aria-haspopup="dialog">
@@ -194,7 +207,7 @@
           <div id="install-Windows" class="steps">
             <h3>Windows</h3>
             <ol>
-              <li>Run the downloaded <b>EXE</b> and follow the installer. Launch the app from the Start menu.</li>
+              <li>Run <b>Setup</b> and choose whether to add a desktop shortcut. Setup downloads WebView2 only if needed. For a PC without internet, choose the <b>Offline installer</b> from the download menu.</li>
               <li>Open <b>Import</b> and paste your subscription or server link, or choose a configuration file.</li>
               <li>Choose TUN mode for device traffic or local proxy mode for individual apps. Pick a server and click <b>Connect</b>.</li>
             </ol>
@@ -222,6 +235,7 @@
 
   <footer class="container">
     <a class="brand" href="#downloads"><img src="assets/mark.svg" alt="" width="38" height="38">KadooBerry</a>
+    <a class="fa-guide" href="https://github.com/Kasra-Borjloo/KadooBerry/blob/main/README.fa.md" lang="fa" dir="rtl">راهنمای فارسی</a>
     <span>by <a href="https://github.com/Kasra-Borjloo">Kasra Borjloo</a></span>
     <a href="https://github.com/Kasra-Borjloo/KadooBerry/actions/workflows/build.yml">Builds on GitHub Actions <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
   </footer>

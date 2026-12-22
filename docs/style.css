@@ -342,7 +342,46 @@ h1 {
   border: 4px solid #15192c;
   border-radius: clamp(13px, 1.4vw, 25px);
 }
-.preview:has(#desktop:not([src="assets/desktop.png"])) .phone { display: none; }
+/* Keep the previews in one frame while the selected feature changes. */
+.show-screen { display: grid; isolation: isolate; }
+.screen { grid-area: 1 / 1; opacity: 0; transform: translateX(2%) scale(.986); }
+.screen.active { opacity: 1; transform: none; z-index: 1; }
+.show-screen .icon { z-index: 2; }
+.phone { z-index: 1; transform-origin: 70% 95%; }
+.phone[inert] { opacity: 0; visibility: hidden; transform: translate(12%, 5%) scale(.92); }
+.js .feature-detail { display: grid; grid-template-rows: 0fr; opacity: 0; }
+.js .feature-detail > div { overflow: hidden; min-height: 0; }
+.js .expanded .feature-detail { grid-template-rows: 1fr; opacity: 1; }
+.feature { position: relative; }
+.feature::after {
+  content: ""; position: absolute; inset: auto 0 -1px; height: 2px;
+  background: var(--primary); transform: scaleX(0); transform-origin: left;
+}
+.feature.expanded::after { transform: scaleX(1); }
+.fa-guide { color: var(--primary); font: 15px Tahoma, sans-serif; }
+@media (prefers-reduced-motion: no-preference) {
+  :root { --ease: cubic-bezier(.22,.8,.22,1); }
+  .screen { transition: opacity .35s ease, transform .54s var(--ease); }
+  .phone { transition: transform .52s var(--ease), opacity .3s ease, visibility 0s; }
+  .phone[inert] { transition-delay: 0s, 0s, .5s; }
+  .js .feature-detail { transition: grid-template-rows .45s var(--ease), opacity .2s ease; }
+  .js .expanded .feature-detail { transition-delay: 0s, .09s; }
+  .feature::after { transition: transform .5s var(--ease); }
+  .feature button, .switcher button { transition: color .2s, border-color .3s; }
+  .feature button .icon:last-child, summary .icon { transition: transform .36s var(--ease); }
+  .js .steps[role=tabpanel]:not([hidden]), .packages[open] .package-list, .formats[open] p {
+    animation: appear .32s var(--ease);
+  }
+  #zoom[open] { animation: enlarge .35s var(--ease); }
+  #zoom[open]::backdrop { animation: shade .25s ease; }
+  .show-screen .icon { transition: transform .3s var(--ease); }
+  .show-screen:hover .icon { transform: scale(1.1); }
+  #arc { animation: signal 1.4s var(--ease); }
+  @keyframes signal { from { stroke-dashoffset: 95; opacity: 0; } to { stroke-dashoffset: 0; opacity: 1; } }
+  @keyframes appear { from { opacity: 0; transform: translateY(7px); } }
+  @keyframes enlarge { from { opacity: 0; transform: scale(.95); } }
+  @keyframes shade { from { background: transparent; } }
+}
 #zoom { position: fixed; max-width: 94vw; max-height: 94dvh; background: none; padding: 0; border: 0; overflow: visible; }
 #zoom::backdrop { background: #080d22cf; }
 #zoom img { border-radius: 15px; max-width: 94vw; max-height: 90dvh; }
@@ -381,7 +420,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .formats { border-top: 1px solid var(--rule); }
 .formats summary { font-weight: 500; padding: 22px 0; gap: 10px; justify-content: space-between; }
 .formats p { color: var(--body); line-height: 1.65; }
-footer { min-height: 118px; gap: 14px; }
+footer { min-height: 118px; gap: 18px; flex-wrap: wrap; }
 footer .brand { font-size: 19px; gap: 9px; }
 footer img { width: 31px; height: 31px; }
 footer span, footer > a:last-child { font-size: 14px; color: var(--body); }

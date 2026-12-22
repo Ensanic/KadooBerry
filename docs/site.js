@@ -29,7 +29,7 @@ themeButton.addEventListener("click", () => {
 
 const nav = $("#navigation");
 const menu = $(".menu");
-const packages = $(".packages");
+const packages = all(".packages");
 
 function showMenu(open) {
   menu.setAttribute("aria-expanded", String(open));
@@ -44,19 +44,22 @@ menu.addEventListener("click", () => {
 
 document.addEventListener("click", event => {
   if (!menu.contains(event.target)) showMenu(false);
-  if (!packages.contains(event.target) || event.target.closest(".package-list a")) packages.open = false;
+  for (const group of packages) {
+    if (!group.contains(event.target) || event.target.closest(".package-list a")) group.open = false;
+  }
 });
 
 document.addEventListener("focusin", event => {
   if (!nav.contains(event.target) && !menu.contains(event.target)) showMenu(false);
-  if (!packages.contains(event.target)) packages.open = false;
+  for (const group of packages) if (!group.contains(event.target)) group.open = false;
 });
 
 document.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
-  if (packages.open) {
-    packages.open = false;
-    packages.querySelector("summary").focus();
+  const group = packages.find(el => el.open);
+  if (group) {
+    group.open = false;
+    group.querySelector("summary").focus();
   }
   if (nav.classList.contains("visible")) {
     showMenu(false);
@@ -65,17 +68,22 @@ document.addEventListener("keydown", event => {
 });
 
 // Keep the screenshot and the feature explanation in sync.
-const desktop = $("#desktop");
 const features = all(".feature button");
+const previews = all(".show-screen .screen");
 function showFeature(button) {
-  features.forEach(item => {
-    item.setAttribute("aria-expanded", String(item === button));
-    document.getElementById(item.getAttribute("aria-controls")).hidden = item !== button;
-  });
-  if (button) {
-    desktop.src = "assets/" + button.dataset.screen + ".png";
-    desktop.alt = button.dataset.alt;
+  for (const item of features) {
+    const active = item === button;
+    item.setAttribute("aria-expanded", String(active));
+    item.closest(".feature").classList.toggle("expanded", active);
+    document.getElementById(item.getAttribute("aria-controls")).inert = !active;
   }
+  if (!button) return;
+  for (const screen of previews) {
+    const active = screen.id === button.dataset.screen;
+    screen.classList.toggle("active", active);
+    screen.setAttribute("aria-hidden", String(!active));
+  }
+  $(".phone").inert = button.dataset.screen !== "desktop";
 }
 showFeature(features[0]);
 features.forEach(item => item.addEventListener("click", () => {
@@ -84,7 +92,7 @@ features.forEach(item => item.addEventListener("click", () => {
 
 const zoom = $("#zoom");
 all(".preview button").forEach(button => button.addEventListener("click", () => {
-  const source = button.querySelector("img");
+  const source = button.querySelector("img.active") || button.querySelector("img");
   const image = zoom.querySelector("img");
   image.src = source.src;
   image.alt = source.alt;
@@ -135,7 +143,8 @@ const repository = "Kasra-Borjloo/KadooBerry";
 const releases = "https://github.com/" + repository + "/releases";
 const formats = {
   apk: /\.apk$/i,
-  exe: /\.exe$/i,
+  exe: /-Setup\.exe$/i,
+  offline: /-Offline\.exe$/i,
   appimage: /\.AppImage$/i,
   deb: /\.deb$/i,
   rpm: /\.rpm$/i,
@@ -158,7 +167,6 @@ async function updateDownloads() {
 
   $("#version").textContent = tag;
   $("#version").hidden = false;
-  if (files.some(file => file.name.startsWith("KadooBerry-"))) $("#release-status").textContent = "";
   const date = new Date(published);
   if (!Number.isNaN(date.getTime())) {
     $(".release").title = "Released " + date.toLocaleDateString("en", { dateStyle: "long" });
@@ -184,7 +192,7 @@ async function updateDownloads() {
       if (size) size.textContent = (file.size / 1048576).toFixed(1) + " MB";
     }
   }
-  packages.hidden = !$(".package-list a:not([hidden])");
+  for (const group of packages) group.hidden = !group.querySelector(".package-list a:not([hidden])");
   if (missing) $("#release-status").textContent = "Some installers are missing from this release. Check earlier releases for your device.";
 }
 

@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="README.fa.md" lang="fa" dir="rtl"><strong>راهنمای فارسی</strong></a> ·
   <a href="https://github.com/Kasra-Borjloo/KadooBerry/releases/latest"><strong>Latest release</strong></a> ·
   <a href="https://kasra-borjloo.github.io/KadooBerry/#install">Installation guide</a> ·
   <a href="https://github.com/Kasra-Borjloo/KadooBerry/actions/workflows/build.yml">Builds</a> ·
@@ -22,10 +23,16 @@ Open the [latest GitHub release](https://github.com/Kasra-Borjloo/KadooBerry/rel
 | Platform | Download | First launch |
 | --- | --- | --- |
 | Android 8 or later | `.apk` | Install the APK and approve the VPN prompt when connecting. Allow notifications for pause and disconnect controls. |
-| Windows 10 or 11, x64 | `Setup.exe` | Run the installer. It includes Xray, Wintun and the offline WebView2 installer. TUN mode requires administrator access. |
+| Windows 10 or 11, x64 | `Setup.exe` or `Offline.exe` | Both include Xray and Wintun. Setup fetches WebView2 only if missing. Offline includes it. Select the desktop shortcut during setup if you want one. |
 | Linux, x86-64 | `.deb`, `.rpm`, `.AppImage` or `.tar.gz` | Use your package manager, make the AppImage executable, or extract the archive. The desktop UI uses GTK 3 and WebKitGTK 4.1. |
 
 Each release includes `SHA256SUMS.txt`. Compare the hash of your download with its entry using `Get-FileHash` in PowerShell or `sha256sum` on Linux.
+
+### Updates
+
+Starting with v1.4.0, KadooBerry checks GitHub for stable releases on launch and every 12 hours while open. Choose **Update** to download the matching package and check its SHA-256 digest. Android also checks the package and signing certificate. Approve the system installer when prompted. On Linux, restart after an AppImage update or extract the new archive if using the portable build.
+
+Dismiss the banner to skip that version. You can still check manually in **About** on Android or **Settings** on desktop. Ultra Low Usage pauses automatic checks. If you have an earlier version, install v1.4.0 from [Releases](https://github.com/Kasra-Borjloo/KadooBerry/releases/latest) first.
 
 ## Make your first connection
 
@@ -35,6 +42,12 @@ Each release includes `SHA256SUMS.txt`. Compare the hash of your download with i
 4. Select **Connect**. The dashboard shows the active server, session time and traffic. Pause stops the tunnel, so traffic can go directly until you resume.
 
 Supported imports include VLESS, VMess, Trojan, Shadowsocks, SOCKS, Hysteria 2 and WireGuard links, plus supported entries in Clash YAML, Xray JSON and sing-box JSON.
+
+### Proxy access
+
+Open **Settings → Proxy access**. TUN leaves SOCKS5 and HTTP off by default. Enable the TUN proxy to use both on this device. Local proxy mode always runs both services. The default addresses are `127.0.0.1:10808` for SOCKS5 and `127.0.0.1:10809` for HTTP.
+
+Each mode has its own LAN switch. Sharing opens both ports on all IPv4 interfaces without a password. Use it only on a trusted network. Turning off the TUN proxy clears its LAN permission. Restoring a backup turns off the TUN proxy and both LAN switches.
 
 ## Choose what goes through the tunnel
 
