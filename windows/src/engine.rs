@@ -920,6 +920,68 @@ mod integration {
         let _ = fs::remove_dir_all(dir);
     }
 
+    /// A new core must still accept everything that this app can write.
+    #[test]
+    fn packaged_core_accepts_every_kind_of_config() {
+        let Some(exe) = std::env::var_os("KASRANG_TEST_XRAY") else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("geoip.dat"), GEOIP).unwrap();
+        let id = "b831381d-6324-4d53-ad4f-8cda48b30811";
+        let key = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+        let reality = "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0";
+        let servers = [
+            format!("vless://{id}@example.com:443?security=reality&sni=example.org&fp=chrome&pbk={reality}&sid=01&flow=xtls-rprx-vision&type=tcp"),
+            format!("vless://{id}@example.com:443?security=tls&sni=example.org&type=ws&path=%2Fws&host=example.org"),
+            format!("vless://{id}@example.com:443?security=tls&type=grpc&serviceName=grpc"),
+            format!("vless://{id}@example.com:443?security=tls&type=xhttp&path=%2Fx"),
+            "trojan://secret@example.com:443?sni=example.org".into(),
+            "ss://YWVzLTI1Ni1nY206c2VjcmV0@example.com:8388".into(),
+            "hysteria2://secret@example.com:443?sni=example.org".into(),
+            format!("wireguard://{}@example.com:51820?publickey={}&address=10.0.0.2%2F32", key.replace('=', "%3D"), key.replace('=', "%3D")),
+            "socks5://user:pass@example.com:1080".into(),
+            "https://user:pass@example.com:443#Proxy".into(),
+        ];
+        let mut full = Preferences {
+            tun: true,
+            tun_proxy: true,
+            log_level: Level::Debug,
+            ..Default::default()
+        };
+        full.rules.countries.insert("DE".into());
+        full.rules.direct.insert("direct.invalid".into());
+        full.rules.block_ads = true;
+        full.rules.bypass_apps.insert("example.exe".into());
+        for link in &servers {
+            let server = crate::profile::parse(link)
+                .unwrap_or_else(|e| panic!("{link}: {e}"))
+                .remove(0);
+            for prefs in [&Preferences::default(), &full] {
+                let mut settings = config(&server, prefs, Some(18080), &[]);
+                Tunnel::new().unwrap().add_to(&mut settings);
+                let mut child = Command::new(&exe)
+                    .env("XRAY_LOCATION_ASSET", &dir)
+                    .args(["run", "-test", "-format", "json", "-c", "stdin:"])
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                let mut input = child.stdin.take().unwrap();
+                input.write_all(settings.to_string().as_bytes()).unwrap();
+                drop(input);
+                let output = child.wait_with_output().unwrap();
+                assert!(
+                    output.status.success(),
+                    "{link}: {}",
+                    String::from_utf8_lossy(&output.stdout)
+                );
+            }
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn own_checks_use_the_vpn_and_need_the_password() {
         if std::env::var_os("KASRANG_TEST_XRAY").is_none() {

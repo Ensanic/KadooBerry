@@ -72,7 +72,7 @@ internal class DnsRunner(
     private fun finish(error: String?) {
         release()
         if (error != null) {
-            LogBus.add("DNS: $error")
+            LogBus.error("DNS: $error")
             DnsController.error = error
         }
         service.stopForeground(Service.STOP_FOREGROUND_REMOVE)

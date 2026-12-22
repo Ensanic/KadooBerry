@@ -59,8 +59,8 @@ impl Tunnel {
         let mut stream = TcpStream::connect_timeout(&proxy, Duration::from_secs(2))?;
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
         stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-        let login = base64::engine::general_purpose::STANDARD
-            .encode(format!("{USER}:{}", self.password));
+        let login =
+            base64::engine::general_purpose::STANDARD.encode(format!("{USER}:{}", self.password));
         stream.write_all(
             format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\nProxy-Authorization: Basic {login}\r\n\r\n")
                 .as_bytes(),
@@ -150,7 +150,8 @@ fn parse_ip(body: &str) -> Option<PublicIp> {
 /// Cloudflare uses XX for unknown and T1 for Tor.
 fn country(code: &str) -> Option<String> {
     let code = code.trim().to_ascii_uppercase();
-    (code.len() == 2 && code != "XX" && code.bytes().all(|c| c.is_ascii_uppercase())).then_some(code)
+    (code.len() == 2 && code != "XX" && code.bytes().all(|c| c.is_ascii_uppercase()))
+        .then_some(code)
 }
 
 pub fn public_ip(tunnel: Option<&Tunnel>) -> Result<PublicIp, String> {
@@ -248,11 +249,7 @@ fn same_place(a: IpAddr, b: IpAddr) -> bool {
     }
 }
 
-fn judge_webrtc(
-    browser: &Browser,
-    vpn: &[PublicIp],
-    regular: &[PublicIp],
-) -> (Verdict, Vec<Seen>) {
+fn judge_webrtc(browser: &Browser, vpn: &[PublicIp], regular: &[PublicIp]) -> (Verdict, Vec<Seen>) {
     let mut seen: Vec<Seen> = Vec::new();
     for candidate in &browser.found {
         // Browsers hide local addresses behind .local names, which reveal nothing.
@@ -359,8 +356,7 @@ impl Test {
         let probe = probe_id(&tunnel).map_err(|_| {
             "Could not reach the test service through the VPN. Check the connection and try again."
         })?;
-        let listener =
-            TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
         Ok(Self {
             listener,
             path: format!("/{}", uuid::Uuid::new_v4().simple()),
@@ -469,7 +465,9 @@ impl Test {
     pub fn run(self) -> Result<Report, String> {
         let vpn = public_ips(Some(&self.tunnel));
         if vpn.is_empty() {
-            return Err("The VPN server did not answer. Check the connection and try again.".into());
+            return Err(
+                "The VPN server did not answer. Check the connection and try again.".into(),
+            );
         }
         let (browser, expected) = std::thread::scope(|scope| {
             let expected = scope.spawn(|| self.vpn_resolvers());
@@ -479,8 +477,7 @@ impl Test {
         let browser = browser?;
         let regular = &self.regular;
         let (webrtc, webrtc_addresses) = judge_webrtc(&browser, &vpn, regular);
-        let (dns, dns_servers) =
-            judge_dns(&self.resolvers(&self.probe), &expected, &vpn, regular);
+        let (dns, dns_servers) = judge_dns(&self.resolvers(&self.probe), &expected, &vpn, regular);
         Ok(Report {
             dns,
             dns_servers,
@@ -530,12 +527,18 @@ mod tests {
             judge_webrtc(&browser, &vpn, &home)
         };
         let local = ("1c5a.local", "host");
-        assert_eq!(run(&[local, ("192.168.1.4", "host")]), (Verdict::Safe, vec![]));
+        assert_eq!(
+            run(&[local, ("192.168.1.4", "host")]),
+            (Verdict::Safe, vec![])
+        );
         assert_eq!(run(&[local, ("198.51.100.7", "srflx")]).0, Verdict::Safe);
         assert_eq!(run(&[("203.0.113.5", "srflx")]).0, Verdict::Check);
         assert_eq!(run(&[("203.0.113.5", "host")]).0, Verdict::Leak);
         let (verdict, seen) = run(&[("198.51.100.7", "srflx"), ("2001:db8:1:2::1", "srflx")]);
-        assert_eq!((verdict, seen[1].country.as_deref()), (Verdict::Leak, Some("IR")));
+        assert_eq!(
+            (verdict, seen[1].country.as_deref()),
+            (Verdict::Leak, Some("IR"))
+        );
         let silent = Browser::default();
         assert_eq!(judge_webrtc(&silent, &vpn, &[]).0, Verdict::Unknown);
     }
@@ -543,9 +546,11 @@ mod tests {
     #[test]
     fn dns_is_compared_with_the_vpns_own_resolvers() {
         let body = |ip: &str, code: &str, asn: &str| {
-            format!(r#"[{{"type":"ip","ip":"198.51.100.7","country":"NL","asn":"AS1"}},
+            format!(
+                r#"[{{"type":"ip","ip":"198.51.100.7","country":"NL","asn":"AS1"}},
                 {{"type":"dns","ip":"{ip}","country":"{code}","asn":"{asn}"}},
-                {{"type":"conclusion","ip":"DNS is not leaking."}}]"#)
+                {{"type":"conclusion","ip":"DNS is not leaking."}}]"#
+            )
         };
         let vpn = [at("198.51.100.7", "NL")];
         let home = [at("203.0.113.5", "IR")];
