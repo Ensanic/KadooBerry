@@ -1,5 +1,11 @@
 package ir.kasra.kasrang.ui
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.runtime.saveable.rememberSaveable
+import ir.kasra.kasrang.KasraApp
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -25,12 +31,9 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.Icon
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalConfiguration
@@ -88,188 +91,184 @@ fun HomeScreen(
     val paused = phase == Phase.Paused
     val blocked = phase == Phase.Blocked
     val ping = server?.pingMs
+    val cards = rememberCards()
+    var editingCards by remember { mutableStateOf(false) }
+    val snack = remember { androidx.compose.material3.SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    if (editingCards) CustomizeHome(cards, { editingCards = false }) { undo ->
+        scope.launch {
+            snack.currentSnackbarData?.dismiss()
+            if (snack.showSnackbar(Language.tr("Home updated"), Language.tr("Undo"), duration = androidx.compose.material3.SnackbarDuration.Short)
+                == androidx.compose.material3.SnackbarResult.ActionPerformed) undo()
+        }
+    }
     var profiles by remember { mutableStateOf(false) }
     var pauseDialog by remember { mutableStateOf(false) }
-    val sky by animateColorAsState(if (running) lerp(p.card, p.success, .16f) else p.tonal, tween(500), label = "Sky")
+    val sky by animateColorAsState(when (phase) {
+        Phase.Paused -> lerp(p.card, p.warning, .12f)
+        Phase.Failed, Phase.Blocked -> lerp(p.card, p.danger, .12f)
+        Phase.Connected -> p.tonal
+        else -> lerp(p.card, p.accent, .08f)
+    }, tween(500), label = "Sky")
     if (profiles) ProfilesDialog(state) { profiles = false }
     if (pauseDialog && running) PauseOptions { pauseDialog = false }
     val showNotificationHint = session.active && !notificationsEnabled()
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 20.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            BrandMark()
-            Spacer(Modifier.width(10.dp))
-            Text("KadooBerry", color = p.text, style = KasraTypography.headlineMedium, fontFamily = Inter,
-                fontSize = when {
-                    LocalConfiguration.current.screenWidthDp < 360 -> 16.sp
-                    LocalConfiguration.current.screenWidthDp < 400 -> 20.sp
-                    else -> KasraTypography.headlineMedium.fontSize
-                },
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            ToolbarButton(Icons.Outlined.Layers, "Connection profiles") { profiles = true }
-            ToolbarButton(Icons.Outlined.Terminal, "Open log", onClick = onLog)
-            ToolbarButton(Icons.Rounded.Add, "Import servers", onClick = onImportClick)
-        }
-        Spacer(Modifier.height(12.dp))
+    Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxWidth().clip(Corners.hero)
-                .background(Brush.verticalGradient(listOf(lerp(sky, p.card, .45f), sky)))
-                .border(1.dp, p.hairline, Corners.hero)
-                .semantics { liveRegion = LiveRegionMode.Polite },
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 20.dp),
         ) {
-            Column(Modifier.padding(start = 21.dp, end = 20.dp, top = 20.dp)) {
-                Text(phase.title, color = p.text, style = KasraTypography.headlineLarge)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    when {
-                        phase == Phase.Failed -> "Check the log for details."
-                        paused -> "Traffic can go directly until you resume."
-                        blocked -> "Kill Switch is holding traffic back."
-                        phase == Phase.Reconnecting && mode == ConnMode.TUN && state.settings.killSwitch ->
-                            "Kill Switch is holding traffic back until the VPN returns."
-                        phase == Phase.Reconnecting -> "Trying to restore the connection."
-                        session.active -> server?.let { displayName(it.name) }.orEmpty()
-                        server == null -> "Add your first server to get started."
-                        else -> "Ready to connect"
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                BrandMark(animate = !state.settings.ultraLowUsage)
+                Spacer(Modifier.width(10.dp))
+                Text("KadooBerry", color = p.text, style = KasraTypography.headlineMedium, fontFamily = Inter,
+                    fontSize = when {
+                        LocalConfiguration.current.screenWidthDp < 360 -> 16.sp
+                        LocalConfiguration.current.screenWidthDp < 400 -> 20.sp
+                        else -> KasraTypography.headlineMedium.fontSize
                     },
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    color = p.muted, style = KasraTypography.bodyMedium,
-                    // Only the server name stays as the user wrote it.
-                    translate = !running && !session.busy,
-                )
-                Spacer(Modifier.height(10.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionButton(
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                ToolbarButton(Icons.Outlined.Tune, "Customize home") { editingCards = true }
+                ToolbarButton(Icons.Outlined.Layers, "Connection profiles") { profiles = true }
+                ToolbarButton(Icons.Outlined.Terminal, "Open log", onClick = onLog)
+                ToolbarButton(Icons.Rounded.Add, "Import servers", onClick = onImportClick)
+            }
+            Spacer(Modifier.height(12.dp))
+            Column(
+                Modifier.fillMaxWidth().clip(Corners.hero)
+                    .background(Brush.verticalGradient(listOf(lerp(sky, p.card, .45f), sky)))
+                    .border(1.dp, p.hairline, Corners.hero)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            ) {
+                Column(Modifier.padding(start = 21.dp, end = 20.dp, top = 20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(phase.title, modifier = Modifier.weight(1f), color = p.text, style = KasraTypography.headlineLarge)
+                        ToolbarButton(Icons.Outlined.VisibilityOff, "Privacy mode") {
+                            Address.revealed = false
+                            (context.applicationContext as KasraApp).changePrivacy(true)
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
                         when {
-                            running || phase == Phase.Reconnecting -> "Disconnect"
-                            blocked -> "Connect"
-                            paused -> "Resume"
-                            session.busy -> phase.title + "…"
-                            server == null -> "Import server"
-                            phase == Phase.Failed -> "Try again"
-                            else -> "Connect"
+                            phase == Phase.Failed -> "Check the log for details."
+                            paused -> "Traffic can go directly until you resume."
+                            blocked -> "Kill Switch is holding traffic back."
+                            phase == Phase.Reconnecting && mode == ConnMode.TUN && state.settings.killSwitch ->
+                                "Kill Switch is holding traffic back until the VPN returns."
+                            phase == Phase.Reconnecting -> "Trying to restore the connection."
+                            session.active -> server?.let { displayName(it.name) }.orEmpty()
+                            server == null -> "Add your first server to get started."
+                            else -> "Ready to connect"
                         },
-                        icon = when {
-                            paused -> Icons.Rounded.PlayArrow
-                            server == null -> Icons.Rounded.Add
-                            else -> Icons.Rounded.PowerSettingsNew
-                        },
-                        primary = true, enabled = !session.busy,
-                        onClick = when {
-                            server == null -> onImportClick
-                            blocked -> ({ ConnectionController.connect(context, server, mode); Unit })
-                            else -> onToggleConnect
-                        },
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        color = p.muted, style = KasraTypography.bodyMedium,
+                        // Only the server name stays as the user wrote it.
+                        translate = !running && !session.busy,
                     )
-                    if (running || paused || blocked) {
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionButton(
-                            if (running) "Pause" else "Disconnect",
-                            icon = if (running) Icons.Rounded.Pause else Icons.Rounded.PowerSettingsNew,
-                        ) {
-                            if (running) pauseDialog = true else ConnectionController.control(context, ConnectionController.DISCONNECT)
+                            when {
+                                running || phase == Phase.Reconnecting -> "Disconnect"
+                                blocked -> "Connect"
+                                paused -> "Resume"
+                                session.busy -> phase.title + "…"
+                                server == null -> "Import server"
+                                phase == Phase.Failed -> "Try again"
+                                else -> "Connect"
+                            },
+                            icon = when {
+                                paused -> Icons.Rounded.PlayArrow
+                                server == null -> Icons.Rounded.Add
+                                else -> Icons.Rounded.PowerSettingsNew
+                            },
+                            primary = true, enabled = !session.busy,
+                            onClick = when {
+                                server == null -> onImportClick
+                                blocked -> ({ ConnectionController.connect(context, server, mode); Unit })
+                                else -> onToggleConnect
+                            },
+                        )
+                        if (running || paused || blocked) {
+                            ActionButton(
+                                if (running) "Pause" else "Disconnect",
+                                icon = if (running) Icons.Rounded.Pause else Icons.Rounded.PowerSettingsNew,
+                            ) {
+                                if (running) pauseDialog = true else ConnectionController.control(context, ConnectionController.DISCONNECT)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                WorldMap(phase, server?.let { flagCode(it.name) }, state.settings.ultraLowUsage)
+            }
+            session.resumeAtMs?.takeIf { paused }?.let { Countdown(it) }
+            SubscriptionWarning(state.subscriptions.toList(), onServers)
+            if (phase == Phase.Failed) {
+                ActionButton("Open log", Modifier.fillMaxWidth().padding(top = 8.dp), onClick = onLog)
+            }
+            if (showNotificationHint) {
+                ActionButton("Enable notification controls", Modifier.fillMaxWidth().padding(top = 8.dp),
+                    Icons.Outlined.NotificationsOff) { Notifications.openSettings(context) }
+            }
+            for ((card, visible) in cards.value) {
+                androidx.compose.runtime.key(card) {
+                    when (card) {
+                        HomeCard.Session -> {
+                            if (visible) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp)
+                                        .panel(p, Corners.card).padding(vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Metric(Modifier.weight(1f), Icons.Outlined.AccessTime, "Duration") {
+                                        SessionTime(if (running) session.since else 0L)
+                                    }
+                                    Box(Modifier.width(1.dp).height(36.dp).background(p.hairline))
+                                    Metric(Modifier.weight(1f), Icons.Rounded.SignalCellularAlt, "Latency") {
+                                        if (state.settings.ultraLowUsage) Reading("Off") else Reading(ping?.let { "$it ms" } ?: if (server?.pingError == true) "Timeout" else "— ms")
+                                    }
+                                }
+
+                            }
+                            AddressCard(state, visible)
+                            if (visible) Spacer(Modifier.height(16.dp))
+                        }
+                        HomeCard.Traffic -> if (visible) Dashboard(state, server, running)
+                        HomeCard.Budget -> if (visible) HomeBudget(state, server, running)
+                        HomeCard.Connection -> if (visible) {
+                            Spacer(Modifier.height(12.dp))
+                            Text("Server", style = KasraTypography.titleMedium, color = p.text)
+                            Spacer(Modifier.height(10.dp))
+                            ServerPicker(server, if (server == null) onImportClick else onServers)
+                            Spacer(Modifier.height(16.dp))
+                            SettingTitle("Connection mode")
+                            Spacer(Modifier.height(10.dp))
+                            SegmentedControl(
+                                options = listOf(t("tun_mode"), t("local_proxy")),
+                                selectedIndex = mode.ordinal,
+                                icons = listOf(Icons.Outlined.Shield, Icons.Outlined.Router),
+                                enabled = !session.active,
+                            ) {
+                                state.settings.updateMode(ConnMode.entries[it])
+                                if (state.settings.pinnedNotification) Notifications.pinned(context)
+                            }
+                            val settings = state.settings
+                            settings.proxyAddress(mode)?.let { host ->
+                                val access = if (host == "0.0.0.0") "LAN sharing on" else "This device only"
+                                Spacer(Modifier.height(8.dp))
+                                Text("$access · SOCKS5 ${settings.proxyPort} · HTTP ${settings.proxyPort + 1}",
+                                    color = p.muted, style = KasraTypography.bodySmall)
+                            }
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            RouteLandscape(running)
         }
-        session.resumeAtMs?.takeIf { paused }?.let { Countdown(it) }
-        SubscriptionWarning(state.subscriptions.toList(), onServers)
-        if (phase == Phase.Failed) {
-            ActionButton("Open log", Modifier.fillMaxWidth().padding(top = 8.dp), onClick = onLog)
-        }
-        if (showNotificationHint) {
-            ActionButton("Enable notification controls", Modifier.fillMaxWidth().padding(top = 8.dp),
-                Icons.Outlined.NotificationsOff) { Notifications.openSettings(context) }
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp)
-                .panel(p, Corners.card).padding(vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Metric(Modifier.weight(1f), Icons.Outlined.AccessTime, "Duration") {
-                SessionTime(if (running) session.since else 0L)
-            }
-            Box(Modifier.width(1.dp).height(36.dp).background(p.hairline))
-            Metric(Modifier.weight(1f), Icons.Rounded.SignalCellularAlt, "Latency") {
-                if (state.settings.ultraLowUsage) Reading("Off") else Reading(ping?.let { "$it ms" } ?: if (server?.pingError == true) "Timeout" else "— ms")
-            }
-        }
-
-        AddressCard(state)
-        Spacer(Modifier.height(16.dp))
-        Dashboard(state, server, running)
-        Text("Server", style = KasraTypography.titleMedium, color = p.text)
-        Spacer(Modifier.height(10.dp))
-        ServerPicker(server, if (server == null) onImportClick else onServers)
-        Spacer(Modifier.height(16.dp))
-        SettingTitle("Connection mode")
-        Spacer(Modifier.height(10.dp))
-        SegmentedControl(
-            options = listOf(t("tun_mode"), t("local_proxy")),
-            selectedIndex = mode.ordinal,
-            icons = listOf(Icons.Outlined.Shield, Icons.Outlined.Router),
-            enabled = !session.active,
-        ) {
-            state.settings.updateMode(ConnMode.entries[it])
-            if (state.settings.pinnedNotification) Notifications.pinned(context)
-        }
-        val settings = state.settings
-        settings.proxyAddress(mode)?.let { host ->
-            val access = if (host == "0.0.0.0") "LAN sharing on" else "This device only"
-            Spacer(Modifier.height(8.dp))
-            Text("$access · SOCKS5 ${settings.proxyPort} · HTTP ${settings.proxyPort + 1}",
-                color = p.muted, style = KasraTypography.bodySmall)
-        }
+    androidx.compose.material3.SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
     }
-}
-
-/** A flat, accent-colored route illustration. No animation or bitmap decoding. */
-@Composable
-private fun RouteLandscape(connected: Boolean) {
-    val p = LocalPalette.current
-    val ink by animateColorAsState(if (connected) p.success else p.accent, tween(500), label = "Route")
-    Box(Modifier.fillMaxWidth().height(124.dp).drawWithCache {
-        val w = size.width
-        val h = size.height
-        fun ridge(vararg points: Pair<Float, Float>) = Path().apply {
-            moveTo(0f, h)
-            for ((x, y) in points) lineTo(w * x, h * y)
-            lineTo(w, h)
-            close()
-        }
-        val distant = ridge(0f to .58f, .14f to .32f, .28f to .59f, .42f to .37f,
-            .59f to .61f, .80f to .16f, 1f to .5f)
-        val middle = ridge(0f to .80f, .21f to .46f, .46f to .81f, .67f to .42f,
-            .79f to .60f, .94f to .30f, 1f to .42f)
-        val near = ridge(0f to .53f, .24f to .78f, .40f to .66f, .60f to .89f,
-            .82f to .63f, 1f to .78f)
-        val from = Offset(.18f * w, .71f * h)
-        val to = Offset(.79f * w, .33f * h)
-        val endpoints = listOf(from, to)
-        val route = Path().apply {
-            moveTo(from.x, from.y)
-            cubicTo(w * .36f, -h * .12f, w * .53f, -h * .16f, to.x, to.y)
-        }
-        val dash = if (connected) null else PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx()))
-        val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, pathEffect = dash)
-        val sun = if (p.dark) Color(0xFFFFCF87) else Color(0xFFFFBD67)
-        onDrawBehind {
-            drawCircle(sun, h * .26f, Offset(w * .90f, h * .31f))
-            drawPath(distant, lerp(p.card, ink, .31f))
-            drawPath(middle, lerp(p.card, ink, .52f))
-            drawPath(near, lerp(p.card, ink, .82f))
-            drawPath(route, ink, style = stroke)
-            for (point in endpoints) {
-                drawCircle(p.card, 8.dp.toPx(), point)
-                drawCircle(ink, 5.dp.toPx(), point)
-            }
-        }
-    })
 }
 
 /** The strokes of the logo on its 64 x 64 grid. The last one has the accent colour. */
@@ -283,7 +282,15 @@ private val PersianMark = Mark(11f, 10f, 43f, 40f,
 
 /** The logo without its background: a K, or a kaf in Persian. */
 @Composable
-internal fun BrandMark(height: Dp = 28.dp) {
+internal fun BrandMark(height: Dp = 28.dp, animate: Boolean = false) {
+    var played by rememberSaveable { mutableStateOf(false) }
+    val progress = remember { androidx.compose.animation.core.Animatable(if (animate && !played) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (progress.value == 0f) {
+            played = true
+            progress.animateTo(1f, tween(400))
+        }
+    }
     val p = LocalPalette.current
     val mark = if (Language.persian) PersianMark else LatinMark
     Canvas(Modifier.size(height * (mark.width / mark.height), height)) {
@@ -292,7 +299,14 @@ internal fun BrandMark(height: Dp = 28.dp) {
             translate(-mark.left, -mark.top)
         }) {
             mark.paths.forEachIndexed { i, path ->
-                drawPath(path, if (i == mark.paths.lastIndex) p.accent else p.text, style = Stroke(6f, cap = StrokeCap.Round))
+                val part = (progress.value * 1.7f - i * .35f).coerceIn(0f,1f)
+                if (part == 0f) return@forEachIndexed
+                val line = if (part == 1f) path else {
+                    val measure = androidx.compose.ui.graphics.PathMeasure()
+                    measure.setPath(path, false)
+                    androidx.compose.ui.graphics.Path().also { measure.getSegment(0f, measure.length * part, it, true) }
+                }
+                drawPath(line, if (i == mark.paths.lastIndex) p.accent else p.text, style = Stroke(6f, cap = StrokeCap.Round))
             }
         }
     }
@@ -381,5 +395,35 @@ private fun ServerPicker(server: ServerConfig?, onClick: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             Text("${Language.tr(title)}. ${Language.tr(body)}", translate = false, color = p.muted, style = KasraTypography.bodySmall)
         }
+    }
+}
+
+@Composable
+internal fun PrivateDashboard(state: AppState, toggle: () -> Unit, exit: () -> Unit) {
+    val session = ConnectionController.session
+    val live = session.phase == Phase.Connected
+    val paused = session.phase == Phase.Paused
+    var pausing by remember { mutableStateOf(false) }
+    if (pausing && live) PauseOptions { pausing = false }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BrandMark()
+            Spacer(Modifier.width(12.dp))
+            Text("Privacy mode", style = KasraTypography.titleLarge, color = LocalPalette.current.text)
+        }
+        Text(session.phase.title, style = KasraTypography.headlineLarge, color = LocalPalette.current.text)
+        if (live) SessionTime(session.since)
+        if (session.active || state.selected() != null) {
+            val label = when {
+                paused -> "Resume"
+                session.active -> "Disconnect"
+                else -> "Connect"
+            }
+            ActionButton(label, Modifier.fillMaxWidth(), primary = true, enabled = !session.busy, onClick = toggle)
+        }
+        if (live) ActionButton("Pause", Modifier.fillMaxWidth()) { pausing = true }
+        ActionButton("Exit privacy mode", Modifier.fillMaxWidth(), Icons.Outlined.VisibilityOff) { exit() }
+        Dashboard(state, session.server, live)
     }
 }

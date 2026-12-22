@@ -2,6 +2,9 @@ package ir.kasra.kasrang.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -251,6 +254,7 @@ private fun pingRank(server: ServerConfig): Long =
     server.pingMs ?: if (server.pingError) Long.MAX_VALUE else Long.MAX_VALUE - 1
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun ServerRow(
     state: AppState,
     onMessage: (String) -> Unit,
@@ -265,11 +269,13 @@ private fun ServerRow(
     onDelete: () -> Unit,
 ) {
     val p = LocalPalette.current
+    var menu by remember(server.id) { mutableStateOf(false) }
     Row(
         Modifier.padding(horizontal = 16.dp).fillMaxWidth()
             .panel(p, Corners.card, if (selected) p.accent else null)
-            .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
-            .padding(start = 14.dp, end = 4.dp, top = 14.dp, bottom = 14.dp),
+            .semantics { this.selected = selected }
+            .combinedClickable(enabled = enabled, role = Role.RadioButton, onLongClick = { menu = true }, onClick = onSelect)
+            .padding(start = 14.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
@@ -294,7 +300,20 @@ private fun ServerRow(
             val ms = server.pingMs
             val ping = if (ms != null) "$ms ms" else if (server.pingError) "Timeout" else null
             if (status != null || ping != null) {
-                Text(listOfNotNull(status, ping).joinToString(" · "),
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (ms != null) {
+                        val bars = when { ms < 100 -> 4; ms < 200 -> 3; ms < 500 -> 2; else -> 1 }
+                        androidx.compose.foundation.Canvas(Modifier.size(16.dp, 12.dp)) {
+                            repeat(4) { i ->
+                                val height = size.height * (i + 1) / 4
+                                drawRect(if (i < bars) p.accent else p.faint.copy(alpha = .3f),
+                                    androidx.compose.ui.geometry.Offset(i * size.width / 4, size.height - height),
+                                    androidx.compose.ui.geometry.Size(size.width / 6, height))
+                            }
+                        }
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(listOfNotNull(status, ping).joinToString(" · "),
                     color = when {
                         server.pingError -> p.danger
                         ms == null -> p.accent
@@ -302,6 +321,7 @@ private fun ServerRow(
                         ms < 500 -> p.warning
                         else -> p.danger
                     }, style = KasraTypography.labelMedium)
+                }
             }
         }
         ToolbarButton(if (favorite) Icons.Rounded.Star else Icons.Outlined.StarBorder,
@@ -310,6 +330,6 @@ private fun ServerRow(
         if (server.pinging) {
             CircularProgressIndicator(Modifier.size(48.dp).padding(14.dp), strokeWidth = 2.dp)
         } else if (!state.settings.ultraLowUsage) ToolbarButton(Icons.Rounded.SignalCellularAlt, "Test ${server.name}", p.muted, onPing)
-        ServerMenu(state, server, onDelete, onMessage)
+        ServerMenu(state, server, onDelete, onMessage, menu) { menu = it }
     }
 }

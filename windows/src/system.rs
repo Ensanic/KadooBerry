@@ -339,65 +339,7 @@ mod os {
         }
     }
 
-    pub struct SystemProxy {
-        key: RegKey,
-        changes: Vec<(&'static str, Option<winreg::RegValue>, winreg::RegValue)>,
-    }
-
-    impl SystemProxy {
-        pub fn enable(http_port: u16) -> std::io::Result<Self> {
-            use winreg::types::ToRegValue;
-            let key = RegKey::predef(HKEY_CURRENT_USER)
-                .create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")?
-                .0;
-            let mut proxy = Self {
-                key,
-                changes: Vec::new(),
-            };
-            for (name, value) in [
-                (
-                    "ProxyServer",
-                    format!("127.0.0.1:{http_port}").to_reg_value(),
-                ),
-                (
-                    "ProxyOverride",
-                    "localhost;127.*;10.*;172.16.*;192.168.*;<local>".to_reg_value(),
-                ),
-                ("ProxyEnable", 1u32.to_reg_value()),
-            ] {
-                let previous = match proxy.key.get_raw_value(name) {
-                    Ok(value) => Some(value),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                    Err(e) => return Err(e),
-                };
-                proxy.key.set_raw_value(name, &value)?;
-                proxy.changes.push((name, previous, value));
-            }
-            notify_proxy_change();
-            Ok(proxy)
-        }
-    }
-
-    impl Drop for SystemProxy {
-        fn drop(&mut self) {
-            if let Some((name, _, server)) = self.changes.first() {
-                if self.key.get_raw_value(*name).as_ref().ok() != Some(server) {
-                    return;
-                }
-            }
-            for (name, previous, ours) in self.changes.drain(..).rev() {
-                if self.key.get_raw_value(name).ok() == Some(ours) {
-                    let _ = match previous {
-                        Some(value) => self.key.set_raw_value(name, &value),
-                        None => self.key.delete_value(name),
-                    };
-                }
-            }
-            notify_proxy_change();
-        }
-    }
-
-    fn notify_proxy_change() {
+    pub fn notify_proxy_change() {
         unsafe {
             InternetSetOptionW(
                 std::ptr::null_mut(),
@@ -655,54 +597,15 @@ exit "$code""#;
             .map_err(|_| "TUN requires root privileges (pkexec).".to_owned())?;
         Ok(())
     }
-
-    pub struct SystemProxy {
-        previous_mode: Option<String>,
-    }
-
-    impl SystemProxy {
-        pub fn enable(http_port: u16) -> std::io::Result<Self> {
-            let prev = Command::new("gsettings")
-                .args(["get", "org.gnome.system.proxy", "mode"])
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
-            let _ = Command::new("gsettings")
-                .args(["set", "org.gnome.system.proxy.http", "host", "'127.0.0.1'"])
-                .status();
-            let _ = Command::new("gsettings")
-                .args([
-                    "set",
-                    "org.gnome.system.proxy.http",
-                    "port",
-                    &http_port.to_string(),
-                ])
-                .status();
-            let _ = Command::new("gsettings")
-                .args(["set", "org.gnome.system.proxy", "mode", "'manual'"])
-                .status();
-            Ok(Self {
-                previous_mode: prev,
-            })
-        }
-    }
-
-    impl Drop for SystemProxy {
-        fn drop(&mut self) {
-            let mode = self.previous_mode.as_deref().unwrap_or("'none'");
-            let _ = Command::new("gsettings")
-                .args(["set", "org.gnome.system.proxy", "mode", mode])
-                .status();
-        }
-    }
 }
 
+pub use crate::proxy::SystemProxy;
+#[cfg(windows)]
+pub use os::notify_proxy_change;
 #[cfg(not(target_os = "windows"))]
 pub use os::resolved;
 pub use os::{
     admin, browse_app, elevated_core, elevated_start, running_apps, save_backup_file, startup,
-    SystemProxy,
 };
 
 /// Open a page in the default browser. The app shows the address too, in case this fails.
@@ -875,7 +778,7 @@ pub fn toggle_mini_window(app: &AppHandle, show: Option<bool>) -> Result<bool, S
     let url = tauri::WebviewUrl::App("mini.html".into());
     tauri::WebviewWindowBuilder::new(app, "mini", url)
         .title("KadooBerry Mini")
-        .inner_size(310.0, 155.0)
+        .inner_size(324.0, 238.0)
         .resizable(false)
         .decorations(false)
         .always_on_top(true)

@@ -25,7 +25,11 @@ import ir.kasra.kasrang.ui.loadFlag
  */
 class KasraWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        for (id in ids) manager.updateAppWidget(id, buildViews(context))
+        for (id in ids) update(context, manager, id)
+    }
+
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) {
+        update(context, manager, id)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -62,17 +66,29 @@ class KasraWidgetProvider : AppWidgetProvider() {
                 val mgr = AppWidgetManager.getInstance(context) ?: return
                 val ids = mgr.getAppWidgetIds(ComponentName(context, KasraWidgetProvider::class.java))
                 if (ids.isNotEmpty()) {
-                    val views = buildViews(context)
-                    for (id in ids) mgr.updateAppWidget(id, views)
+                    for (id in ids) update(context, mgr, id)
                 }
             }
         }
 
-        internal fun buildViews(context: Context): RemoteViews {
+        private fun update(context: Context, manager: AppWidgetManager, id: Int) {
+            val options = manager.getAppWidgetOptions(id)
+            val landscape = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            val width = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
+                else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 240)
+            val height = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
+                else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 132)
+            manager.updateAppWidget(id, buildViews(context, width, height))
+        }
+
+        internal fun buildViews(context: Context, width: Int = 240, height: Int = 132): RemoteViews {
+            val compact = width < 210 || height < 128
+            val large = !compact && height >= 235
             val session = ConnectionController.session
             val app = context.applicationContext as? KasraApp
             val server = session.server ?: app?.state?.selected()
-            val serverName = server?.name ?: tr("No server")
+            val privacy = app?.privacy == true
+            val serverName = if (privacy) tr("Privacy mode") else server?.name ?: tr("No server")
             val icon = flagCode(serverName)?.let { loadFlag(context.assets, it) }
             val views = RemoteViews(context.packageName, R.layout.widget_kasra)
             views.setInt(R.id.widget_root, "setLayoutDirection",
@@ -81,13 +97,26 @@ class KasraWidgetProvider : AppWidgetProvider() {
             val snap = app?.state?.widgetSnapshot()
             val live = session.phase == Phase.Connected
             val paused = session.phase == Phase.Paused
+            fun show(id: Int, visible: Boolean) {
+                views.setViewVisibility(id, if (visible) android.view.View.VISIBLE else android.view.View.GONE)
+            }
+            show(R.id.widget_identity, !compact)
+            show(R.id.widget_data, !compact)
+            show(R.id.widget_map, large && !privacy)
+            if (large && !privacy) views.setImageViewBitmap(R.id.widget_map, WidgetArt.map(context, flagCode(serverName)))
+            val chart = !compact && live && snap?.ultraLowUsage == false && (large || height >= 166)
+            show(R.id.widget_chart, chart)
+            if (chart) {
+                val points = app.state.features.trafficHistory.query("1m",false).points
+                views.setImageViewBitmap(R.id.widget_chart, WidgetArt.traffic(points))
+            }
             val countdown = paused && session.resumeAtMs != null
             val now = android.os.SystemClock.elapsedRealtime()
             val base = if (countdown) now + (session.resumeAtMs!! - System.currentTimeMillis())
                 else now - (snap?.elapsedSec ?: 0L) * 1000L
             views.setChronometerCountDown(R.id.widget_clock, countdown)
             views.setChronometer(R.id.widget_clock, base, null, live || countdown)
-            views.setViewVisibility(R.id.widget_clock, if (live || countdown) android.view.View.VISIBLE else android.view.View.GONE)
+            views.setViewVisibility(R.id.widget_clock, if (!compact && (live || countdown)) android.view.View.VISIBLE else android.view.View.GONE)
             views.setTextColor(R.id.widget_status, if (live) 0xFF5FE0BF.toInt() else 0xFFF4F4FF.toInt())
             views.setViewVisibility(R.id.widget_flag, if (icon == null) android.view.View.GONE else android.view.View.VISIBLE)
             if (icon != null) views.setImageViewBitmap(R.id.widget_flag, icon)
@@ -100,7 +129,7 @@ class KasraWidgetProvider : AppWidgetProvider() {
                 else -> "↓ ${ir.kasra.kasrang.ui.formatBytes(snap.downBps)}/s    ↑ ${ir.kasra.kasrang.ui.formatBytes(snap.upBps)}/s" +
                     (snap.budgetPercent?.let { "   ·   ${it.toInt()}%" } ?: "")
             })
-            views.setViewVisibility(R.id.widget_pause, if (live || paused) android.view.View.VISIBLE else android.view.View.GONE)
+            views.setViewVisibility(R.id.widget_pause, if ((!compact || width >= 210) && (live || paused)) android.view.View.VISIBLE else android.view.View.GONE)
             views.setTextViewText(R.id.widget_pause, tr(if (paused) "Resume" else "Pause 15 min"))
             views.setOnClickPendingIntent(R.id.widget_pause, PendingIntent.getBroadcast(context, 103,
                 Intent(context, KasraWidgetProvider::class.java).setAction(ACTION_PAUSE_15),

@@ -5,6 +5,7 @@ plugins {
 }
 
 val bundleFlags by tasks.registering(Sync::class) {
+    from(rootProject.file("windows/web/atlas.json"))
     from(rootProject.file("windows/web/flags")) { into("flags") }
     // The desktop and Android share one set of translations and help texts.
     from(rootProject.file("windows/web/i18n")) { into("i18n") }
@@ -16,6 +17,7 @@ tasks.named("preBuild").configure { dependsOn(bundleFlags) }
 
 android {
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/flagAssets"))
+    androidResources { noCompress += "bin" }
     namespace = "ir.kasra.kasrang"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
@@ -24,8 +26,8 @@ android {
         applicationId = "com.kadooberry.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "2.0.2"
+        versionCode = 17
+        versionName = "2.1.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }

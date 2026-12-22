@@ -252,6 +252,8 @@ fn mark_outbounds(cfg: &mut Value) {
 #[derive(Default)]
 pub struct Engine {
     child: Option<Child>,
+    #[cfg(windows)]
+    job: Option<std::os::windows::io::OwnedHandle>,
     exe: Option<PathBuf>,
     stats_port: Option<u16>,
     ultra_low_usage: bool,
@@ -641,7 +643,7 @@ impl Engine {
         self.failed = false;
         self.system_proxy = None;
         if regular_session && prefs.system_proxy && !prefs.tun {
-            match system::SystemProxy::enable(prefs.port + 1) {
+            match system::SystemProxy::enable(folder, prefs.port + 1) {
                 Ok(proxy) => self.system_proxy = Some(proxy),
                 Err(e) => self.report(Level::Error, format!("System proxy error: {e}")),
             }
@@ -652,7 +654,7 @@ impl Engine {
 
     /// Start Xray and wait until it is ready. Without input, stdin stays open for the child.
     fn launch(
-        &self,
+        &mut self,
         mut cmd: Command,
         input: Option<&[u8]>,
         limit: Duration,
@@ -660,9 +662,23 @@ impl Engine {
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = configure_hidden(&mut cmd, true)
-            .spawn()
-            .map_err(|e| format!("Xray could not start. {e}"))?;
+        configure_hidden(&mut cmd, true);
+        #[cfg(windows)]
+        let mut child = {
+            let mut child = cmd
+                .spawn()
+                .map_err(|e| format!("Xray could not start. {e}"))?;
+            match bind_core(&child) {
+                Ok(job) => self.job = Some(job),
+                Err(e) => {
+                    terminate(&mut child);
+                    return Err(format!("Could not supervise the network process. {e}"));
+                }
+            }
+            child
+        };
+        #[cfg(not(windows))]
+        let mut child = spawn_core(cmd).map_err(|e| format!("Xray could not start. {e}"))?;
         // Each launch gets its own signal. A TUN-only session has no proxy port to probe.
         let (ready, started) = std::sync::mpsc::channel();
         read_log(
@@ -739,6 +755,10 @@ impl Engine {
             terminate(&mut child);
             self.record(if pause { "Paused" } else { "Disconnected" }.into());
         }
+        #[cfg(windows)]
+        {
+            self.job = None;
+        }
         self.stats_port = None;
         self.tunnel = None;
         self.update_route = None;
@@ -793,6 +813,75 @@ fn read_log(
             logs.lock().unwrap().core(&line);
         }
     });
+}
+
+// A crash closes our last job handle. Only this engine's child belongs to it.
+#[cfg(windows)]
+fn bind_core(child: &Child) -> std::io::Result<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::JobObjects::*;
+    // SAFETY: the handle is owned once. Both arguments remain live for the Win32 calls.
+    unsafe {
+        let raw = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if raw.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        let job = OwnedHandle::from_raw_handle(raw);
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if SetInformationJobObject(
+            raw,
+            JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(&limits).cast(),
+            std::mem::size_of_val(&limits) as u32,
+        ) == 0
+            || AssignProcessToJobObject(raw, child.as_raw_handle()) == 0
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(job)
+    }
+}
+
+// Parent-death signals track the spawning thread. Keep that thread alive
+// independently of Tokio's short-lived blocking workers.
+#[cfg(not(windows))]
+fn spawn_core(mut command: Command) -> std::io::Result<Child> {
+    use std::{
+        io,
+        os::unix::process::CommandExt,
+        sync::{mpsc, LazyLock},
+    };
+    type Launch = (Command, mpsc::Sender<io::Result<Child>>);
+    static SPAWNER: LazyLock<mpsc::Sender<Launch>> = LazyLock::new(|| {
+        let (send, recv) = mpsc::channel::<Launch>();
+        thread::spawn(move || {
+            for (mut cmd, result) in recv {
+                if let Err(mpsc::SendError(Ok(mut child))) = result.send(cmd.spawn()) {
+                    terminate(&mut child);
+                }
+            }
+        });
+        send
+    });
+    let parent = std::process::id();
+    // SAFETY: only syscalls before exec. Checking getppid closes the fork race.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::getppid() as u32 != parent {
+                return Err(io::Error::from_raw_os_error(libc::ESRCH));
+            }
+            Ok(())
+        });
+    }
+    let (tx, rx) = mpsc::channel();
+    SPAWNER
+        .send((command, tx))
+        .map_err(|_| io::Error::other("Core spawner stopped"))?;
+    rx.recv().map_err(io::Error::other)?
 }
 
 fn terminate(child: &mut Child) {

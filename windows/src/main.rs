@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod atlas;
 mod dns;
 mod engine;
 mod features;
@@ -8,6 +9,7 @@ mod leak;
 mod logs;
 mod presence;
 mod profile;
+mod proxy;
 mod recovery;
 mod session;
 mod storage;
@@ -1043,7 +1045,11 @@ async fn public_ip(state: State<'_, Shared>) -> Result<Value, String> {
                 }
             });
         }
-        Ok(json!({"ip":found.ip,"country":found.country,"vpn":tunnel.is_some()}))
+        let place = atlas::lookup(found.ip);
+        let country = found
+            .country
+            .or_else(|| Some(place.as_ref()?["code"].as_str()?.to_owned()));
+        Ok(json!({"ip":found.ip,"country":country,"vpn":tunnel.is_some(),"place":place}))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1157,9 +1163,23 @@ fn set_language(app: tauri::AppHandle, persian: bool) {
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--watch-system-proxy")) {
+        proxy::SystemProxy::watch();
+        return;
+    }
     tauri::Builder::default()
         .setup(|app| {
             let folder = app.path().app_local_data_dir()?;
+            let engine = Engine::default();
+            match proxy::SystemProxy::recover(&folder) {
+                Ok(true) => {
+                    engine.record("Checked system proxy after an interrupted session".into())
+                }
+                Err(e) if e.kind() != std::io::ErrorKind::WouldBlock => {
+                    engine.report(logs::Level::Warning, format!("Proxy recovery pending: {e}"))
+                }
+                _ => {}
+            }
             let profile = storage::load(&folder).map_err(std::io::Error::other)?;
             // Refresh saved login commands after an executable rename or move.
             if profile.preferences.login {
@@ -1173,7 +1193,7 @@ fn main() {
                 app: app.handle().clone(),
                 folder,
                 profile,
-                engine: Engine::default(),
+                engine,
                 resolver: Engine::default(),
                 resolver_id: None,
                 discord: presence::Presence::new(),

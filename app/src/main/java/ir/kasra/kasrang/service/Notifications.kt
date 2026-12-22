@@ -63,12 +63,28 @@ object Notifications {
         for ((key, name, text) in due) if (key !in sent) {
             nm.notify(name, ID_SUBSCRIPTION, NotificationCompat.Builder(context, SUBSCRIPTIONS)
                 .setSmallIcon(Language.icon).setContentIntent(open).setAutoCancel(true)
-                .setContentTitle(name).setContentText(tr(text))
+                .setContentTitle(if (hidden(context)) "KadooBerry" else name).setContentText(tr(text))
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build())
         }
         // Forget resolved warnings, so a renewed subscription can warn again.
         val current = due.map { it.first }.toSet()
         if (current != sent) state.settings.sentWarnings = current
+    }
+
+    private fun hidden(context: Context) = (context.applicationContext as? KasraApp)?.privacy == true
+
+    fun refreshPrivacy(context: Context) {
+        val nm = manager(context)
+        if (hidden(context)) {
+            for (item in nm.activeNotifications) {
+                when (item.id) {
+                    ID_SUBSCRIPTION -> nm.cancel(item.tag, item.id)
+                    ID_DNS -> nm.notify(ID_DNS, Notification.Builder.recoverBuilder(context, item.notification)
+                        .setContentText(null).build())
+                }
+            }
+        }
+        restoreControls(context)
     }
 
     fun enabled(context: Context): Boolean {
@@ -106,7 +122,7 @@ object Notifications {
         val builder = base(context)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentTitle(tr("$label · ${session.phase.title}"))
-            .setContentText(if (session.phase == Phase.Blocked) tr("Kill Switch is holding traffic back.") else session.server?.name)
+            .setContentText(if (session.phase == Phase.Blocked) tr("Kill Switch is holding traffic back.") else session.server?.name?.takeUnless { hidden(context) })
         fun action(title: String, command: String) {
             val intent = ConnectionController.command(context, mode, command)
             builder.addAction(0, tr(title), PendingIntent.getService(context, 1, intent, PendingIntent.FLAG_IMMUTABLE))
@@ -136,7 +152,7 @@ object Notifications {
             DnsController.command(service, DnsController.STOP), PendingIntent.FLAG_IMMUTABLE)
         val notification = base(service)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setContentTitle(tr("DNS without VPN")).setContentText(name)
+            .setContentTitle(tr("DNS without VPN")).setContentText(name.takeUnless { hidden(service) })
             .addAction(0, tr("Disconnect"), stop).build()
         if (Build.VERSION.SDK_INT >= 34) {
             service.startForeground(ID_DNS, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -168,7 +184,7 @@ object Notifications {
         if (!enabled(context)) return
         val current = ConnectionController.session
         val state = (context.applicationContext as KasraApp).state
-        if (current.active) {
+        if (current.active && current.mode != null) {
             manager(context).notify(ID_CONNECTED, connection(context, current))
         } else if (state.settings.pinnedNotification) pinned(context)
     }

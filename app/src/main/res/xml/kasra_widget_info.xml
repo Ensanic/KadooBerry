@@ -2,6 +2,8 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="240dp"
     android:minHeight="132dp"
+    android:minResizeWidth="120dp"
+    android:minResizeHeight="92dp"
     android:updatePeriodMillis="0"
     android:initialLayout="@layout/widget_kasra"
     android:resizeMode="horizontal|vertical"

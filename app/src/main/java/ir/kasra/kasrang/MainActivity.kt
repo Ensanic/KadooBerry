@@ -225,7 +225,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    fun toast(msg: String) = runOnUiThread { Toast.makeText(this, Language.tr(msg), Toast.LENGTH_SHORT).show() }
+    fun toast(msg: String) = runOnUiThread {
+        if (!(application as KasraApp).privacy) Toast.makeText(this, Language.tr(msg), Toast.LENGTH_SHORT).show()
+    }
 
     private fun connect(server: ServerConfig) {
         val state = (application as KasraApp).state
@@ -277,6 +279,10 @@ class MainActivity : ComponentActivity() {
                     ) {
                         if (appLock.locked) {
                             LockScreen(appLock::unlock)
+                            return@Column
+                        }
+                        if (app.privacy) {
+                            PrivateDashboard(state, ::toggleConnect) { app.changePrivacy(false) }
                             return@Column
                         }
                         if (showImport || pendingImportText != null) {

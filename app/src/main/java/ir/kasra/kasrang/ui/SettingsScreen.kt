@@ -92,32 +92,44 @@ fun SettingsScreen(
     var port by remember(s.proxyPort) { mutableStateOf(s.proxyPort.toString()) }
     var dns by remember(s.dnsServer) { mutableStateOf(s.dnsServer) }
     val notifGranted = notificationsEnabled()
+    var query by rememberSaveable { mutableStateOf("") }
+    var detail by rememberSaveable(Language.persian) { mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler(detail != null) { detail = null }
+    val listScroll = rememberScrollState()
+    val detailScroll = rememberScrollState()
+    val filter = SettingsFilter(query.trim(), detail) { detail = it }
+    androidx.compose.runtime.LaunchedEffect(detail) { detailScroll.scrollTo(0) }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 18.dp),
+        Modifier.fillMaxSize().verticalScroll(if (detail == null) listScroll else detailScroll).padding(vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        ScreenTitle("Settings") {
-            ToolbarButton(Icons.Outlined.Terminal, "Open log", onClick = onLog)
-            Spacer(Modifier.width(10.dp))
-            ToolbarButton(Icons.Outlined.Info, "About KadooBerry", onClick = onAbout)
-        }
-        Card(Modifier.padding(vertical = 6.dp), contentPadding = 14.dp) {
-            SettingTitle("Appearance", Modifier.padding(start = 4.dp, bottom = 10.dp))
-            SegmentedControl(
-                options = listOf(t("default"), t("light"), t("dark")),
-                icons = listOf(Icons.Outlined.BrightnessAuto, Icons.Outlined.LightMode, Icons.Outlined.DarkMode),
-                selectedIndex = s.theme.ordinal,
-            ) { s.updateTheme(ThemeMode.entries[it]) }
-            Spacer(Modifier.height(18.dp))
-            SettingTitle("Language", Modifier.padding(start = 4.dp, bottom = 10.dp))
-            SegmentedControl(listOf("System", "English", "فارسی"), s.language.ordinal) {
-                (context.applicationContext as KasraApp).applyLanguage(AppLanguage.entries[it])
+        if (detail == null) {
+            ScreenTitle("Settings") {
+                ToolbarButton(Icons.Outlined.Terminal, "Open log", onClick = onLog)
+                Spacer(Modifier.width(10.dp))
+                ToolbarButton(Icons.Outlined.Info, "About KadooBerry", onClick = onAbout)
             }
+            SearchField(query, { query = it }, "Search settings")
+            if (filter.matches("Appearance", "Language")) Card(Modifier.padding(vertical = 6.dp), contentPadding = 14.dp) {
+                SettingTitle("Appearance", Modifier.padding(start = 4.dp, bottom = 10.dp))
+                SegmentedControl(
+                    options = listOf(t("default"), t("light"), t("dark")),
+                    icons = listOf(Icons.Outlined.BrightnessAuto, Icons.Outlined.LightMode, Icons.Outlined.DarkMode),
+                    selectedIndex = s.theme.ordinal,
+                ) { s.updateTheme(ThemeMode.entries[it]) }
+                Spacer(Modifier.height(18.dp))
+                SettingTitle("Language", Modifier.padding(start = 4.dp, bottom = 10.dp))
+                SegmentedControl(listOf("System", "English", "فارسی"), s.language.ordinal) {
+                    (context.applicationContext as KasraApp).applyLanguage(AppLanguage.entries[it])
+                }
+            }
+        } else {
+            ScreenTitle("Settings", onBack = { detail = null })
         }
         val start = if (s.connectAutomatically) "Connect on launch" else "Manual start"
         val stop = if (s.timerMinutes == 0) "No timer" else "Stop after ${s.timerMinutes} min"
-        SettingsGroup(Icons.Outlined.PowerSettingsNew, "Start & stop", "$start · $stop") {
+        filter.SettingsGroup(Icons.Outlined.PowerSettingsNew, "Start & stop", "$start · $stop") {
             ToggleRow(t("connect_auto"), t("connect_auto_desc"), s.connectAutomatically) {
                 s.updateConnectAutomatically(it)
             }
@@ -136,7 +148,7 @@ fun SettingsScreen(
             Text("The timer resets when you connect or resume. Traffic may go directly when it ends.",
                 color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
         }
-        SettingsGroup(Icons.Outlined.Shield, "Connection protection",
+        filter.SettingsGroup(Icons.Outlined.Shield, "Connection protection",
             "Kill Switch ${if (s.killSwitch) "on" else "off"} · Auto Reconnect ${if (s.autoReconnect) "on" else "off"}") {
             ToggleRow("Kill Switch",
                 "If the VPN drops in TUN mode, holds back traffic until it returns or you disconnect. Apps that skip the VPN stay online.",
@@ -154,11 +166,11 @@ fun SettingsScreen(
         }
         val refresh = if (s.subAutoRefreshHours == 0) "Manual refresh" else "Refresh every ${s.subAutoRefreshHours} h"
         val failover = if (s.autoFailover) "Failover on" else "Failover off"
-        SettingsGroup(Icons.Outlined.Sync, "Data & automation",
+        filter.SettingsGroup(Icons.Outlined.Sync, "Data & automation",
             if (s.ultraLowUsage) "Ultra Low Usage · Tracking paused" else "$failover · $refresh") {
             DataControls(state, onMessage)
         }
-        SettingsGroup(Icons.Outlined.PhoneAndroid, "Android controls",
+        filter.SettingsGroup(Icons.Outlined.PhoneAndroid, "Android controls",
             "Shortcuts, notifications & permissions") {
             WidgetButton(onMessage)
             ToggleRow(t("pinned_notif"), t("pinned_notif_desc"), s.pinnedNotification) { v ->
@@ -233,7 +245,7 @@ fun SettingsScreen(
             "127.0.0.1" -> "This device only · SOCKS5 ${s.proxyPort}"
             else -> "LAN sharing on · SOCKS5 ${s.proxyPort}"
         }
-        SettingsGroup(Icons.Outlined.Router, "Proxy access", access) {
+        filter.SettingsGroup(Icons.Outlined.Router, "Proxy access", access) {
             fun applyProxyChange(change: () -> Unit) {
                 val session = ConnectionController.session
                 if (session.busy) return onMessage("Wait for the connection to finish")
@@ -281,7 +293,7 @@ fun SettingsScreen(
             Text(t("port_desc"), color = p.muted, fontSize = 13.sp, lineHeight = 19.sp)
             if (s.proxyAddress(s.mode) == "0.0.0.0") LanButton(state, onMessage)
         }
-        SettingsGroup(Icons.Outlined.Dns, "DNS & network", "DNS ${s.dnsServer} · IPv6 ${if (s.ipv6) "on" else "off"}") {
+        filter.SettingsGroup(Icons.Outlined.Dns, "DNS & network", "DNS ${s.dnsServer} · IPv6 ${if (s.ipv6) "on" else "off"}") {
             SettingTitle(t("dns_server"), style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
             Spacer(Modifier.height(3.dp))
             Text(t("dns_desc"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
@@ -313,7 +325,7 @@ fun SettingsScreen(
                 selectedIndex = s.logLevel.ordinal,
             ) { s.updateLogLevel(LogLevel.entries[it]) }
         }
-        SettingsGroup(Icons.Outlined.NetworkCheck, "Latency tests",
+        filter.SettingsGroup(Icons.Outlined.NetworkCheck, "Latency tests",
             if (s.pingMethod == PingMethod.URL_TEST) "HTTPS through the server" else "TCP handshake") {
             SettingTitle("Latency test", style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
             Spacer(Modifier.height(10.dp))
@@ -342,7 +354,7 @@ fun SettingsScreen(
                 }
             }
         }
-        SettingsGroup(Icons.Outlined.Lock, "Backups & security",
+        filter.SettingsGroup(Icons.Outlined.Lock, "Backups & security",
             if (s.encryptServers) "Saved servers are encrypted" else "Saved servers are unencrypted") {
             ToggleRow("App lock", "Ask for your fingerprint, face or screen lock when you open KadooBerry.",
                 s.appLock, onChange = onAppLock)
@@ -363,14 +375,32 @@ fun SettingsScreen(
     }
 }
 
+private class SettingsFilter(val query: String, val selected: String?, val select: (String?) -> Unit) {
+    fun matches(title: String, summary: String): Boolean {
+        val terms = when (title) {
+            "Connection protection" -> listOf("Kill Switch", "Auto Reconnect")
+            "Start & stop" -> listOf("Disconnect timer", "Connect on launch", "Start on boot")
+            "Data & automation" -> listOf("Ultra Low Usage", "Automatic failover", "Subscription refresh")
+            "Android controls" -> listOf("Quick Settings", "Notifications", "Always-on VPN", "Widget")
+            "DNS & network" -> listOf("IPv6", "Block QUIC", "Log level")
+            "Proxy access" -> listOf("Proxy in TUN mode", "Share TUN proxy on LAN", "Port")
+            "Latency tests" -> listOf("HTTPS request", "TCP handshake", "Ping")
+            "Backups & security" -> listOf("Save backup", "App lock", "Encryption")
+            else -> emptyList()
+        }
+        return (terms + title + summary).any { it.contains(query, true) || Language.tr(it).contains(query, true) }
+    }
+}
+
 @Composable
-private fun SettingsGroup(icon: ImageVector, title: String, summary: String, content: @Composable () -> Unit) {
+private fun SettingsFilter.SettingsGroup(icon: ImageVector, title: String, summary: String, content: @Composable () -> Unit) {
     val p = LocalPalette.current
-    var open by rememberSaveable { mutableStateOf(false) }
+    val open = selected == title
+    if (!open && (selected != null || !matches(title, summary))) return
     val angle by animateFloatAsState(if (open) 180f else 0f, label = "Group indicator")
     Card(contentPadding = 0.dp) {
         Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { select(if (open) null else title) }
                 .semantics { stateDescription = Language.tr(if (open) "Expanded" else "Collapsed") }
                 .padding(horizontal = 16.dp, vertical = 13.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -385,7 +415,7 @@ private fun SettingsGroup(icon: ImageVector, title: String, summary: String, con
             }
             Icon(Icons.Outlined.ExpandMore, null, tint = p.muted, modifier = Modifier.size(19.dp).rotate(angle))
         }
-        AnimatedVisibility(open) {
+        AnimatedVisibility(open, enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInHorizontally { it / 8 }) {
             Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 16.dp)) {
                 Hairline()
                 Spacer(Modifier.height(12.dp))

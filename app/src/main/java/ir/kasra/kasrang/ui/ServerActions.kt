@@ -1,5 +1,6 @@
 package ir.kasra.kasrang.ui
 
+import androidx.compose.material.icons.filled.Check
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -58,18 +59,17 @@ internal fun Flag(code: String?, modifier: Modifier, fallback: @Composable () ->
 }
 
 @Composable
-internal fun ServerMenu(state: AppState, server: ServerConfig, onDelete: () -> Unit, onMessage: (String) -> Unit) {
+internal fun ServerMenu(state: AppState, server: ServerConfig, onDelete: () -> Unit, onMessage: (String) -> Unit, menu: Boolean, setMenu: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
-    var menu by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf("") }
     val close = { selected = "" }
     Box {
-        ToolbarButton(Icons.Rounded.MoreHoriz, "Manage ${server.name}") { menu = true }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        ToolbarButton(Icons.Rounded.MoreHoriz, "Manage ${server.name}") { setMenu(true) }
+        DropdownMenu(expanded = menu, onDismissRequest = { setMenu(false) }) {
             listOf("Edit server", "Data budget", "Health", "Share", "Duplicate", "Delete").forEach { title ->
                 DropdownMenuItem(text = { Text(title, color = if (title == "Delete") LocalPalette.current.danger else LocalPalette.current.text) },
                     onClick = {
-                        menu = false
+                        setMenu(false)
                         if (title == "Duplicate") scope.launch {
                             runCatching { state.duplicateServer(server) }
                                 .onSuccess { onMessage("Created ${it.name}") }
@@ -86,7 +86,7 @@ internal fun ServerMenu(state: AppState, server: ServerConfig, onDelete: () -> U
             HealthDetails(state.features.serverHealth(listOf(server)).first())
             ActionButton("Clear history") { state.features.clearHealth(server.id); close() }
         }
-        "Share" -> ShareDialog(server, close, onMessage)
+        "Share" -> ShareDialog(server, close)
         "Delete" -> ToolDialog("Delete server?", close) {
             Hint(server.name, translate = false)
             ActionButton("Delete", Modifier.fillMaxWidth()) { close(); onDelete() }
@@ -172,7 +172,8 @@ internal fun BudgetDialog(state: AppState, server: ServerConfig, close: () -> Un
 }
 
 @Composable
-private fun ShareDialog(server: ServerConfig, close: () -> Unit, onMessage: (String) -> Unit) {
+private fun ShareDialog(server: ServerConfig, close: () -> Unit) {
+    var copied by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val link = remember(server) { ServerTools.exportShareLink(server) }
     var code by remember { mutableStateOf<Bitmap?>(null) }
@@ -194,10 +195,9 @@ private fun ShareDialog(server: ServerConfig, close: () -> Unit, onMessage: (Str
         val qr = code
         if (qr != null) Image(qr.asImageBitmap(), "Server QR code", Modifier.fillMaxWidth().aspectRatio(1f), filterQuality = FilterQuality.None)
         else Hint(if (ready) "This configuration is too long for a QR code." else "Preparing code…")
-        ActionButton("Copy link", Modifier.fillMaxWidth(), primary = true) {
+        ActionButton(if (copied) "Configuration copied" else "Copy link", Modifier.fillMaxWidth(), icon = if (copied) androidx.compose.material.icons.Icons.Filled.Check else null, primary = true) {
             clipboard.setText(AnnotatedString(link))
-            close()
-            onMessage("Configuration copied")
+            copied = true
         }
     }
 }

@@ -1,5 +1,7 @@
 "use strict";
 
+const privacyEnabled=()=>document.documentElement.classList.contains("private");
+document.documentElement.classList.toggle("private",localStorage.getItem("privacy")==="1");
 const $ = id => document.getElementById(id);
 const invoke = window.__TAURI__.core.invoke;
 const call = (kind, data = {}) => invoke("dispatch", {request: {kind, ...data}});
@@ -132,9 +134,10 @@ function normalizeRules(rules) {
 }
 const dirty = () => JSON.stringify(draft) !== JSON.stringify(normalizeRules(model.preferences.rules));
 
-function notice(text) {
+function notice(text, undo) {
   $("notice").textContent = text;
   $("notice").hidden = false;
+  if(typeof undo==="function") $("notice").append(action("Undo",()=>{ $("notice").hidden=true; undo(); },"plain"));
   replay($("notice"), "show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(()=> { $("notice").hidden=true; },4500);
@@ -148,6 +151,8 @@ async function change(kind, args = {}) {
   if (phase[kind] && (kind!=="select" || isLive())) {
     $("side-status").textContent = phase[kind]+"…";
     setPhase(phase[kind]+"…");
+    document.body.dataset.transition=phase[kind];
+    window.routeMap?.refresh();
     document.body.dataset.busy = "";
   }
   $("power").disabled = $("alternate").disabled = true;
@@ -165,6 +170,7 @@ async function change(kind, args = {}) {
   } finally {
     locked = false;
     delete document.body.dataset.busy;
+    delete document.body.dataset.transition;
     render();
   }
 }
@@ -223,6 +229,7 @@ function render() {
   theme();
   renderStatus();
   const server = current(), prefs = model.preferences;
+  $("power").hidden=privacyEnabled() && !server && !isLive();
   $("server-name").textContent = server?.name || "No server selected";
   $("server-name").setAttribute("translate", server ? "no" : "yes");
   $("server-info").textContent = server ? detail(server) : "Choose a configuration";
@@ -244,7 +251,10 @@ function render() {
   for(const id of ["tunProxy","tunLan","localLan"]) $(id).checked=!!prefs[id];
   $("save-proxy-port").textContent=isLive() && proxyOn ? "Save port and reconnect" : "Save port";
   renderDashboard();
-  renderAddress();
+  if(!privacyEnabled())renderAddress();
+  document.body.classList.toggle("quiet",prefs.ultraLowUsage);
+  $("customize").hidden=page!=="home";
+  window.routeMap?.refresh();
   renderPresence();
   $("port").value = prefs.port;
   updateHttpPort();
@@ -263,7 +273,7 @@ function render() {
 }
 
 async function go(next) {
-  if (!model || locked) return;
+  if (!model || locked || (privacyEnabled() && next!=="home")) return;
   if (page === "split" && next !== page && dirty() && !await ask("Discard unsaved routing changes?","Discard")) return;
   if (next === "split" && page !== next) draft = normalizeRules(model.preferences.rules);
   page = next;
@@ -399,6 +409,7 @@ function listServers() {
       (server.favorite?"Unfavorite ":"Favorite ")+name,()=>change("favorite",{id}));
     star.setAttribute("aria-pressed",String(Boolean(server.favorite)));
     row.append(select,ms,star);
+    row.oncontextmenu=e=>{ e.preventDefault();serverActions(server); };
     if (!model.preferences.ultraLowUsage) row.append(button("bare","signal","Test "+name,async()=>{
       await ping(id);
       if(sortByPing && !batch && page==="servers") listServers();
@@ -723,6 +734,7 @@ $("copy-rules").onclick=async()=>{
   const {countries,networks,direct,blocked}=draft;
   try {
     await navigator.clipboard.writeText(JSON.stringify({version:1,countries,networks,direct,blocked}));
+    copiedCheck("copy-rules");
     notice("Preset copied");
   } catch {notice("Clipboard unavailable");}
 };
@@ -778,6 +790,7 @@ $("log-search").oninput=showLog;
 $("copy-log").onclick=async()=>{
   try {
     await navigator.clipboard.writeText(filteredLog().map(e=>logTime(e)+" ["+e.level+"] "+e.text).join("\n"));
+    copiedCheck("copy-log");
     notice("Log copied");
   } catch {notice("Clipboard unavailable");}
 };
@@ -828,6 +841,12 @@ function showLatency(el, text) {
   el.textContent = text;
   const ms = parseInt(text, 10);
   el.classList.toggle("testing", text === "Testing…");
+  if(el.id.startsWith("ping-") && Number.isFinite(ms)) {
+    const bars=node("span","signal-bars");
+    bars.setAttribute("aria-hidden","true");
+    for(const threshold of [Infinity,500,200,100])bars.append(node("i",ms<threshold?"lit":""));
+    el.append(bars);
+  }
   el.classList.toggle("lat-good", ms < 200);
   el.classList.toggle("lat-ok", ms >= 200 && ms < 500);
   el.classList.toggle("lat-bad", ms >= 500 || text === "Timeout");
@@ -883,24 +902,13 @@ document.addEventListener("pointerdown", e=>{
   btn.append(wave);
   wave.addEventListener("animationend", ()=>wave.remove());
 });
-{
-  const scene = document.querySelector(".scene");
-  let frame;
-  scene.addEventListener("pointermove", e=>{
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(()=>{
-      const box = scene.getBoundingClientRect();
-      scene.style.setProperty("--px", ((e.clientX-box.left)/box.width-.5)*-2);
-      scene.style.setProperty("--py", ((e.clientY-box.top)/box.height-.5)*-2);
-    });
-  });
-  scene.addEventListener("pointerleave", ()=>{
-    cancelAnimationFrame(frame);
-    scene.style.setProperty("--px", 0);
-    scene.style.setProperty("--py", 0);
-  });
-}
 setupDashboard();
 Promise.all([call("load"),invoke("countries"),i18n.ready]).then(([initial,countries])=>{
-  model=initial;catalog=countries;go("home");showLanguage();watch();checkClipboard();autoCheck();
+  model=initial;catalog=countries;
+  if(!initial.preferences.ultraLowUsage){
+    const brand=document.querySelector(".brand");
+    brand.classList.add("launch");
+    setTimeout(()=>brand.classList.remove("launch"),410);
+  }
+  go("home");showLanguage();watch();checkClipboard();autoCheck();
 }).catch(e=>{ $("phase").textContent="Startup failed"; $("subtitle").textContent=String(e); });

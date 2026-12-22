@@ -31,14 +31,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Kept outside the screen, so changing tabs does not ask again. */
-private object Address {
+internal object Address {
+    var home by mutableStateOf<Place?>(null)
+    var exit by mutableStateOf<Place?>(null)
+    var revealed by mutableStateOf(false)
     var key: Any? = null
     var found by mutableStateOf<PublicIp?>(null)
     var status by mutableStateOf("Checking…")
 }
 
 @Composable
-private fun countryNames(): Map<String, String> {
+internal fun countryNames(): Map<String, String> {
     val assets = LocalContext.current.assets
     val names by produceState(emptyMap<String, String>()) {
         value = withContext(Dispatchers.IO) { IpRules.countries(assets).associate { it.code to it.name } }
@@ -48,7 +51,8 @@ private fun countryNames(): Map<String, String> {
 
 /** The address others see. Looked up once for each connection, never in Ultra Low Usage. */
 @Composable
-internal fun AddressCard(state: AppState) {
+internal fun AddressCard(state: AppState, visible: Boolean = true) {
+    val assets = LocalContext.current.assets
     val p = LocalPalette.current
     val session = ConnectionController.session
     val connected = session.phase == Phase.Connected
@@ -65,6 +69,11 @@ internal fun AddressCard(state: AppState) {
         if (session.busy || (key == Address.key && !asked && connected == session.wanted)) return@LaunchedEffect
         Address.key = null
         Address.found = null
+        Address.revealed = false
+        if (connected) Address.exit = null else if (session.phase == Phase.Idle) {
+            Address.home = null
+            Address.exit = null
+        }
         if (low && !asked) {
             Address.status = "Not checked"
             return@LaunchedEffect
@@ -77,15 +86,18 @@ internal fun AddressCard(state: AppState) {
         Address.status = "Checking…"
         val tunnel = CoreManager.tunnel
         val found = if (connected && tunnel == null) null else Leak.publicIp(tunnel.takeIf { connected })
-        Address.found = found
+        val place = found?.let { withContext(Dispatchers.IO) { lookupPlace(assets, it) } }
+        if (connected) Address.exit = place else Address.home = place
+        Address.found = found?.copy(country = place?.code ?: found.country)
         Address.status = "Unavailable"
         if (found != null) Address.key = key
     }
-    val found = Address.found
-    var revealed by remember(key, found?.text) { mutableStateOf(false) }
+    val found = Address.found.takeIf { key == Address.key && !session.busy }
+    var revealed by Address::revealed
     LifecycleResumeEffect(key) {
         onPauseOrDispose { revealed = false }
     }
+    if (!visible) return
     Column(
         Modifier.fillMaxWidth().panel(p, Corners.card).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
     ) {
@@ -103,7 +115,9 @@ internal fun AddressCard(state: AppState) {
                         Text(found.text, color = p.text, style = KasraTypography.titleMedium, fontFamily = JetBrainsMono)
                     }
                 } else {
-                    Text(if (found != null) "••••••••" else Address.status,
+                    if (found == null && Address.status == "Checking…") {
+                        Box(Modifier.padding(vertical = 5.dp).size(110.dp, 14.dp).background(p.fieldFill, Corners.control))
+                    } else Text(if (found != null) "••••••••" else Address.status,
                         color = p.text, style = KasraTypography.titleMedium, fontFamily = JetBrainsMono)
                 }
                 found?.country?.let { Text(Language.country(it, names[it] ?: it), color = p.muted, style = KasraTypography.bodySmall) }

@@ -103,10 +103,10 @@ data class Palette(
     val dark: Boolean,
 ) {
     val onAccent = if (dark) Color(0xFF17143F) else Color.White
-    val hairline = if (dark) Color(0xFF282C46) else Color(0xFFE4E6F0)
-    val fieldFill = if (dark) Color(0xFF1E2239) else Color(0xFFEDEFF7)
+    val hairline = if (dark) Color(0xFF2B2B37) else Color(0xFFE4E6F0)
+    val fieldFill = if (dark) Color(0xFF20202A) else Color(0xFFEDEFF7)
     /** What stands out from a [fieldFill], such as the chosen segment. */
-    val raised = if (dark) Color(0xFF343A5C) else Color.White
+    val raised = if (dark) Color(0xFF353445) else Color.White
     val tonal = lerp(card, accent, if (dark) .20f else .11f)
     val danger = if (dark) Color(0xFFFF9EAA) else Color(0xFFBC2A4A)
     val warning = if (dark) Color(0xFFFFC46B) else Color(0xFF945800)
@@ -126,10 +126,10 @@ fun KasraTheme(themeMode: ThemeMode, content: @Composable () -> Unit) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val accent = if (dark) Color(0xFFC7ADFF) else Color(0xFF7040CF)
+    val accent = if (dark) Color(0xFFB69BFF) else Color(0xFF7040CF)
     val palette = remember(dark) {
         if (dark) Palette(
-            accent, Color(0xFF0B0D19), Color(0xFF141728), Color(0xFFEEF0FF),
+            accent, Color(0xFF0E0E13), Color(0xFF17171F), Color(0xFFEEF0FF),
             Color(0xFFB1B5D0), Color(0xFF9498B6), true,
         ) else Palette(
             accent, Color(0xFFF3F4FA), Color.White, Color(0xFF13152E),

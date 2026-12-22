@@ -221,6 +221,8 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
             Text("Version ${ir.kasra.kasrang.BuildConfig.VERSION_NAME}", color = p.muted, fontSize = 14.sp)
             Spacer(Modifier.height(6.dp))
             Text("Core: $coreVersion", color = p.muted, fontSize = 14.sp)
+            Spacer(Modifier.height(12.dp))
+            Text("Approximate cities by DB-IP.com (CC BY 4.0), December 2026. Country boundaries by Natural Earth.", color = p.muted, style = KasraTypography.bodySmall)
             Spacer(Modifier.height(14.dp))
             Text(
                 "KadooBerry (GPL v3 or later) runs Xray-core (MPL 2.0) through AndroidLibXrayLite. Flags by Twemoji contributors, CC BY 4.0.",

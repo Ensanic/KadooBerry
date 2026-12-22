@@ -117,6 +117,8 @@ mod platform {
     }
 }
 
+pub(crate) use platform::protect;
+
 pub fn load(folder: &Path) -> Result<Profile, String> {
     fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let encrypted = match fs::read(folder.join("profile.bin")) {

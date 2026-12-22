@@ -50,6 +50,34 @@ class ScreenTest {
         ConnectionController.session = Session()
     }
 
+    @Test fun globeAndPrivateDashboard() {
+        compose.runOnIdle {
+            state.servers.add(first)
+            state.select(first)
+        }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("3D").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("3D").performClick()
+        compose.onNodeWithContentDescription("Rotate globe").performTouchInput { swipeLeft() }
+        capture("globe")
+        compose.onNodeWithContentDescription("Privacy mode").performClick()
+        compose.onNodeWithText("Amsterdam").assertDoesNotExist()
+        compose.onNodeWithText("Servers").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Rotate globe").assertDoesNotExist()
+        compose.onNodeWithText("Exit privacy mode").performClick()
+        compose.onNodeWithText("2D").performClick()
+        compose.onNodeWithText("Servers").assertExists()
+    }
+
+    @Test fun offlineCityIndex() {
+        val assets = compose.activity.assets
+        fun place(ip: String) = ir.kasra.kasrang.ui.lookupPlace(assets,
+            ir.kasra.kasrang.core.PublicIp(java.net.InetAddress.getByName(ip), null))
+        assertEquals("South Brisbane", place("1.0.0.1")?.city)
+        assertEquals("CN", place("1.0.1.0")?.code)
+        assertEquals(null, place("127.0.0.1"))
+        org.junit.Assert.assertNotNull(place("2606:4700:4700::1111"))
+    }
+
     @Test fun home() {
         compose.onNodeWithText("Disconnected").assertIsDisplayed()
         capture("home")

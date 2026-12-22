@@ -8,6 +8,12 @@ Both clients use the same local files. Android ships the application assets in p
 
 The IP address on the home screen is separate. To show it, the apps ask Cloudflare's trace page, or Amazon's address service if that fails, once for each connection. The reply holds the address and usually its country. Ultra Low Usage turns this off until the refresh button is pressed. The optional leak test also contacts bash.ws and the STUN servers of Cloudflare and Google from the default browser.
 
+## Offline route map
+
+The home screen uses the [DB-IP City Lite December 2026 snapshot](https://download.db-ip.com/free/dbip-city-lite-2026-12.csv.gz) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The data was converted to indexed gzip blocks, with rounded city coordinates and a deduplicated place table. The map uses simplified [Natural Earth 1:50m country boundaries](https://www.naturalearthdata.com/downloads/50m-cultural-vectors/50m-admin-0-countries-2/) in the public domain. Run `python scripts/pack_atlas.py dbip-city-lite-2026-12.csv.gz ne_50m_admin_0_countries.geojson` with Pillow installed to regenerate the shared files.
+
+Country markers represent a common network location within each country. The eye control reveals approximate city estimates where available. The origin comes from a previous direct IP check in memory. Without a recorded origin the map shows only the available endpoint. A destination marked “Server” comes from the server label. The curve illustrates endpoints and does not trace intermediate hops. No map tiles, city lookups or GPS data are requested.
+
 ## Files and provenance
 
 - [December 2026 source CSV](https://download.db-ip.com/free/dbip-country-lite-2026-12.csv.gz)

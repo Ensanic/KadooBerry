@@ -421,6 +421,8 @@ function drawIp(){
   const text=addressValue ? (addressVisible ? addressValue : "••••••••") : addressStatus;
   $("ip").removeAttribute("title");
   $("ip").textContent=text;
+  $("ip").classList.toggle("checking",addressStatus==="Checking…" && !addressValue);
+  window.routeMap?.refresh();
   $("ip").classList.toggle("long",text.length>20);
 }
 function maskIp(){
@@ -457,6 +459,7 @@ function showAddress(text,found){
   addressValue=found?.ip;
   addressStatus=found ? "—" : text;
   addressVisible=false;
+  window.routeMap?.record(found);
   drawIp();
   $("ip-country").dataset.code=found?.country||"";
   showAddressCountry();
@@ -539,16 +542,21 @@ function drawChart(data){
   c.strokeStyle=color("line");
   for(let n=0;n<4;n++){const y=4+n*(h-8)/3;c.beginPath();c.moveTo(0,y);c.lineTo(w,y);c.stroke();}
   const points=data.points;
+  chart.title="";chart.onpointermove=null;
   if(!points.length)return;
   const end=points.at(-1).tsMs, span=period==="1m"?60000:period==="5m"?300000:Math.max(end-points[0].tsMs,2000);
   const max=Math.max(1,data.peakUpBps,data.peakDownBps);
   for(const [key,tone] of [["downBps","good"],["upBps","primary"]]){
     const path=new Path2D();
-    let x=0,first=0;
+    let x=0,first=0,prevX=0,prevY=0;
     points.forEach((v,i)=>{
       x=w-(end-v.tsMs)*w/span;
       const y=h-4-v[key]/max*(h-10);
-      if(!i){path.moveTo(x,y);first=x;}else path.lineTo(x,y);
+      if(!i){path.moveTo(x,y);first=x;}else {
+        const mid=(prevX+x)/2;
+        path.bezierCurveTo(mid,prevY,mid,y,x,y);
+      }
+      prevX=x;prevY=y;
     });
     c.strokeStyle=color(tone);c.lineWidth=2;c.lineJoin="round";c.stroke(path);
     path.lineTo(x,h);path.lineTo(first,h);path.closePath();
@@ -562,6 +570,14 @@ function drawChart(data){
     const point=points.reduce((p,v)=>Math.abs(v.tsMs-time)<Math.abs(p.tsMs-time)?v:p);
     chart.title=new Date(point.tsMs).toLocaleTimeString()+" · ↓ "+speed(point.downBps)+" · ↑ "+speed(point.upBps);
   };
+}
+function updateRate(el, value){
+  const before=el.dataset.rate;
+  el.dataset.rate=value??"";
+  el.textContent=value==null?"—":speed(value);
+  if(before && before!==el.dataset.rate && !model.preferences.ultraLowUsage && !matchMedia("(prefers-reduced-motion: reduce)").matches){
+    el.animate([{opacity:.55,transform:"translateY(2px)"},{opacity:1,transform:"none"}],{duration:220});
+  }
 }
 async function refreshMeter(){
   const req=++chartRequest;
@@ -581,8 +597,8 @@ async function refreshMeter(){
     const data=await invoke("traffic_history",{range:period});
     if(req!==chartRequest||page!=="home")return;
     const last=data.points.at(-1);
-    $("rx").textContent=last?speed(last.downBps):"—";
-    $("tx").textContent=last?speed(last.upBps):"—";
+    updateRate($("rx"),last?.downBps);
+    updateRate($("tx"),last?.upBps);
     $("totals").textContent="Session · ↓ "+bytes(data.totalDownBytes)+"  ↑ "+bytes(data.totalUpBytes);
     $("peaks").textContent=last?"Peak · ↓ "+speed(data.peakDownBps)+"  ↑ "+speed(data.peakUpBps):"Waiting for traffic";
     drawChart(data);

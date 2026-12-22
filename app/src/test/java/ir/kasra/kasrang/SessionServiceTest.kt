@@ -55,6 +55,29 @@ class SessionServiceTest {
         assertEquals("Resume", widget().findViewById<android.widget.Button>(R.id.widget_pause).text)
     }
 
+    @Test fun widgetRespondsToSizeAndPrivacy() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication() as KasraApp
+        val server = testServer("🇩🇪 Frankfurt")
+        session = Session(Phase.Connected, server, ConnMode.TUN, System.currentTimeMillis())
+        fun widget(width: Int, height: Int) =
+            ir.kasra.kasrang.service.KasraWidgetProvider.buildViews(app, width, height)
+                .apply(app, android.widget.FrameLayout(app))
+        val compact = widget(150, 100)
+        assertEquals(android.view.View.GONE, compact.findViewById<android.view.View>(R.id.widget_identity).visibility)
+        val large = widget(300, 270)
+        assertNotNull(large.findViewById<android.widget.ImageView>(R.id.widget_map).drawable)
+        assertNotNull(large.findViewById<android.widget.ImageView>(R.id.widget_chart).drawable)
+        app.changePrivacy(true)
+        try {
+            val hidden = widget(300, 270)
+            assertEquals(android.view.View.GONE, hidden.findViewById<android.view.View>(R.id.widget_map).visibility)
+            assertEquals(android.view.View.GONE, hidden.findViewById<android.view.View>(R.id.widget_flag).visibility)
+            assertEquals("Privacy mode", hidden.findViewById<android.widget.TextView>(R.id.widget_server).text)
+        } finally {
+            app.changePrivacy(false)
+        }
+    }
+
     @Test fun vpnNotificationControls() {
         exercise(Robolectric.buildService(KasraVpnService::class.java).create().get(), ConnMode.TUN)
     }

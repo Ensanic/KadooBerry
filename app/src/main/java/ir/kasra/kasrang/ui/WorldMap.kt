@@ -1,0 +1,263 @@
+package ir.kasra.kasrang.ui
+
+import android.content.res.AssetManager
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.center
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import ir.kasra.kasrang.core.Language
+import ir.kasra.kasrang.core.Phase
+import ir.kasra.kasrang.core.PublicIp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.util.zip.GZIPInputStream
+import kotlin.math.abs
+
+internal data class Place(val code: String, val city: String = "", val point: Offset? = null)
+
+// Index entries are a family byte, a left-padded network address and a big-endian offset.
+internal fun lookupPlace(assets: AssetManager, ip: PublicIp): Place? {
+    val fallback = ip.country?.let { Place(it) }
+    return runCatching {
+        val bytes = ip.address.address
+        val key = ByteArray(17)
+        key[0] = if (bytes.size == 4) 4 else 6
+        bytes.copyInto(key, 17 - bytes.size)
+        fun floor(rows: ByteArray, base: Int, stride: Int, count: Int): Int {
+            var low = 0
+            var high = count
+            while (low < high) {
+                val mid = (low + high) / 2
+                val offset = base + mid * stride
+                val diff = key.indices.firstOrNull { key[it] != rows[offset + it] }
+                if (diff == null || key[diff].toUByte() > rows[offset + diff].toUByte()) low = mid + 1
+                else high = mid
+            }
+            return low - 1
+        }
+        val index = assets.open("cities.idx").use { it.readBytes() }
+        val page = floor(index, 0, 21, index.size / 21)
+        if (page < 0) return fallback
+        val start = ByteBuffer.wrap(index).getInt(page * 21 + 17)
+        val block = assets.open("cities.bin", AssetManager.ACCESS_RANDOM).use { stream ->
+            if (stream.skip(start.toLong()) != start.toLong()) return fallback
+            val gzip = java.io.DataInputStream(GZIPInputStream(stream))
+            val count = gzip.readUnsignedShort()
+            ByteArray(count * 21).also { gzip.readFully(it) }
+        }
+        val count = block.size / 21
+        val row = floor(block, 0, 17, count)
+        if (row < 0) return fallback
+        val offset = ByteBuffer.wrap(block).getInt(count * 17 + row * 4)
+        val fields = assets.open("places.bin", AssetManager.ACCESS_RANDOM).use { stream ->
+            if (stream.skip(offset.toLong()) != offset.toLong()) return fallback
+            val source = java.io.DataInputStream(stream)
+            val data = ByteArray(source.readUnsignedShort())
+            source.readFully(data)
+            data.toString(Charsets.UTF_8).split('\t')
+        }
+        if (fields[0] == "ZZ" || ip.country != null && fields[0] != ip.country) return fallback
+        Place(fields[0], fields[3], Offset(fields[1].toFloat(), fields[2].toFloat()))
+    }.getOrDefault(fallback)
+}
+
+internal class Atlas(json: JSONObject) {
+    private fun JSONArray.point() = Offset(getDouble(0).toFloat(), getDouble(1).toFloat())
+    val dots = json.getJSONArray("dots").run { List(length()) { getJSONArray(it).point() } }
+    val globeDots = dots.map(::SpherePoint)
+    val globeRings = mutableListOf<List<SpherePoint>>()
+    val borders = json.getJSONObject("borders").run {
+        keys().asSequence().associateWith { code ->
+            val rings = getJSONArray(code)
+            Path().apply {
+                fillType = PathFillType.EvenOdd
+                for (i in 0 until rings.length()) {
+                    val ring = rings.getJSONArray(i)
+                    val vertices = ArrayList<SpherePoint>(ring.length())
+                    globeRings.add(vertices)
+                    for (j in 0 until ring.length()) {
+                        val point = ring.getJSONArray(j).point()
+                        vertices.add(SpherePoint(point))
+                        if (j == 0) moveTo(point.x, -point.y) else lineTo(point.x, -point.y)
+                    }
+                    close()
+                }
+            }
+        }
+    }
+    val markers = json.getJSONObject("markers").run { keys().asSequence().associateWith { getJSONArray(it).point() } }
+}
+
+@Volatile private var cachedAtlas: Atlas? = null
+
+@Synchronized
+internal fun loadAtlas(assets: AssetManager): Atlas = cachedAtlas ?: assets.open("atlas.json")
+    .bufferedReader().use { Atlas(JSONObject(it.readText())) }.also { cachedAtlas = it }
+
+@Composable
+internal fun WorldMap(phase: Phase, target: String?, low: Boolean) {
+    val assets = LocalContext.current.assets
+    val atlas by produceState(cachedAtlas) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                loadAtlas(assets)
+            }
+
+        }
+    }
+    val map = atlas ?: return Spacer(Modifier.height(189.dp))
+    val p = LocalPalette.current
+    val live = phase == Phase.Connected
+    val pending = phase == Phase.Connecting || phase == Phase.Switching || phase == Phase.Reconnecting
+    val home = Address.home
+    val exit = when {
+        live || phase == Phase.Paused || phase == Phase.Reconnecting -> Address.exit
+        else -> null
+    }
+    val destination = exit ?: target?.let { Place(it) }
+    val reveal = Address.revealed && !pending
+    fun position(place: Place?) = (if (reveal) place?.point else null) ?: map.markers[place?.code]
+    val a = position(home)
+    val b = position(destination)
+    val tone = when (phase) {
+        Phase.Paused -> p.warning
+        Phase.Blocked, Phase.Failed -> p.danger
+        else -> p.accent
+    }
+    val prefs = LocalContext.current.getSharedPreferences("dashboard", 0)
+    var globe by remember { mutableStateOf(prefs.getBoolean("globe", false)) }
+    Box(Modifier.fillMaxWidth()) {
+        if (globe) Globe(map, a, b, tone, live || pending || phase == Phase.Paused)
+        else FlatMap(map, home, destination, a, b, phase, low, tone)
+        androidx.compose.material3.TextButton(
+            modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp),
+            onClick = {
+                globe = !globe
+                prefs.edit().putBoolean("globe", globe).apply()
+            }
+        ) { Text(if (globe) "2D" else "3D", color = p.accent, translate = false,
+            modifier = Modifier.background(p.card, Corners.control).padding(horizontal = 9.dp, vertical = 5.dp)) }
+    }
+    if (home == null && destination == null) return
+    val names = countryNames()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(home, destination).forEachIndexed { index, place ->
+            if (place != null) {
+                Spacer(Modifier.size(6.dp).background(if (index == 0) p.success else tone, CircleShape))
+                Flag(place.code, Modifier.size(21.dp))
+            }
+            val label = if (place == null) "—" else {
+                val country = Language.country(place.code, names[place.code] ?: place.code)
+                if (reveal && place.city.isNotBlank()) "≈ ${place.city} · $country"
+                else if (index == 1 && exit == null) "$country · ${Language.tr("Server")}" else country
+            }
+            Text(label, color = p.text, style = KasraTypography.labelMedium, translate = false,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (index == 0) Text(if (Language.persian) "←" else "→", color = p.muted)
+        }
+    }
+}
+
+@Composable
+private fun FlatMap(map: Atlas, home: Place?, destination: Place?, a: Offset?, b: Offset?,
+                    phase: Phase, low: Boolean, tone: Color) {
+    val p = LocalPalette.current
+    val live = phase == Phase.Connected
+    val pending = phase == Phase.Connecting || phase == Phase.Switching || phase == Phase.Reconnecting
+    var detail by remember(home, destination) { mutableStateOf(false) }
+    val zoom = if (detail && a != null && b != null)
+        minOf(3.6f, 260f / maxOf(1f, abs(a.x-b.x)), 85f / maxOf(1f, abs(a.y-b.y))) else if (live || pending || phase == Phase.Paused) 1f else .96f
+    val center = if (zoom > 1f && a != null && b != null) (a+b)/2f else Offset(0f, 14f)
+    val duration = if (low) 0 else 650
+    val z = animateFloatAsState(zoom, tween(duration), label = "Map scale")
+    val focus = androidx.compose.animation.core.animateValueAsState(
+        center, Offset.VectorConverter, tween(duration), label = "Map center")
+    val motion = if (!low && (live || pending) && b != null && a != null &&
+        android.animation.ValueAnimator.areAnimatorsEnabled()) {
+        rememberInfiniteTransition(label = "Route").animateFloat(0f, 1f,
+            infiniteRepeatable(tween(if (pending) 1350 else 3000, easing = LinearEasing)), label = "Signal")
+    } else null
+    Box(Modifier.fillMaxWidth().height(148.dp).clipToBounds()
+        .clickable(enabled = a != null && b != null, onClickLabel = Language.tr("Zoom route")) { detail = !detail }
+    ) {
+        Spacer(Modifier.matchParentSize().graphicsLayer().drawWithCache {
+            val scale = minOf(size.width / 366, size.height / 150) * z.value
+            fun project(pt: Offset) = size.center + Offset(pt.x - focus.value.x, focus.value.y - pt.y) * scale
+            val dots = map.dots.map { project(it) }
+            val origin = project(Offset.Zero)
+            val edge = Stroke(.85.dp.toPx()/scale, join = StrokeJoin.Round)
+            onDrawBehind {
+                withTransform({
+                    translate(origin.x, origin.y)
+                    scale(scale, scale, Offset.Zero)
+                }) {
+                    map.borders.entries.forEachIndexed { i, (code, shape) ->
+                        val fill = when (code) {
+                            home?.code -> p.success.copy(alpha = .86f)
+                            destination?.code -> tone.copy(alpha = .86f)
+                            else -> tone.copy(alpha = .19f + i%4*.07f)
+                        }
+                        drawPath(shape, fill)
+                    }
+                }
+                drawPoints(dots, PointMode.Points, tone.copy(alpha = if (live) .46f else .32f),
+                    scale.coerceIn(.8.dp.toPx(), 2.6.dp.toPx()), StrokeCap.Round)
+                withTransform({
+                    translate(origin.x, origin.y)
+                    scale(scale, scale, Offset.Zero)
+                }) {
+                    for (shape in map.borders.values) drawPath(shape, p.card, style = edge)
+                }
+            }
+        })
+        Canvas(Modifier.matchParentSize().graphicsLayer()) {
+            val scale = minOf(size.width / 366, size.height / 150) * z.value
+            fun project(pt: Offset) = size.center + Offset(pt.x - focus.value.x, focus.value.y - pt.y) * scale
+            val start = a?.let { project(it) }
+            val end = b?.let { project(it) }
+            val t = motion?.value ?: 1f
+            if (start != null && end != null && (live || pending || phase == Phase.Paused)) {
+                val mid = (start + end)/2f - Offset(0f, minOf(size.height*.37f, maxOf(17.dp.toPx(), (end-start).getDistance()*.52f)))
+                val k = if (pending && phase != Phase.Reconnecting) t else 1f
+                fun point(f: Float) = start*((1-f)*(1-f)) + mid*(2*f*(1-f)) + end*(f*f)
+                val control = start + (mid-start)*k
+                val tip = point(k)
+                val path = Path().apply {
+                    moveTo(start.x, start.y)
+                    quadraticTo(control.x, control.y, tip.x, tip.y)
+                }
+                val dash = if (phase == Phase.Reconnecting) PathEffect.dashPathEffect(floatArrayOf(14f,10f), -t*48) else null
+                drawPath(path, tone, style = Stroke(1.7.dp.toPx(), pathEffect = dash))
+                if (motion != null) drawCircle(p.text, 2.5.dp.toPx(), point(t))
+            }
+            if (start != null) {
+                drawCircle(p.success, 4.dp.toPx(), start)
+                drawCircle(Color.White, 2.4.dp.toPx(), start)
+            }
+            if (end != null) {
+                if (motion != null) drawCircle(tone.copy(alpha=.45f*(1-t)), (6+12*t).dp.toPx(), end)
+                drawCircle(p.card, 4.5.dp.toPx(), end)
+                drawCircle(tone, 3.dp.toPx(), end)
+            }
+        }
+    }
+}

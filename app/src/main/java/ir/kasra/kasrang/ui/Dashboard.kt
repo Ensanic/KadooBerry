@@ -1,5 +1,8 @@
 package ir.kasra.kasrang.ui
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -168,14 +171,10 @@ internal fun Dashboard(state: AppState, server: ServerConfig?, running: Boolean)
     }
     val ranges = listOf("1m", "5m", "session")
     var range by remember { mutableIntStateOf(0) }
-    var editing by remember { mutableStateOf(false) }
-    var budget by remember(server?.id, running) { mutableStateOf(state.features.budgets()[server?.id]?.copy()) }
     var graph by remember(server?.id, running, range) { mutableStateOf(state.features.trafficHistory.query(ranges[range], false)) }
-    LaunchedEffect(server?.id, running, range, editing) {
-        budget = state.features.budgets()[server?.id]?.copy()
+    LaunchedEffect(server?.id, running, range) {
         if (running) state.features.trafficHistory.samples.collect {
             graph = state.features.trafficHistory.query(ranges[range], false)
-            budget = state.features.budgets()[server?.id]?.copy()
         }
     }
     if (running) {
@@ -186,31 +185,57 @@ internal fun Dashboard(state: AppState, server: ServerConfig?, running: Boolean)
                 Rate(Modifier.weight(1f), "↓ Download", last?.downBps, p.success)
                 Rate(Modifier.weight(1f), "↑ Upload", last?.upBps, p.accent)
             }
-            Canvas(Modifier.fillMaxWidth().height(82.dp)) {
+            var fraction by remember(range) { mutableStateOf<Float?>(null) }
+            val span = when (range) {
+                0 -> 60000L
+                1 -> 300000L
+                else -> if (last == null) 2000L else maxOf(2000L, last.tsMs - graph.points.first().tsMs)
+            }
+            Canvas(Modifier.fillMaxWidth().height(92.dp).pointerInput(range) {
+                detectTapGestures(onPress = {
+                    fraction = (it.x / size.width).coerceIn(0f,1f)
+                    try { tryAwaitRelease() } finally { fraction = null }
+                })
+            }) {
                 val h = size.height - 4.dp.toPx()
                 repeat(4) {
                     val y = 2.dp.toPx() + h * it / 3
                     drawLine(p.hairline, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
                 }
                 val end = last?.tsMs ?: return@Canvas
-                val span = when (range) { 0 -> 60000L; 1 -> 300000L; else -> maxOf(2000L, end - graph.points.first().tsMs) }
+                fraction?.let {
+                    drawLine(p.muted, Offset(it*size.width,0f), Offset(it*size.width,size.height), 1.dp.toPx())
+                }
                 val max = maxOf(1L, graph.peakDownBps, graph.peakUpBps)
                 fun series(color: Color, read: (TrafficPoint) -> Long) {
                     val path = Path()
                     var first = 0f
+                    var previous = Offset.Zero
                     graph.points.forEachIndexed { index, point ->
                         val x = size.width * (1f - (end - point.tsMs).toFloat() / span)
                         val y = 2.dp.toPx() + h * (1f - read(point).toFloat() / max)
-                        if (index == 0) { first = x; path.moveTo(x, y) } else path.lineTo(x, y)
+                        if (index == 0) { first = x; path.moveTo(x, y) } else {
+                            val mid = (previous.x + x) / 2
+                            path.cubicTo(mid, previous.y, mid, y, x, y)
+                        }
+                        previous = Offset(x,y)
                     }
                     drawPath(path, color, style = Stroke(width = 2.dp.toPx()))
                     val y = 2.dp.toPx() + h * (1f - read(last).toFloat() / max)
                     drawCircle(color, 2.5.dp.toPx(), Offset(size.width - 2.dp.toPx(), y))
                     path.lineTo(size.width, size.height); path.lineTo(first, size.height); path.close()
-                    drawPath(path, color.copy(alpha = .09f))
+                    drawPath(path, Brush.verticalGradient(listOf(color.copy(alpha = .23f), Color.Transparent)))
                 }
                 series(p.success) { it.downBps }
                 series(p.accent) { it.upBps }
+            }
+            fraction?.let { f ->
+                val time = (last?.tsMs ?: 0L) - ((1-f) * span).toLong()
+                graph.points.minByOrNull { kotlin.math.abs(it.tsMs-time) }?.let { pt ->
+                    val stamp = java.text.DateFormat.getTimeInstance().format(java.util.Date(pt.tsMs))
+                    Text("$stamp · ↓ ${formatBytes(pt.downBps)}/s ↑ ${formatBytes(pt.upBps)}/s",
+                        color = p.accent, style = KasraTypography.labelMedium, translate = false)
+                }
             }
             Text(if (last == null) "Waiting for traffic" else
                 "Session · ↓ ${formatBytes(last.downBytes)} ↑ ${formatBytes(last.upBytes)}",
@@ -234,6 +259,19 @@ internal fun Dashboard(state: AppState, server: ServerConfig?, running: Boolean)
         }
         Spacer(Modifier.height(18.dp))
     }
+}
+
+@Composable
+internal fun HomeBudget(state: AppState, server: ServerConfig?, running: Boolean) {
+    if (state.settings.ultraLowUsage) return
+    var editing by remember { mutableStateOf(false) }
+    var budget by remember(server?.id, running) { mutableStateOf(state.features.budgets()[server?.id]?.copy()) }
+    LaunchedEffect(server?.id, running, editing) {
+        budget = state.features.budgets()[server?.id]?.copy()
+        if (running) state.features.trafficHistory.samples.collect {
+            budget = state.features.budgets()[server?.id]?.copy()
+        }
+    }
     budget?.takeIf { it.enabled && server != null }?.let {
         Box(Modifier.fillMaxWidth().clickable { editing = true }.padding(bottom = 16.dp)) { BudgetBar(it) }
     }
@@ -244,6 +282,8 @@ internal fun Dashboard(state: AppState, server: ServerConfig?, running: Boolean)
 private fun Rate(modifier: Modifier, title: String, rate: Long?, color: Color) {
     Column(modifier) {
         Text(title, color = color, style = KasraTypography.labelLarge)
-        Text(rate?.let { formatBytes(it) + "/s" } ?: "—", color = LocalPalette.current.text, style = KasraTypography.titleLarge)
+        val value by androidx.compose.animation.core.animateFloatAsState((rate ?: 0L).toFloat(),
+            androidx.compose.animation.core.tween(300), label = "Rate")
+        Text(rate?.let { formatBytes(value.toLong()) + "/s" } ?: "—", color = LocalPalette.current.text, style = KasraTypography.titleLarge)
     }
 }

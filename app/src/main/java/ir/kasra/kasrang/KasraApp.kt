@@ -1,7 +1,7 @@
 package ir.kasra.kasrang
 
 import android.app.Application
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.*
 import ir.kasra.kasrang.service.KasraWidgetProvider
 import android.content.res.Configuration
 import ir.kasra.kasrang.core.AppState
@@ -19,8 +19,21 @@ class KasraApp : Application() {
         private set
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    var privacy by mutableStateOf(false)
+        private set
+
+    fun changePrivacy(enabled: Boolean) {
+        privacy = enabled
+        getSharedPreferences("dashboard", 0).edit().putBoolean("privacy", enabled).apply()
+        Notifications.refreshPrivacy(this)
+        KasraWidgetProvider.updateAll(this)
+        android.service.quicksettings.TileService.requestListeningState(this,
+            android.content.ComponentName(this, ir.kasra.kasrang.service.KasraTileService::class.java))
+    }
+
     override fun onCreate() {
         super.onCreate()
+        privacy = getSharedPreferences("dashboard", 0).getBoolean("privacy", false)
         state = AppState(this)
         Language.load(this, state.settings.language)
         Notifications.ensureChannel(this)
