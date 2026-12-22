@@ -12,7 +12,7 @@ Local proxy mode starts SOCKS5 and HTTP on loopback. Applications must use those
 
 ## Behavior
 
-- Import VLESS, VMess, Trojan, SOCKS, WireGuard, Hysteria 2, and SIP002 Shadowsocks links, HTTPS subscriptions, plain or base64 subscription bodies, Clash YAML, sing-box, or supported Xray JSON outbounds. Paste text or open a local file.
+- Import VLESS, VMess, Trojan, HTTP, SOCKS, WireGuard, Hysteria 2, and SIP002 Shadowsocks links, HTTPS subscriptions, plain or base64 subscription bodies, Clash YAML, sing-box, or supported Xray JSON outbounds. Paste text, open a local file, or enter an HTTP or SOCKS proxy by hand.
 - The selected profile and rules are stored in a Windows DPAPI-protected file. The core receives its configuration through a pipe. KadooBerry shows readiness when the bundled Xray process reports startup. A server may still be unreachable. The latency check measures a TCP connection to its endpoint or probes through a disposable proxy.
 - Pause stops the core and retains the selection. Resume starts a fresh session. The system tray keeps KadooBerry accessible, and an optional disconnect timer stops the session automatically. Switching a server or saving changed network settings while connected restarts the core. Traffic may go directly during interruptions.
 - In DNS, save and name your own servers. With TUN on, the app tests the server through your VPN before using it there. Otherwise it runs on its own, without a VPN. This needs administrator approval, and systemd-resolved on Linux.

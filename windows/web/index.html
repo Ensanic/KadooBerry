@@ -405,9 +405,23 @@
   <dialog id="import-dialog">
     <form id="import-form">
       <div class="dialog-head"><span class="medal"><i data-icon="import"></i></span><h2>Import servers</h2></div>
-      <p>Paste share links, an HTTPS subscription URL, Xray or sing-box JSON, or Clash YAML.</p>
+      <div class="segments tabs"><button type="button" data-import-mode="text">Links or file</button><button type="button" data-import-mode="proxy">Manual proxy</button></div>
+      <fieldset id="import-text">
+        <p>Paste share links, HTTP or SOCKS proxy links, an HTTPS subscription URL, Xray or sing-box JSON, or Clash YAML.</p>
+        <textarea id="source" class="wide" placeholder="One link per line" spellcheck="false" aria-label="Server configurations" required></textarea>
+      </fieldset>
+      <fieldset id="import-proxy" hidden disabled>
+        <div class="proxy-grid">
+          <label class="entry">Type<select id="proxy-type"><option value="socks5">SOCKS5</option><option value="http">HTTP</option><option value="https">HTTPS (TLS to the proxy)</option></select></label>
+          <label class="entry">Name (optional)<input id="proxy-name" maxlength="128"></label>
+          <label class="entry">Host<input id="proxy-host" maxlength="253" pattern="[^\s\/@?#%]+" title="A hostname or IP address, without http:// or a port" placeholder="192.0.2.1" spellcheck="false" autocomplete="off" required></label>
+          <label class="entry">Port<input id="proxy-port" type="number" min="1" max="65535" placeholder="1080" required></label>
+          <label class="entry">Username (optional)<input id="proxy-user" spellcheck="false" autocomplete="off"></label>
+          <label class="entry">Password (optional)<input id="proxy-pass" type="password" autocomplete="off"></label>
+        </div>
+        <p class="note" id="proxy-hint"></p>
+      </fieldset>
       <input class="wide" id="group" maxlength="128" placeholder="Group name (optional)" aria-label="Group name">
-      <textarea id="source" placeholder="One link per line" spellcheck="false" aria-label="Server configurations" required></textarea>
       <input type="file" id="file" hidden accept=".txt,.json,.conf,.yaml,.yml">
       <p id="import-error" class="error" role="alert"></p>
       <div class="tools">

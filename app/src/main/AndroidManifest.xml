@@ -48,7 +48,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Import links: vless://, vmess://, trojan://, ss://, socks://, hysteria2://, wireguard:// -->
+            <!-- Import links: vless://, vmess://, trojan://, ss://, socks://, socks5://, hysteria2://, wireguard:// -->
             <intent-filter android:label="Import to KadooBerry">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -58,6 +58,7 @@
                 <data android:scheme="trojan" />
                 <data android:scheme="ss" />
                 <data android:scheme="socks" />
+                <data android:scheme="socks5" />
                 <data android:scheme="hysteria2" />
                 <data android:scheme="hy2" />
                 <data android:scheme="wireguard" />

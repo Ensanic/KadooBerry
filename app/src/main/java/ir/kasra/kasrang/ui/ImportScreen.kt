@@ -38,6 +38,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val PROXY_TYPES = listOf("socks5", "http", "https")
+
 @Composable
 fun ImportScreen(
     state: AppState,
@@ -52,6 +54,13 @@ fun ImportScreen(
     var text by remember(initialText) { mutableStateOf(initialText) }
     var subUrl by remember { mutableStateOf("") }
     var group by remember { mutableStateOf("") }
+    var manual by remember { mutableStateOf(false) }
+    var proxyType by remember { mutableStateOf(0) }
+    var proxyName by remember { mutableStateOf("") }
+    var proxyHost by remember { mutableStateOf("") }
+    var proxyPort by remember { mutableStateOf("") }
+    var proxyUser by remember { mutableStateOf("") }
+    var proxyPass by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
 
     val fileLauncher = rememberLauncherForActivityResult(
@@ -83,27 +92,48 @@ fun ImportScreen(
         Spacer(Modifier.height(12.dp))
         Text(t("import_desc"), color = p.muted, fontSize = 13.5.sp, lineHeight = 19.sp)
         Spacer(Modifier.height(16.dp))
-        InputField(
-            text, { text = it }, "Server links, YAML or JSON",
-            mono = true, singleLine = false,
-            modifier = Modifier.heightIn(min = 110.dp, max = 200.dp),
-        )
-        remember(text) { Parser.detectHint(text) }?.let { hint ->
+        SegmentedControl(listOf(t("import_links"), t("import_proxy")), if (manual) 1 else 0) { manual = it == 1 }
+        Spacer(Modifier.height(16.dp))
+        if (manual) {
+            SegmentedControl(PROXY_TYPES.map { it.uppercase() }, proxyType) { proxyType = it }
+            Spacer(Modifier.height(12.dp))
+            InputField(proxyName, { proxyName = it.take(128) }, t("proxy_name"))
+            Spacer(Modifier.height(12.dp))
+            Row {
+                InputField(proxyHost, { proxyHost = it }, t("proxy_host"), Modifier.weight(2f), mono = true)
+                Spacer(Modifier.size(12.dp))
+                InputField(proxyPort, { proxyPort = it.filter(Char::isDigit).take(5) }, t("proxy_port"),
+                    Modifier.weight(1f), mono = true, numeric = true)
+            }
+            Spacer(Modifier.height(12.dp))
+            InputField(proxyUser, { proxyUser = it }, t("proxy_user"))
+            Spacer(Modifier.height(12.dp))
+            InputField(proxyPass, { proxyPass = it }, t("proxy_pass"), secret = true)
             Spacer(Modifier.height(10.dp))
-            Text(hint, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Spacer(Modifier.height(16.dp))
-        Row {
-            ActionButton(t("paste"), Modifier.weight(1f), Icons.Filled.ContentPaste) {
-                clipboard.getText()?.text?.let { text = it }
+            Text(t("proxy_note_${PROXY_TYPES[proxyType]}"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
+        } else {
+            InputField(
+                text, { text = it }, "Server links, YAML or JSON",
+                mono = true, singleLine = false,
+                modifier = Modifier.heightIn(min = 110.dp, max = 200.dp),
+            )
+            remember(text) { Parser.detectHint(text) }?.let { hint ->
+                Spacer(Modifier.height(10.dp))
+                Text(hint, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
-            Spacer(Modifier.size(12.dp))
-            ActionButton(t("open_file"), Modifier.weight(1f), Icons.Filled.Description) {
-                fileLauncher.launch(arrayOf("*/*"))
+            Spacer(Modifier.height(16.dp))
+            Row {
+                ActionButton(t("paste"), Modifier.weight(1f), Icons.Filled.ContentPaste) {
+                    clipboard.getText()?.text?.let { text = it }
+                }
+                Spacer(Modifier.size(12.dp))
+                ActionButton(t("open_file"), Modifier.weight(1f), Icons.Filled.Description) {
+                    fileLauncher.launch(arrayOf("*/*"))
+                }
             }
+            Spacer(Modifier.height(16.dp))
+            InputField(subUrl, { subUrl = it }, t("sub_url_hint"), mono = true)
         }
-        Spacer(Modifier.height(16.dp))
-        InputField(subUrl, { subUrl = it }, t("sub_url_hint"), mono = true)
         Spacer(Modifier.height(12.dp))
         InputField(group, { group = it }, t("group_hint"))
         Spacer(Modifier.height(20.dp))
@@ -111,9 +141,12 @@ fun ImportScreen(
             if (busy) "Importing…" else t("import"), Modifier.fillMaxWidth(),
             primary = true, enabled = !busy,
         ) {
+            val source = if (!manual) text else runCatching {
+                Parser.proxyLink(PROXY_TYPES[proxyType], proxyName, proxyHost, proxyPort.toIntOrNull() ?: 0, proxyUser, proxyPass)
+            }.getOrElse { onMessage(it.message ?: "Check the proxy address"); return@ActionButton }
             busy = true
             scope.launch {
-                val (count, err) = state.import(text, subUrl, group)
+                val (count, err) = state.import(source, if (manual) "" else subUrl, group)
                 busy = false
                 if (err != null) onMessage(err)
                 else {

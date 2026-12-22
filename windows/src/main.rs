@@ -632,8 +632,9 @@ impl Desktop {
             .servers
             .iter()
             .map(|s| {
+                let (username, password) = s.account();
                 json!({
-                    "id":s.id,"name":s.name,"notes":s.notes,"favorite":s.favorite,"group":s.group,
+                    "username":username,"password":password,"id":s.id,"name":s.name,"notes":s.notes,"favorite":s.favorite,"group":s.group,
                     "host":s.host,"port":s.port,"sni":s.sni(),"fingerprint":s.fingerprint(),
                     "protocol":s.outbound["protocol"]
                 })

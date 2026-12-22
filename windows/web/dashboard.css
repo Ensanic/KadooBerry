@@ -5,12 +5,16 @@
 .stack {display:grid;gap:12px;margin-top:16px;min-width:0}
 .stack>* {min-width:0}
 .entry {display:grid;gap:6px;color:var(--muted);font-size:13px;font-weight:600}
-.entry input {color:var(--text);font-weight:400;font-size:15px;background:var(--surface-2)}
+.entry input,.entry select {color:var(--text);font-weight:400;font-size:15px;background:var(--surface-2)}
 .choice {flex:1;justify-content:space-between;text-align:left;background:var(--surface-2);padding:14px 16px}
 .choice b,.choice small,.memo,#sheet-title {white-space:pre-wrap;overflow-wrap:anywhere}
 .choice .grow {min-width:0}
 #sheet {max-height:90vh;overflow-y:auto}
 #sheet-error:empty {display:none}
+#import-dialog fieldset {border:0;padding:0;margin:14px 0 0;min-width:0}
+#import-dialog {max-height:90vh;overflow-y:auto}
+#import-dialog #group {margin-bottom:14px}
+.proxy-grid {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
 .qr {display:block;width:min(100%,300px);margin:auto;border-radius:12px;image-rendering:pixelated}
 .flag {width:34px;height:34px;object-fit:contain;flex-shrink:0}
 .badge .flag {width:30px}

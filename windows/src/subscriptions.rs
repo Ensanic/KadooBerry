@@ -15,7 +15,9 @@ pub fn prepare(source: &str, group: &str) -> Result<Import, String> {
     }
     let mut url = None;
     let mut content = String::new();
-    let text = if source.starts_with("https://") || source.starts_with("http://") {
+    let text = if (source.starts_with("https://") || source.starts_with("http://"))
+        && !source.lines().any(profile::is_http_proxy)
+    {
         let address = url::Url::parse(source).map_err(|_| "Invalid subscription URL.")?;
         if address.scheme() != "https" {
             return Err("Use an HTTPS subscription URL.".into());
