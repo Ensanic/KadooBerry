@@ -464,6 +464,7 @@ impl Desktop {
                 let mut next = self.profile.clone();
                 next.health.clear();
                 next.subscriptions = payload.subscriptions;
+                next.usage.clear();
                 next.servers = payload.servers;
                 next.selected = payload.selected;
                 next.preferences = payload.preferences;
@@ -542,6 +543,7 @@ impl Desktop {
                 next.subscriptions
                     .remove(&group)
                     .ok_or("Unknown subscription.")?;
+                next.usage.remove(&group);
                 next.servers.retain(|s| s.group != group);
                 if next.current().is_err() {
                     if self.engine.running() || status["phase"] == "Paused" {
@@ -642,6 +644,7 @@ impl Desktop {
             .collect();
         Ok(json!({
             "subscriptions":profile.subscriptions.keys().collect::<Vec<_>>(),
+            "usage":profile.usage,
             "servers":servers, "selected":profile.selected, "preferences":profile.preferences,
             "discord":profile.discord, "dns":dns,
             "status":self.engine.status(), "added":added, "revision":self.revision,
@@ -740,6 +743,25 @@ async fn browse_app() -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(system::browse_app)
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// Returns copied text only when it is a new configuration link, so the interface
+/// never sees anything else on the clipboard.
+#[tauri::command]
+async fn copied_config(state: State<'_, Shared>) -> Result<Option<String>, String> {
+    let shared = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Ok(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text()) else {
+            return Ok(None);
+        };
+        if !subscriptions::is_config_link(&text) {
+            return Ok(None);
+        }
+        let client = shared.lock().map_err(|_| "Session unavailable.")?;
+        Ok((!subscriptions::already_imported(&text, &client.profile)).then_some(text))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1051,6 +1073,7 @@ fn main() {
             validate_routes,
             running_apps,
             browse_app,
+            copied_config,
             lan_info,
             export_server,
             traffic,

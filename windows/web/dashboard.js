@@ -254,6 +254,89 @@ async function lanPanel(){
     area.append(row);
   }
 }
+const DAY=86400000;
+/** What to show for a subscription: remaining traffic, expiry, and how urgent it is. */
+function feedState(name){
+  const usage=model.usage?.[name];
+  if(!usage)return null;
+  const {usedBytes,totalBytes,expiresAtMs}=usage, left=Math.max(0,totalBytes-usedBytes);
+  const until=expiresAtMs-Date.now(), days=Math.ceil(until/DAY);
+  const spent=totalBytes>0&&!left, expired=expiresAtMs>0&&until<=0;
+  const low=totalBytes>0&&usedBytes>=totalBytes*.9, soon=expiresAtMs>0&&until<=3*DAY;
+  const date=expiresAtMs?new Date(expiresAtMs).toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"}):"";
+  return {
+    name, urgent:spent||expired, warn:low||soon,
+    percent:totalBytes?Math.min(100,Math.floor(usedBytes*100/totalBytes)):null,
+    traffic:!totalBytes?bytes(usedBytes)+" used · No traffic limit":spent?"No traffic left":bytes(left)+" left of "+bytes(totalBytes),
+    expiry:!expiresAtMs?"No expiry date":expired?"Expired on "+date:
+      until<=DAY?"Expires within 24 hours":days<=30?"Expires in "+days+" days":"Expires on "+date,
+    alerts:[expired||soon?"expiry":"",spent||low?"traffic":""].filter(Boolean)
+  };
+}
+function feedCard(state){
+  const card=button("feed"+(state.urgent?" urgent":state.warn?" warn":""),null,"Show servers from "+state.name,()=>{
+    $("group-filter").value=state.name;listServers();
+  });
+  card.removeAttribute("aria-label");
+  const head=node("span","between");
+  head.append(node("b","",state.name),node("span","feed-expiry",state.expiry));
+  card.append(head);
+  if(state.percent!==null){
+    const bar=node("progress");bar.max=100;bar.value=state.percent;
+    bar.setAttribute("aria-label","Traffic used");
+    card.append(bar);
+  }
+  card.append(node("small","",state.traffic));
+  return card;
+}
+function renderFeeds(filter){
+  const cards=model.subscriptions.filter(name=>!filter||name===filter).map(feedState).filter(Boolean).map(feedCard);
+  $("feeds").hidden=!cards.length;
+  $("feeds").replaceChildren(...cards);
+}
+function renderFeedWarning(){
+  const states=model.subscriptions.map(feedState).filter(s=>s?.warn||s?.urgent)
+    .sort((a,b)=>Number(b.urgent)-Number(a.urgent));
+  const banner=$("feed-warning"), worst=states[0];
+  banner.hidden=!worst;
+  if(!worst)return;
+  banner.classList.toggle("urgent",worst.urgent);
+  const text=worst.alerts.map(key=>worst[key]).join(" · ");
+  banner.replaceChildren(icon("clock"),info(worst.name,states.length>1?text+" · "+(states.length-1)+" more":text),icon("arrow"));
+  banner.onclick=()=>{ go("servers");$("group-filter").value=states.length>1?"":worst.name;listServers(); };
+}
+
+let copied=null, offered="", checkingClipboard=false;
+function showCopied(text){
+  copied=text;
+  $("copied-notice").hidden=!text;
+  if(!text)return;
+  const lines=text.split(/\r?\n/).filter(line=>line.trim()).length;
+  $("copied-label").textContent=/^\s*https?:/i.test(text)&&!text.includes("@")?"Subscription link copied":
+    lines>1?"Server links copied":"Server link copied";
+}
+/** Offers a copied configuration once. Everything else on the clipboard stays in the native process. */
+async function checkClipboard(){
+  if(!model || document.hidden || checkingClipboard || locked || $("import-dialog").open)return;
+  checkingClipboard=true;
+  try{
+    const text=await invoke("copied_config");
+    if(!text)showCopied(null);
+    else if(text!==offered){offered=text;showCopied(text);}
+  }catch{ showCopied(null); }
+  finally{checkingClipboard=false;}
+}
+async function importCopied(){
+  if(!copied)return;
+  $("import-copied").disabled=true;
+  $("import-copied").textContent="Importing…";
+  try{ if(await change("import",{text:copied,group:""}))showCopied(null); }
+  finally{
+    $("import-copied").disabled=false;
+    $("import-copied").textContent="Import";
+  }
+}
+
 let newRelease, installing=false, nextUpdateCheck=0, checkingUpdates=false;
 let dismissedVersion;
 try { dismissedVersion=localStorage.getItem("dismissedUpdate"); } catch {}
@@ -422,10 +505,14 @@ function renderDashboard(){
     const server=current();
     $("current").querySelector(".badge").replaceChildren(serverFlag(server?.name||"")||icon("globe"));
     if(server)$("server-name").textContent=cleanLabel(server.name);
+    renderFeedWarning();
     refreshMeter();
   }
 }
 function setupDashboard(){
+  $("import-copied").onclick=importCopied;
+  $("dismiss-copied").onclick=()=>showCopied(null);
+  window.addEventListener("focus",checkClipboard);
   $("install-update").onclick=()=>installUpdate(newRelease);
   $("dismiss-update").onclick=()=>{
     dismissedVersion=newRelease.latestVersion;

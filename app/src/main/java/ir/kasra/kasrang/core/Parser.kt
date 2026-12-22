@@ -54,6 +54,24 @@ object Parser {
         return scheme.startsWith("http", true) && bare && (port.isNotEmpty() || user.isNotEmpty())
     }
 
+    /**
+     * Whether copied text is worth offering to import. An ordinary web address is not,
+     * so an HTTPS link must look like a subscription.
+     */
+    fun isConfigLink(text: String): Boolean {
+        val source = text.trim()
+        if (source.isEmpty() || source.length > 200_000) return false
+        val schemes = LINK_SCHEMES + listOf("socks://", "socks5://", "socks5h://")
+        if (source.lineSequence().any { line -> schemes.any { line.trim().startsWith(it, true) } }) return true
+        if (source.any(Char::isWhitespace)) return false
+        val address = runCatching { java.net.URI(source) }.getOrNull() ?: return false
+        if (isHttpProxy(source)) return !address.rawUserInfo.isNullOrEmpty()
+        return address.scheme.equals("https", true) && (address.host.orEmpty().startsWith("sub.", true) ||
+            address.path.orEmpty().lowercase().split('/').any {
+                it.startsWith("sub") || it in setOf("clash", "v2ray", "singbox", "sing-box")
+            })
+    }
+
     /** Builds the share link for a proxy entered by hand, so both import paths use one parser. */
     fun proxyLink(scheme: String, name: String, host: String, port: Int, user: String, pass: String): String {
         val address = host.trim().removeSurrounding("[", "]")

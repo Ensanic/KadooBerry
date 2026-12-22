@@ -6,6 +6,7 @@ import ir.kasra.kasrang.data.ServerConfig
 import ir.kasra.kasrang.data.Settings
 import ir.kasra.kasrang.data.Store
 import ir.kasra.kasrang.data.Subscription
+import ir.kasra.kasrang.data.SubscriptionUsage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -219,7 +220,7 @@ class AppState(context: Context) {
 
     suspend fun deleteSubscription(sub: Subscription) {
         servers.removeAll { it.group == sub.name }
-        subscriptions.remove(sub)
+        subscriptions.removeAll { it.name == sub.name }
         settings.updateFavorites(settings.favorites.intersect(servers.map { it.id }.toSet()))
         if (servers.none { it.id == settings.selectedServerId }) {
             settings.selectedServerId = servers.firstOrNull()?.id
@@ -240,11 +241,11 @@ class AppState(context: Context) {
         try {
             if (subscriptionUrl.isNotBlank()) {
                 require(subscriptionUrl.startsWith("https://")) { "Use an HTTPS subscription URL." }
-                val body = fetch(subscriptionUrl)
+                val feed = fetch(subscriptionUrl)
                 val name = groupName.ifBlank { hostOf(subscriptionUrl) }
-                val parsed = Parser.parseText(body, name)
+                val parsed = Parser.parseText(feed.body, name)
                 if (parsed.servers.isEmpty()) return@withContext 0 to "No servers found in that subscription."
-                replaceSubscription(name, subscriptionUrl, parsed.servers)
+                replaceSubscription(name, subscriptionUrl, parsed.servers, feed.usage)
                 return@withContext parsed.servers.size to null
             }
             val t = text.trim()
@@ -266,10 +267,10 @@ class AppState(context: Context) {
     suspend fun refreshSubscription(sub: Subscription): Pair<Int, String?> =
         withContext(Dispatchers.IO) {
             try {
-                val body = fetch(sub.url)
-                val parsed = Parser.parseText(body, sub.name)
+                val feed = fetch(sub.url)
+                val parsed = Parser.parseText(feed.body, sub.name)
                 if (parsed.servers.isEmpty()) return@withContext 0 to "No servers found."
-                replaceSubscription(sub.name, sub.url, parsed.servers)
+                replaceSubscription(sub.name, sub.url, parsed.servers, feed.usage)
                 LogBus.add("Subscription ${sub.name} updated: ${parsed.servers.size} servers")
                 parsed.servers.size to null
             } catch (e: Exception) {
@@ -278,7 +279,9 @@ class AppState(context: Context) {
             }
         }
 
-    private suspend fun replaceSubscription(name: String, url: String, fresh: List<ServerConfig>) {
+    private suspend fun replaceSubscription(
+        name: String, url: String, fresh: List<ServerConfig>, usage: SubscriptionUsage?,
+    ) {
         val current = subscriptions.firstOrNull { it.name == name }
         require(if (current != null) current.url == url else servers.none { it.group == name }) {
             "Use a different group name for this subscription."
@@ -294,9 +297,10 @@ class AppState(context: Context) {
         servers.removeAll { it.group == name }
         servers.addAll(updated)
         settings.updateFavorites(settings.favorites.intersect(servers.map { it.id }.toSet()))
-        val existing = current
-        if (existing == null) subscriptions.add(Subscription(name, url, System.currentTimeMillis()))
-        else { existing.url = url; existing.updatedAt = System.currentTimeMillis() }
+        // Replace the entry rather than edit it, so the screens showing its usage update.
+        val updatedSub = Subscription(name, url, System.currentTimeMillis(), usage)
+        val index = subscriptions.indexOfFirst { it.name == name }
+        if (index < 0) subscriptions.add(updatedSub) else subscriptions[index] = updatedSub
         if (servers.none { it.id == settings.selectedServerId }) {
             settings.selectedServerId = servers.firstOrNull()?.id
         }
@@ -306,15 +310,26 @@ class AppState(context: Context) {
     private fun hostOf(url: String): String =
         runCatching { URL(url).host }.getOrDefault(url)
 
+    /** True when importing this copied text again would change nothing. */
+    fun alreadyImported(text: String, current: List<ServerConfig> = servers.toList()): Boolean {
+        val source = text.trim()
+        if (subscriptions.any { it.url == source }) return true
+        val found = runCatching { Parser.parseText(source, "").servers }.getOrDefault(emptyList())
+        val known = current.mapTo(HashSet()) { it.outboundJson }
+        return found.isNotEmpty() && found.all { it.outboundJson in known }
+    }
+
+    class Feed(val body: String, val usage: SubscriptionUsage?)
+
     companion object {
-        fun fetch(url: String): String {
+        fun fetch(url: String): Feed {
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 15000
             conn.readTimeout = 20000
             conn.setRequestProperty("User-Agent", "KadooBerry/1.0 (Android)")
             conn.instanceFollowRedirects = true
             try {
-                return conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
                     val result = StringBuilder()
                     val buffer = CharArray(8192)
                     while (true) {
@@ -325,6 +340,7 @@ class AppState(context: Context) {
                     }
                     result.toString()
                 }
+                return Feed(body, SubscriptionUsage.parse(conn.getHeaderField("subscription-userinfo")))
             } finally { conn.disconnect() }
         }
     }

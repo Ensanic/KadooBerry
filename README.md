@@ -88,6 +88,9 @@ On Windows and Linux, open **Settings → Discord Rich Presence**. Preview the f
 ## Daily use
 
 - Save connection profiles, refresh subscriptions and enable automatic failover.
+- Import a server or subscription by copying its link: KadooBerry offers to import it when you open the app. On Android you can also scan a QR code with the camera or from a picture.
+- See the remaining traffic and expiry date of each subscription, when the provider reports them. KadooBerry warns you from three days before expiry, or when 90% of the traffic is used.
+- Sort servers by ping in **Servers**. Test them first; servers that did not answer go last.
 - Track traffic and set server budgets. Ultra Low Usage mode pauses background checks and traffic tracking.
 - Control a session from Android’s notification, Quick Settings tile or widget, or use the desktop tray and mini dashboard.
 - Export an encrypted backup to move profiles and routing rules between devices. Keep the backup password somewhere safe.

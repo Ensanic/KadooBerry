@@ -157,6 +157,7 @@ fun HomeScreen(
             RouteLandscape(running)
         }
         session.resumeAtMs?.takeIf { paused }?.let { Countdown(it) }
+        SubscriptionWarning(state.subscriptions.toList(), onServers)
         if (phase == Phase.Failed) {
             ActionButton("Open log", Modifier.fillMaxWidth().padding(top = 8.dp), onClick = onLog)
         }

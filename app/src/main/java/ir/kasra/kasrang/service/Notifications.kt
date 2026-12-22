@@ -25,6 +25,8 @@ object Notifications {
     const val ID_CONNECTED = 1001
     private const val ID_PINNED = 1002
     private const val ID_DNS = 1003
+    private const val ID_SUBSCRIPTION = 1004
+    private const val SUBSCRIPTIONS = "kasrang_subscriptions"
 
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
@@ -38,6 +40,35 @@ object Notifications {
                 }
             )
         }
+    }
+
+    /** Warns once per subscription for each stage: ending soon, then ended. */
+    fun subscriptionWarnings(context: Context) {
+        val state = (context.applicationContext as KasraApp).state
+        val now = System.currentTimeMillis()
+        val due = state.subscriptions.toList().mapNotNull { sub ->
+            val usage = sub.usage ?: return@mapNotNull null
+            val text = usage.warning(now) ?: return@mapNotNull null
+            Triple("${sub.name}|${usage.trafficLevel()}|${usage.expiryLevel(now)}|${usage.expiresAtMs}", sub.name, text)
+        }
+        val nm = manager(context)
+        val sent = state.settings.sentWarnings
+        if (due.any { it.first !in sent } && !nm.areNotificationsEnabled()) return
+        nm.createNotificationChannel(NotificationChannel(SUBSCRIPTIONS, "Subscription warnings",
+            NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "When a subscription is about to expire or run out of traffic"
+        })
+        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE)
+        for ((key, name, text) in due) if (key !in sent) {
+            nm.notify(name, ID_SUBSCRIPTION, NotificationCompat.Builder(context, SUBSCRIPTIONS)
+                .setSmallIcon(R.drawable.ic_tile).setContentIntent(open).setAutoCancel(true)
+                .setContentTitle(name).setContentText(text)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build())
+        }
+        // Forget resolved warnings, so a renewed subscription can warn again.
+        val current = due.map { it.first }.toSet()
+        if (current != sent) state.settings.sentWarnings = current
     }
 
     fun enabled(context: Context): Boolean {

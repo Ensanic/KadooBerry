@@ -50,14 +50,105 @@ data class Subscription(
     var name: String,
     var url: String,
     var updatedAt: Long = 0,
+    val usage: SubscriptionUsage? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("name", name); put("url", url); put("updatedAt", updatedAt)
+        usage?.let { put("usage", it.toJson()) }
     }
     companion object {
         fun fromJson(o: JSONObject) = Subscription(
-            o.optString("name"), o.optString("url"), o.optLong("updatedAt")
+            o.optString("name"), o.optString("url"), o.optLong("updatedAt"),
+            o.optJSONObject("usage")?.let(SubscriptionUsage::fromJson),
         )
+    }
+}
+
+/**
+ * Traffic and expiry that a provider reports in the `subscription-userinfo` header.
+ * Zero means the provider sets no limit.
+ */
+data class SubscriptionUsage(
+    val usedBytes: Long = 0,
+    val totalBytes: Long = 0,
+    val expiresAtMs: Long = 0,
+) {
+    enum class Level { OK, WARN, ENDED }
+
+    val leftBytes get() = (totalBytes - usedBytes).coerceAtLeast(0)
+    val fraction get() = if (totalBytes > 0) (usedBytes.toDouble() / totalBytes).coerceIn(0.0, 1.0).toFloat() else null
+
+    fun trafficLevel(): Level = when {
+        totalBytes <= 0 -> Level.OK
+        usedBytes >= totalBytes -> Level.ENDED
+        usedBytes >= totalBytes * 0.9 -> Level.WARN
+        else -> Level.OK
+    }
+
+    fun expiryLevel(now: Long): Level = when {
+        expiresAtMs <= 0 -> Level.OK
+        expiresAtMs <= now -> Level.ENDED
+        expiresAtMs - now <= 3 * DAY_MS -> Level.WARN
+        else -> Level.OK
+    }
+
+    fun level(now: Long): Level = maxOf(trafficLevel(), expiryLevel(now))
+
+    fun trafficText(): String = when {
+        totalBytes <= 0 -> "${size(usedBytes)} used · No traffic limit"
+        leftBytes == 0L -> "No traffic left"
+        else -> "${size(leftBytes)} left of ${size(totalBytes)}"
+    }
+
+    fun expiryText(now: Long): String {
+        if (expiresAtMs <= 0) return "No expiry date"
+        val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(expiresAtMs))
+        val left = expiresAtMs - now
+        val days = (left + DAY_MS - 1) / DAY_MS
+        return when {
+            left <= 0 -> "Expired on $date"
+            left <= DAY_MS -> "Expires within 24 hours"
+            days <= 30 -> "Expires in $days days"
+            else -> "Expires on $date"
+        }
+    }
+
+    /** Only the parts that need attention, or null when nothing does. */
+    fun warning(now: Long): String? = listOfNotNull(
+        expiryText(now).takeIf { expiryLevel(now) != Level.OK },
+        trafficText().takeIf { trafficLevel() != Level.OK },
+    ).joinToString(" · ").ifEmpty { null }
+
+    fun toJson(): JSONObject = JSONObject().put("used", usedBytes).put("total", totalBytes).put("expiresAt", expiresAtMs)
+
+    companion object {
+        private const val DAY_MS = 86_400_000L
+
+        fun fromJson(o: JSONObject) = SubscriptionUsage(o.optLong("used"), o.optLong("total"), o.optLong("expiresAt"))
+
+        fun parse(header: String?): SubscriptionUsage? {
+            val values = header.orEmpty().split(';').mapNotNull { part ->
+                // Some panels write decimals or exponents. Negative values mean unlimited.
+                val number = part.substringAfter('=', "").trim().toDoubleOrNull()?.takeIf { it.isFinite() }
+                    ?: return@mapNotNull null
+                part.substringBefore('=').trim().lowercase() to number.toLong().coerceAtLeast(0)
+            }.toMap()
+            if (values.keys.none { it in setOf("upload", "download", "total", "expire") }) return null
+            val expire = values["expire"] ?: 0
+            return SubscriptionUsage(
+                (values["upload"] ?: 0) + (values["download"] ?: 0), values["total"] ?: 0,
+                // The convention is seconds, but a few panels send milliseconds.
+                if (expire > 100_000_000_000L) expire else expire * 1000,
+            )
+        }
+
+        private fun size(bytes: Long): String {
+            var value = bytes.toDouble()
+            var unit = 0
+            while (value >= 1024 && unit < 4) { value /= 1024; unit++ }
+            return String.format(java.util.Locale.ROOT, if (unit == 0) "%.0f %s" else "%.1f %s",
+                value, listOf("B", "KB", "MB", "GB", "TB")[unit])
+        }
     }
 }
 
