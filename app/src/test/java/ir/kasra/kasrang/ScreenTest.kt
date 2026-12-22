@@ -142,6 +142,37 @@ class ScreenTest {
         }
     }
 
+    @Test fun dnsServersCanBeAddedAndEdited() {
+        compose.onNodeWithText("DNS").performClick()
+        compose.onNodeWithText("DNS is off").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Add DNS").performClick()
+        val fields = { index: Int -> compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog()))[index] }
+        fields(0).performTextInput("Router")
+        fields(1).performTextInput("router.lan")
+        compose.onNodeWithText("Save DNS").performClick()
+        compose.onNodeWithText("Enter an IPv4", substring = true).assertIsDisplayed()
+        fields(1).performTextReplacement("192.168.1.1")
+        compose.onNodeWithText("Save DNS").performClick()
+        compose.runOnIdle { assertEquals("192.168.1.1", state.settings.dnsServers.last().address) }
+        compose.onNodeWithText("Without VPN only").performScrollTo().assertIsDisplayed()
+        capture("dns")
+        compose.onNodeWithContentDescription("Edit Router").performScrollTo().performClick()
+        fields(0).performTextReplacement("Office")
+        compose.onNodeWithText("Save DNS").performClick()
+        compose.runOnIdle {
+            assertEquals("Office", state.settings.dnsServers.last().name)
+            // A private DNS cannot join a live TUN session, so the app offers to leave the VPN.
+            state.servers.add(first)
+            ConnectionController.session = Session(Phase.Connected, first, ConnMode.TUN, System.currentTimeMillis())
+        }
+        compose.onNodeWithText("Cloudflare inside the VPN").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("Connect").onLast().performScrollTo().performClick()
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("Can’t run with the VPN").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Disconnect VPN and use DNS").assertIsDisplayed()
+    }
+
     @Test fun profileBudgetAndRoutePreview() {
         compose.runOnIdle {
             state.servers.add(first)

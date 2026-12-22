@@ -236,6 +236,7 @@ class MainActivity : ComponentActivity() {
                                         )
                                         Tab.Servers -> ServersScreen(state, openImport, ::toast, ::connect)
                                         Tab.Split -> SplitScreen(state)
+                                        Tab.DNS -> DnsScreen(state, ::toast)
                                         Tab.Settings -> SettingsScreen(
                                             state, onMessage = ::toast,
                                             onLog = { detail = Detail.Log },

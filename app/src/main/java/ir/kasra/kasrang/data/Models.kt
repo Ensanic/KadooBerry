@@ -61,6 +61,45 @@ data class Subscription(
     }
 }
 
+data class DnsServer(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val address: String,
+    val secondary: String = "",
+) {
+    val addresses get() = listOf(address, secondary).filter { it.isNotEmpty() }
+
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name)
+        .put("address", address).put("secondary", secondary)
+
+    companion object {
+        val defaults = listOf(
+            DnsServer("cloudflare", "Cloudflare", "1.1.1.1", "1.0.0.1"),
+            DnsServer("google", "Google", "8.8.8.8", "8.8.4.4"),
+            DnsServer("quad9", "Quad9", "9.9.9.9", "149.112.112.112"),
+        )
+
+        fun list(array: org.json.JSONArray): List<DnsServer> = (0 until array.length()).mapNotNull { index ->
+            val o = array.optJSONObject(index) ?: return@mapNotNull null
+            runCatching {
+                of(o.optString("name"), o.optString("address"), o.optString("secondary"),
+                    o.optString("id").ifEmpty { UUID.randomUUID().toString() })
+            }.getOrNull()
+        }.distinctBy { it.id }.take(100)
+
+        /** Validates user input. The message of a failure can be shown as is. */
+        fun of(name: String, address: String, secondary: String, id: String = UUID.randomUUID().toString()): DnsServer {
+            require(name.trim().length in 1..64) { "Give this DNS a name of 1 to 64 characters." }
+            val first = requireNotNull(ir.kasra.kasrang.core.Dns.address(address)) {
+                "Enter an IPv4 or IPv6 DNS address, such as 1.1.1.1."
+            }
+            val second = if (secondary.isBlank()) "" else
+                requireNotNull(ir.kasra.kasrang.core.Dns.address(secondary)) { "Check the secondary address." }
+            return DnsServer(id, name.trim(), first, if (second == first) "" else second)
+        }
+    }
+}
+
 enum class ConnMode { TUN, LOCAL_PROXY }
 enum class SplitMode { OFF, ONLY_LISTED, SKIP_LISTED }
 enum class PingMethod { URL_TEST, REAL_DELAY }

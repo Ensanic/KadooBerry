@@ -8,8 +8,9 @@ import org.json.JSONObject
 
 object XrayConfig {
 
-    fun build(server: ServerConfig, settings: Settings, mode: ConnMode, forPing: Boolean = false): String {
-        val socksPort = if (forPing) 0 else settings.proxyPort
+    fun build(server: ServerConfig, settings: Settings, mode: ConnMode, forPing: Boolean = false,
+              dns: List<String> = settings.vpnDns, pingPort: Int = 0): String {
+        val socksPort = if (forPing) pingPort else settings.proxyPort
         val inbounds = JSONArray()
         val direct = if (forPing || !settings.ipRulesEnabled) emptyList() else
             settings.directCountries.sorted().map { "geoip:${it.lowercase()}" } +
@@ -129,7 +130,7 @@ object XrayConfig {
                 put("access", "none")
             })
             put("dns", JSONObject().apply {
-                put("servers", JSONArray(listOf(settings.dnsServer)))
+                put("servers", JSONArray(dns))
                 put("queryStrategy", if (settings.ipv6) "UseIP" else "UseIPv4")
                 put("tag", "dns-in")
             })

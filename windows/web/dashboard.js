@@ -144,6 +144,58 @@ async function budgetDialog(s){
     if(confirm("Reset usage for "+s.name+"?"))await submit("resetDataBudget",{serverId:s.id});
   },"plain"));
 }
+function dnsEditor(dns){
+  const area=panel(dns?"Edit DNS":"Add DNS","Enter IPv4 or IPv6 addresses. The secondary server is optional.");
+  const name=field(area,"Name",dns?.name), address=field(area,"Primary server",dns?.address);
+  const secondary=field(area,"Secondary server",dns?.secondary);
+  name.maxLength=64;
+  address.placeholder="1.1.1.1";
+  secondary.placeholder="1.0.0.1";
+  area.append(action("Save DNS",()=>submit("saveDns",{dns:{id:dns?.id??"",name:name.value,
+    address:address.value,secondary:secondary.value}},"DNS saved"),"primary"));
+  name.focus();
+}
+async function connectDns(dns,leaveVpn=false){
+  if(!await change("connectDns",{id:dns.id,leaveVpn}))return;
+  const conflict=model.dnsConflict;
+  if(conflict){
+    if(confirm(dns.name+" can’t run together with the VPN. "+conflict.reason+
+      "\n\nDisconnect the VPN and use this DNS on its own?"))await connectDns(dns,true);
+  }else if(model.dns.vpn)notice(dns.name+" now works inside the VPN");
+  else if(model.dns.active===dns.id)notice(dns.name+" is on, without the VPN");
+}
+function renderDns(){
+  const {active,vpn,blocked}=model.dns, prefs=model.preferences;
+  const alone=prefs.dnsServers.find(d=>d.id===active);
+  const shared=vpn?prefs.dnsServers.find(d=>d.address===prefs.dns):null;
+  $("dns-title").textContent=active?(alone?.name||"DNS")+" is on":vpn?(shared?.name||prefs.dns)+" inside the VPN":"DNS is off";
+  $("dns-detail").textContent=active?"Works on its own"+(isLive()?", next to the local proxy.":", without the VPN."):
+    vpn?"Your VPN is on. A DNS you choose is tested through your VPN server first.":
+    "The VPN is off, so a DNS you connect works on its own.";
+  $("dns-stop").hidden=!active;
+  $("dns-stop").disabled=locked;
+  const rows=prefs.dnsServers.map(dns=>{
+    const on=dns===alone||dns===shared, reason=blocked[dns.id];
+    const row=node("div","row"+(on?" selected":""));
+    const badge=node("span","badge");
+    badge.append(icon(on?"check":"globe"));
+    const pill=node("span","pill",reason?"Without VPN only":"VPN or on its own");
+    if(reason)pill.title=reason;
+    const connect=action(dns===alone?"Disconnect":dns===shared?"In use":"Connect",
+      ()=>dns===alone?change("disconnectDns"):connectDns(dns),on?"secondary":"primary");
+    connect.disabled=locked||dns===shared;
+    connect.setAttribute("aria-label",connect.textContent+" "+dns.name);
+    row.append(badge,info(dns.name,[dns.address,dns.secondary].filter(Boolean).join(" · ")),pill,connect);
+    const edit=button("bare","more","Edit "+dns.name,()=>dnsEditor(dns));
+    const remove=button("bare remove","trash","Delete "+dns.name,()=>{
+      if(confirm("Delete "+dns.name+"?"))change("deleteDns",{id:dns.id});
+    });
+    edit.disabled=remove.disabled=locked||on;
+    row.append(edit,remove);
+    return row;
+  });
+  $("dns-list").replaceChildren(...(rows.length?rows:[node("div","empty","No saved DNS servers yet")]));
+}
 function renderSummary(){
   const ip=draft.ipEnabled?draft.networks.length+draft.countries.length:0;
   const direct=draft.domainsEnabled?draft.direct.length:0;

@@ -181,6 +181,7 @@ class AppState(context: Context) {
         settings.selectedServerId = newServers.firstOrNull { it.id == root.optString("selected") }?.id ?: newServers.firstOrNull()?.id
         root.optJSONObject("preferences")?.let { p ->
             if (p.has("dns")) settings.updateDns(p.getString("dns"))
+            p.optJSONArray("dnsServers")?.let { settings.updateDnsServers(ir.kasra.kasrang.data.DnsServer.list(it)) }
             if (p.has("ipv6")) settings.updateIpv6(p.getBoolean("ipv6"))
             if (p.has("blockQuic")) settings.updateBlockQuic(p.getBoolean("blockQuic"))
             if (p.has("verbose")) settings.updateVerboseLog(p.getBoolean("verbose"))
