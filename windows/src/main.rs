@@ -4,6 +4,8 @@ mod dns;
 mod engine;
 mod features;
 mod killswitch;
+mod leak;
+mod logs;
 mod presence;
 mod profile;
 mod recovery;
@@ -42,6 +44,9 @@ struct Desktop {
     /// The session has been up since the user started it, so losing it is worth acting on.
     live: bool,
     revision: u64,
+    /// The addresses last seen without the VPN, to recognize them in a leak test.
+    regular_ips: Vec<leak::PublicIp>,
+    leak_test: Option<leak::Test>,
 }
 
 type Shared = Arc<Mutex<Desktop>>;
@@ -128,7 +133,9 @@ enum Request {
         verdict: Result<u64, String>,
     },
     DisconnectDns,
-    Discord { settings: presence::Settings },
+    Discord {
+        settings: presence::Settings,
+    },
     DiscordPreview,
     Configure {
         preferences: Preferences,
@@ -164,13 +171,17 @@ impl Desktop {
                     let _ = storage::save(&self.folder, &self.profile);
                     match event {
                         features::BudgetEvent::Warn80 => {
-                            self.engine
-                                .record("Data budget warning: 80% reached".into());
+                            self.engine.report(
+                                logs::Level::Warning,
+                                "Data budget warning: 80% reached".into(),
+                            );
                             self.record_timeline("budget_warn", "80% of server data budget used");
                         }
                         features::BudgetEvent::Limit100 => {
-                            self.engine
-                                .record("Data budget 100% reached — disconnecting".into());
+                            self.engine.report(
+                                logs::Level::Warning,
+                                "Data budget 100% reached — disconnecting".into(),
+                            );
                             self.record_timeline(
                                 "budget_limit",
                                 "100% of server data budget reached; disconnected",
@@ -223,7 +234,11 @@ impl Desktop {
             return Err("Disconnect the VPN to use this DNS on its own.".into());
         }
         if cfg!(target_os = "windows") && !system::admin() {
-            let proxy = if self.engine.running() { " --connect" } else { "" };
+            let proxy = if self.engine.running() {
+                " --connect"
+            } else {
+                ""
+            };
             system::elevated_start(&format!("--dns={id}{proxy}"))?;
             self.app.exit(0);
             return Ok(());
@@ -238,9 +253,7 @@ impl Desktop {
             return Err(format!("{} did not answer on this network.", dns.name));
         }
         let result = self.resolver.start_dns(&self.folder, &dns);
-        for line in self.resolver.log(true) {
-            self.engine.record(line);
-        }
+        self.engine.absorb(&self.resolver);
         result?;
         self.resolver_id = Some(dns.id);
         self.record_timeline("dns", &format!("Using {} without the VPN", dns.name));
@@ -250,9 +263,7 @@ impl Desktop {
     fn dns_state(&mut self) -> Value {
         if self.resolver_id.is_some() && self.resolver.status()["phase"] != "Connected" {
             self.resolver_id = None;
-            for line in self.resolver.log(true) {
-                self.engine.record(line);
-            }
+            self.engine.absorb(&self.resolver);
             self.record_timeline("error", "DNS stopped unexpectedly");
         }
         let prefs = &self.profile.preferences;
@@ -282,7 +293,9 @@ impl Desktop {
             }
             Request::Log { clear } => return Ok(json!(self.engine.log(clear))),
             Request::Load => {}
-            Request::DiscordPreview => return Ok(self.discord.preview(&self.profile, &self.engine)),
+            Request::DiscordPreview => {
+                return Ok(self.discord.preview(&self.profile, &self.engine))
+            }
             Request::SaveDns { dns } => {
                 let mut next = self.profile.clone();
                 let address = dns.address.trim().to_owned();
@@ -295,7 +308,9 @@ impl Desktop {
                 let id = dns.id.clone();
                 dns::upsert(&mut next.preferences.dns_servers, dns)?;
                 // Keep the VPN on the entry it was set to, if the new address allows that.
-                if previous.as_ref() == Some(&next.preferences.dns) && next.preferences.dns != address {
+                if previous.as_ref() == Some(&next.preferences.dns)
+                    && next.preferences.dns != address
+                {
                     if let Some(edited) = next.preferences.dns_servers.iter().find(|d| d.id == id) {
                         if edited.vpn_block(next.preferences.ipv6).is_none() {
                             next.preferences.dns = edited.address.clone();
@@ -339,8 +354,8 @@ impl Desktop {
             }
             Request::DisconnectDns => self.stop_dns(),
             Request::Discord { settings } => {
-                let mut next=self.profile.clone();
-                next.discord=settings;
+                let mut next = self.profile.clone();
+                next.discord = settings;
                 self.commit(next)?;
             }
             Request::Connect | Request::Resume => {
@@ -589,7 +604,7 @@ impl Desktop {
                 let restart = previous.tun != preferences.tun
                     || previous.ipv6 != preferences.ipv6
                     || previous.block_quic != preferences.block_quic
-                    || previous.verbose != preferences.verbose
+                    || previous.log_level != preferences.log_level
                     || previous.vpn_dns() != preferences.vpn_dns()
                     || previous.proxy_address() != preferences.proxy_address()
                     || previous.port != preferences.port
@@ -836,8 +851,10 @@ fn widget_state(state: State<'_, Shared>) -> Result<Value, String> {
     }))
 }
 
+// Creating a window from a synchronous command deadlocks WebView2 on Windows and
+// leaves the new window blank, so this command must stay async.
 #[tauri::command]
-fn toggle_mini_window(show: Option<bool>, app: tauri::AppHandle) -> Result<bool, String> {
+async fn toggle_mini_window(show: Option<bool>, app: tauri::AppHandle) -> Result<bool, String> {
     system::toggle_mini_window(&app, show)
 }
 
@@ -934,6 +951,86 @@ async fn check_update(force: Option<bool>, state: State<'_, Shared>) -> Result<V
 }
 
 #[tauri::command]
+async fn public_ip(state: State<'_, Shared>) -> Result<Value, String> {
+    let shared = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let tunnel = {
+            let client = shared.lock().map_err(|_| "Session unavailable.")?;
+            let tunnel = client.engine.tunnel();
+            // Asking directly would go around the Kill Switch, or fail because of it.
+            if tunnel.is_none() && (client.engine.recovering || client.holding_back()) {
+                return Err("The VPN is down at the moment.".into());
+            }
+            tunnel
+        };
+        let found = leak::public_ip(tunnel.as_ref())?;
+        if tunnel.is_none() {
+            std::thread::spawn(move || {
+                let regular = leak::public_ips(None);
+                if let Ok(mut client) = shared.lock() {
+                    // The session may have changed during the lookup.
+                    if !client.engine.running() {
+                        client.regular_ips = regular;
+                    }
+                }
+            });
+        }
+        Ok(json!({"ip":found.ip,"country":found.country,"vpn":tunnel.is_some()}))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Prepare the test and open its page. Returns the page's address for a browser that did not open.
+#[tauri::command]
+async fn start_leak_test(state: State<'_, Shared>) -> Result<String, String> {
+    let shared = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (tunnel, mut regular, tun) = {
+            let client = shared.lock().map_err(|_| "Session unavailable.")?;
+            (
+                client.engine.tunnel().ok_or("Connect to a server first.")?,
+                client.regular_ips.clone(),
+                client.profile.preferences.tun,
+            )
+        };
+        // Beside a local proxy the regular connection is still there to ask.
+        if !tun {
+            regular = leak::public_ips(None);
+        }
+        let test = leak::Test::new(tunnel, regular)?;
+        let url = test.url();
+        shared.lock().map_err(|_| "Session unavailable.")?.leak_test = Some(test);
+        system::browse(&url);
+        Ok(url)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn finish_leak_test(state: State<'_, Shared>) -> Result<leak::Report, String> {
+    let shared = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let test = shared
+            .lock()
+            .map_err(|_| "Session unavailable.")?
+            .leak_test
+            .take();
+        test.ok_or("Start the test again.")?.run()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn core_version() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(engine::version)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn ping(id: String, state: State<'_, Shared>) -> Result<u64, String> {
     let shared = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -1013,6 +1110,8 @@ fn main() {
                 recovery: None,
                 live: false,
                 revision: 0,
+                regular_ips: Vec::new(),
+                leak_test: None,
             }));
             app.manage(client.clone());
             system::tray(app.handle())?;
@@ -1059,6 +1158,10 @@ fn main() {
             export_backup,
             save_backup,
             check_update,
+            public_ip,
+            start_leak_test,
+            finish_leak_test,
+            core_version,
             updates::install_update
         ])
         .build(tauri::generate_context!())

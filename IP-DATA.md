@@ -6,6 +6,8 @@ KadooBerry converted the published IPv4 and IPv6 intervals to CIDR prefixes, ski
 
 Both clients use the same local files. Android ships the application assets in preference to the library's default GeoIP data. Rust embeds those assets and writes the binary to the local app data directory for Xray. Country matching has no CDN, online geolocation lookup, or scheduled download. DNS resolution can still be needed to obtain an IP for a hostname. A destination address can belong to a hosting provider far from its website's operator. Locations are approximate and assignments change over time.
 
+The IP address on the home screen is separate. To show it, the apps ask Cloudflare's trace page, or Amazon's address service if that fails, once for each connection. The reply holds the address and usually its country. Ultra Low Usage turns this off until the refresh button is pressed. The optional leak test also contacts bash.ws and the STUN servers of Cloudflare and Google from the default browser.
+
 ## Files and provenance
 
 - [December 2026 source CSV](https://download.db-ip.com/free/dbip-country-lite-2026-12.csv.gz)

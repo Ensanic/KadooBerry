@@ -14,6 +14,7 @@ import ir.kasra.kasrang.core.ConnectionController.session
 import ir.kasra.kasrang.core.CoreManager
 import ir.kasra.kasrang.core.Health
 import ir.kasra.kasrang.core.LogBus
+import ir.kasra.kasrang.core.LogLevel
 import ir.kasra.kasrang.core.Phase
 import ir.kasra.kasrang.core.Session
 import ir.kasra.kasrang.data.ConnMode
@@ -155,7 +156,7 @@ internal class SessionService(
             }
             when {
                 error != null -> {
-                    LogBus.add("Connection failed: ${error.message}")
+                    LogBus.error("Connection failed: ${error.message}")
                     state.features.timeline.record("error", pending.server?.id, pending.server?.name.orEmpty(), error.message.orEmpty())
                     if (target == Phase.Connected && established && state.settings.autoReconnect && retry()) return@launch
                     if (target == Phase.Connected && tryFailover(pending.server?.id)) return@launch
@@ -342,11 +343,11 @@ internal class SessionService(
                         if (sid != null && delta > 0L) {
                             when (state.features.recordBudgetDelta(sid, delta)) {
                                 ir.kasra.kasrang.core.BudgetEvent.WARN_80 -> {
-                                    LogBus.add("Data budget warning: 80% reached")
+                                    LogBus.add("Data budget warning: 80% reached", LogLevel.WARNING)
                                     state.features.timeline.record("budget_warn", sid, session.server?.name.orEmpty(), "80% of data budget used")
                                 }
                                 ir.kasra.kasrang.core.BudgetEvent.LIMIT_100 -> {
-                                    LogBus.add("Data budget 100% reached — disconnecting")
+                                    LogBus.add("Data budget 100% reached — disconnecting", LogLevel.WARNING)
                                     state.features.timeline.record("budget_limit", sid, session.server?.name.orEmpty(), "100% of data budget reached")
                                     disconnect()
                                     break

@@ -10,6 +10,22 @@ permissions:
   contents: read
 
 jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # An app release must carry the current core. Other builds only say that it is behind.
+      - name: Compare the bundled Xray core with the latest stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! bash scripts/update-core.sh --check; then
+            echo "::warning::The bundled Xray core is behind, or could not be compared. Run scripts/update-core.sh before the next release."
+            [[ "$GITHUB_REF" != refs/tags/v* ]]
+          fi
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -22,6 +38,8 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
+      - name: Check that all version numbers match
+        run: bash scripts/check-version.sh
       - name: Fetch verified core and test Android
         run: |
           bash scripts/download-core.sh
@@ -95,6 +113,9 @@ jobs:
             if (!(Test-Path "$env:ProgramFiles/KadooBerry/$file")) { throw "Missing $file" }
           }
           & "$env:ProgramFiles/KadooBerry/xray.exe" version
+      - name: Test the floating dashboard
+        shell: pwsh
+        run: node scripts/test-dashboard.mjs "$env:ProgramFiles/KadooBerry/kadooberry.exe"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows
@@ -140,7 +161,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, linux, sign]
+    needs: [core, windows, linux, sign]
     runs-on: ubuntu-latest
     permissions:
       contents: write

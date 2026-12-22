@@ -108,6 +108,27 @@ class ScreenTest {
         capture("about")
     }
 
+    @Test fun addressAndLogFilters() {
+        compose.onNodeWithText("Your IP address").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Leak test").assertDoesNotExist()
+        compose.runOnIdle {
+            ir.kasra.kasrang.core.LogBus.clear()
+            ir.kasra.kasrang.core.LogBus.add("Started Amsterdam")
+            ir.kasra.kasrang.core.LogBus.core("[Error] transport: connection refused")
+        }
+        compose.onNodeWithContentDescription("Open log").performClick()
+        compose.onNodeWithText("Log").performClick()
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("Started Amsterdam", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        capture("log")
+        compose.onNodeWithText("Errors").performClick()
+        compose.onNodeWithText("Started Amsterdam", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("connection refused", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Xray").performClick()
+        compose.onNodeWithText("No entries match these filters").assertIsDisplayed()
+    }
+
     @Test fun appearanceAndSettingsGroups() {
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Accent color").assertDoesNotExist()
@@ -246,6 +267,43 @@ class ScreenTest {
         compose.onNodeWithText("Resume").assertIsDisplayed()
         compose.runOnIdle { ConnectionController.session = Session(Phase.Failed) }
         compose.onNodeWithText("Try again").assertIsDisplayed()
+    }
+
+    @Test fun connectionProtectionAndItsStates() {
+        compose.runOnIdle {
+            state.servers.add(first)
+            state.select(first)
+        }
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Connection protection").performScrollTo().performClick()
+        compose.onNodeWithText("Auto Reconnect").performScrollTo().assertIsOn()
+        compose.onNodeWithText("Kill Switch").performScrollTo().assertIsOff().performClick().assertIsOn()
+        capture("protection")
+        compose.onNodeWithText("Home").performClick()
+        compose.runOnIdle { ConnectionController.session = Session(Phase.Reconnecting, first, ConnMode.TUN) }
+        compose.onNodeWithText("Reconnecting").assertIsDisplayed()
+        capture("reconnecting")
+        compose.runOnIdle { ConnectionController.session = Session(Phase.Blocked, first, ConnMode.TUN) }
+        compose.onNodeWithText("Traffic blocked").assertIsDisplayed()
+        compose.onNodeWithText("Disconnect").assertIsDisplayed()
+        capture("blocked")
+    }
+
+    @Test fun appLockHidesTheAppUntilConfirmed() {
+        val keyguard = org.robolectric.Shadows.shadowOf(
+            compose.activity.getSystemService(android.app.KeyguardManager::class.java))
+        compose.runOnIdle {
+            keyguard.setIsDeviceSecure(true)
+            state.settings.updateAppLock(true)
+            ir.kasra.kasrang.ui.AppLockState.unlocked = false
+        }
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("KadooBerry is locked").assertIsDisplayed()
+        compose.onNodeWithText("Settings").assertDoesNotExist()
+        capture("locked")
+        compose.runOnIdle { ir.kasra.kasrang.ui.AppLockState.unlocked = true }
+        compose.onNodeWithText("KadooBerry is locked").assertDoesNotExist()
+        compose.onNodeWithText("Settings").assertIsDisplayed()
     }
 
     @Test

@@ -3,14 +3,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERSION=$(grep -m1 '^version' windows/Cargo.toml | cut -d'"' -f2)
+source scripts/core.env
 mkdir -p build/xray-linux build/dist
 
 # 1. Fetch & verify Xray-core Linux x86_64
 XRAY_ZIP="build/xray-linux-64.zip"
-XRAY_SHA="b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82"
+XRAY_SHA="$XRAY_LINUX_SHA256"
 if [ ! -f "$XRAY_ZIP" ] || ! echo "$XRAY_SHA  $XRAY_ZIP" | sha256sum --check --status; then
   curl -fsSL --retry 4 -o "$XRAY_ZIP" \
-    "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip"
+    "https://github.com/XTLS/Xray-core/releases/download/$XRAY_VERSION/Xray-linux-64.zip"
   echo "$XRAY_SHA  $XRAY_ZIP" | sha256sum --check
 fi
 unzip -oq "$XRAY_ZIP" -d build/xray-linux

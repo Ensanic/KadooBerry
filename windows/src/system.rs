@@ -1,4 +1,4 @@
-use crate::{subscriptions, Request, Shared};
+use crate::{logs::Level, subscriptions, Request, Shared};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
@@ -177,7 +177,12 @@ mod os {
         let mut found = Vec::new();
         let mut add = |path: &str, title: Option<String>| {
             // Icons are written as "C:\\App\\app.exe",0 with either part optional.
-            let path = path.split(',').next().unwrap_or("").trim().trim_matches('"');
+            let path = path
+                .split(',')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_matches('"');
             let name = path.rsplit('\\').next().unwrap_or("");
             let Some(stem) = name
                 .len()
@@ -206,7 +211,9 @@ mod os {
                     continue;
                 };
                 for id in list.enum_keys().flatten() {
-                    let Ok(entry) = list.open_subkey(&id) else { continue };
+                    let Ok(entry) = list.open_subkey(&id) else {
+                        continue;
+                    };
                     if branch == APP_PATHS {
                         add(&id, None);
                     } else if let (Ok(icon), Ok(title)) = (
@@ -223,7 +230,10 @@ mod os {
 
     pub fn save_backup_file(data: &str) -> Result<bool, String> {
         let mut buffer = vec![0u16; 32768];
-        for (out, ch) in buffer.iter_mut().zip("KadooBerry-backup.json".encode_utf16()) {
+        for (out, ch) in buffer
+            .iter_mut()
+            .zip("KadooBerry-backup.json".encode_utf16())
+        {
             *out = ch;
         }
         let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
@@ -691,8 +701,37 @@ exit "$code""#;
 #[cfg(not(target_os = "windows"))]
 pub use os::resolved;
 pub use os::{
-    admin, browse_app, elevated_core, elevated_start, running_apps, save_backup_file, startup, SystemProxy,
+    admin, browse_app, elevated_core, elevated_start, running_apps, save_backup_file, startup,
+    SystemProxy,
 };
+
+/// Open a page in the default browser. The app shows the address too, in case this fails.
+pub fn browse(url: &str) {
+    // Explorer hands the page to the user's own session, even from an elevated app.
+    #[cfg(target_os = "windows")]
+    let mut command = std::process::Command::new("explorer.exe");
+    #[cfg(not(target_os = "windows"))]
+    let mut command = {
+        // pkexec runs the app as root for TUN, where browsers refuse to start.
+        let user = std::env::var("PKEXEC_UID").ok().and_then(|uid| {
+            let users = std::fs::read_to_string("/etc/passwd").ok()?;
+            let fields: Vec<_> = users
+                .lines()
+                .map(|line| line.split(':').collect::<Vec<_>>())
+                .find(|fields| fields.len() > 5 && fields[2] == uid)?;
+            let mut command = std::process::Command::new("setpriv");
+            command
+                .args(["--reuid", &uid, "--regid", fields[3], "--init-groups"])
+                .arg("xdg-open")
+                .env("HOME", fields[5]);
+            Some(command)
+        });
+        user.unwrap_or_else(|| std::process::Command::new("xdg-open"))
+    };
+    if let Ok(mut child) = command.arg(url).spawn() {
+        std::thread::spawn(move || child.wait());
+    }
+}
 
 pub fn open(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -730,7 +769,7 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
                     return;
                 }
                 if let Err(error) = client.execute(req) {
-                    client.engine.record(error);
+                    client.engine.report(Level::Error, error);
                     open(&app);
                 }
             });
@@ -779,6 +818,7 @@ pub fn toggle_mini_window(app: &AppHandle, show: Option<bool>) -> Result<bool, S
         .decorations(false)
         .always_on_top(true)
         .skip_taskbar(true)
+        .background_color(tauri::window::Color(20, 23, 40, 255))
         .build()
         .map_err(|e| e.to_string())?;
     Ok(true)
@@ -796,7 +836,7 @@ pub fn monitor(state: Shared, startup: bool, dns: Option<String>) {
         if let Some(id) = dns {
             if let Ok(mut client) = state.lock() {
                 if let Err(e) = client.start_dns(&id) {
-                    client.engine.record(e);
+                    client.engine.report(Level::Error, e);
                 }
             }
         }
@@ -807,7 +847,9 @@ pub fn monitor(state: Shared, startup: bool, dns: Option<String>) {
             std::thread::sleep(Duration::from_secs(1));
             ticks = ticks.wrapping_add(1);
             // The clock jumps ahead when the computer wakes up.
-            let woke_up = last_tick.elapsed().is_ok_and(|gap| gap > Duration::from_secs(10));
+            let woke_up = last_tick
+                .elapsed()
+                .is_ok_and(|gap| gap > Duration::from_secs(10));
             last_tick = SystemTime::now();
             let (check, due_subs) = {
                 let Ok(mut client) = state.lock() else { break };
@@ -845,7 +887,7 @@ pub fn monitor(state: Shared, startup: bool, dns: Option<String>) {
             if let Some((probe, url)) = check {
                 let state = state.clone();
                 std::thread::spawn(move || {
-                    let ok = probe.works(&url);
+                    let ok = probe.tunnel.works(&url);
                     if let Ok(mut client) = state.lock() {
                         client.checked(probe.session, ok, Instant::now());
                     }

@@ -27,10 +27,10 @@ import org.robolectric.annotation.Config
 class SessionServiceTest {
     @After fun reset() { session = Session() }
 
-    private fun await(phase: Phase) {
-        val deadline = System.nanoTime() + 3_000_000_000L
+    private fun await(phase: Phase, step: Long = 0) {
+        val deadline = System.nanoTime() + 5_000_000_000L
         while (session.phase != phase && System.nanoTime() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
+            shadowOf(Looper.getMainLooper()).idleFor(step, java.util.concurrent.TimeUnit.MILLISECONDS)
             Thread.sleep(5)
         }
         assertEquals(phase, session.phase)
@@ -147,5 +147,105 @@ class SessionServiceTest {
         assertNull(session.server)
         assertFalse(session.active)
         assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
+    /** A VPN whose core can be made to stop or to refuse starting. */
+    private inner class Lab {
+        val service: Service = Robolectric.buildService(KasraVpnService::class.java).create().get()
+        val state = (service.application as KasraApp).state
+        val holds = mutableListOf<Boolean>()
+        @Volatile var running = false
+        @Volatile var works = true
+        val handler = SessionService(service, ConnMode.TUN,
+            start = { check(works) { "Unavailable" }; running = true },
+            stop = { hold -> synchronized(holds) { holds += hold }; running = false },
+            running = { running }, responds = { works })
+
+        fun connect() {
+            handler.handle(ConnectionController.command(service, ConnMode.TUN, ConnectionController.CONNECT))
+        }
+        fun lastHold() = synchronized(holds) { holds.last() }
+        fun settle() = kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withContext(SessionService.worker) {}
+        }
+    }
+
+    @Test fun lostConnectionHoldsTrafficAndComesBack() {
+        val lab = Lab()
+        lab.state.servers.add(testServer("Amsterdam"))
+        lab.state.settings.updateKillSwitch(true)
+        lab.connect()
+        await(Phase.Connected)
+        lab.works = false
+        lab.running = false
+        await(Phase.Reconnecting, 200)
+        // Several attempts fail first, and none of them may let traffic out.
+        synchronized(lab.holds) { lab.holds.clear() }
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (synchronized(lab.holds) { lab.holds.size } < 4 && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idleFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            Thread.sleep(5)
+        }
+        synchronized(lab.holds) { assertTrue(lab.holds.size >= 4 && lab.holds.all { it }) }
+        lab.works = true
+        await(Phase.Connected, 500)
+        assertEquals("Amsterdam", session.server?.name)
+        lab.handler.disconnect()
+        await(Phase.Idle)
+        assertFalse(lab.lastHold())
+    }
+
+    @Test fun killSwitchBlocksWithoutAutoReconnectUntilDisconnected() {
+        val lab = Lab()
+        lab.state.servers.add(testServer("Amsterdam"))
+        lab.state.settings.updateKillSwitch(true)
+        lab.state.settings.updateAutoReconnect(false)
+        lab.connect()
+        await(Phase.Connected)
+        lab.running = false
+        await(Phase.Blocked, 200)
+        lab.settle()
+        assertTrue(lab.lastHold())
+        assertFalse(shadowOf(lab.service).isStoppedBySelf)
+        lab.handler.disconnect()
+        await(Phase.Idle)
+        assertFalse(lab.lastHold())
+    }
+
+    @Test fun withoutKillSwitchALostConnectionLetsGo() {
+        val lab = Lab()
+        lab.state.servers.add(testServer("Amsterdam"))
+        lab.state.settings.updateKillSwitch(false)
+        lab.state.settings.updateAutoReconnect(false)
+        lab.connect()
+        await(Phase.Connected)
+        lab.running = false
+        await(Phase.Failed, 200)
+        lab.settle()
+        assertFalse(lab.lastHold())
+        assertTrue(shadowOf(lab.service).isStoppedBySelf)
+    }
+
+    @Test fun autoReconnectMovesToAnotherServerWithFailover() {
+        val lab = Lab()
+        lab.state.servers.addAll(listOf(testServer("Amsterdam"), testServer("Frankfurt")))
+        lab.state.select(lab.state.servers.first())
+        lab.state.settings.updateAutoFailover(true)
+        lab.connect()
+        await(Phase.Connected)
+        lab.works = false
+        lab.running = false
+        await(Phase.Reconnecting, 200)
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (session.server?.name != "Frankfurt" && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idleFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            Thread.sleep(5)
+        }
+        assertEquals("Frankfurt", session.server?.name)
+        lab.works = true
+        await(Phase.Connected, 500)
+        assertEquals("Frankfurt", session.server?.name)
+        lab.handler.disconnect()
+        await(Phase.Idle)
     }
 }

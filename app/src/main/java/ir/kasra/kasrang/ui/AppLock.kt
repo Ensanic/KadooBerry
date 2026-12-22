@@ -1,5 +1,6 @@
 package ir.kasra.kasrang.ui
 
+import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Intent
 import android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
@@ -54,7 +55,7 @@ internal class AppLock(private val activity: ComponentActivity, private val sett
     ) { result ->
         val action = onSuccess
         onSuccess = null
-        if (result.resultCode == ComponentActivity.RESULT_OK) action?.invoke()
+        if (result.resultCode == Activity.RESULT_OK) action?.invoke()
     }
 
     private val keyguard get() = activity.getSystemService(KeyguardManager::class.java)

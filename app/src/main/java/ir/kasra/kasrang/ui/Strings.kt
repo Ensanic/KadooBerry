@@ -43,8 +43,6 @@ private val STRINGS: Map<String, String> = mapOf(
         "block_quic_desc" to "Ask apps to fall back to HTTPS over TCP.",
         "ipv6" to "IPv6",
         "ipv6_desc" to "Routes IPv6 traffic through the tunnel too. Turn it on only if your server supports IPv6.",
-        "verbose_log" to "Detailed activity log",
-        "verbose_log_desc" to "Record extra network events while troubleshooting.",
         "permissions" to "Permissions", "notifications" to "Notifications",
         "notif_allowed" to "Pause, resume or disconnect from the notification shade.", "notif_denied" to "Notifications are off. Enable them for session controls.",
         "battery" to "Battery optimization",

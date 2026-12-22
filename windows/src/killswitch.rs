@@ -24,8 +24,7 @@ mod os {
     use windows_sys::{
         core::GUID,
         Win32::{
-            Foundation::HANDLE,
-            NetworkManagement::WindowsFilteringPlatform::*,
+            Foundation::HANDLE, NetworkManagement::WindowsFilteringPlatform::*,
             System::Rpc::RPC_C_AUTHN_WINNT,
         },
     };
@@ -74,7 +73,9 @@ mod os {
     fn check(code: u32) -> Result<(), String> {
         match code {
             0 => Ok(()),
-            _ => Err(format!("Windows refused the Kill Switch rules (0x{code:08x}).")),
+            _ => Err(format!(
+                "Windows refused the Kill Switch rules (0x{code:08x})."
+            )),
         }
     }
 
@@ -83,7 +84,13 @@ mod os {
     }
 
     impl Guard {
-        fn add(&self, layer: GUID, weight: u8, permit: bool, matches: &[Match]) -> Result<(), String> {
+        fn add(
+            &self,
+            layer: GUID,
+            weight: u8,
+            permit: bool,
+            matches: &[Match],
+        ) -> Result<(), String> {
             // Addresses are passed by pointer, so they have to stay put until the call.
             let mut v4 = Vec::with_capacity(matches.len());
             let mut v6 = Vec::with_capacity(matches.len());
@@ -153,7 +160,11 @@ mod os {
             filter.displayData.name = name.as_mut_ptr();
             filter.weight.r#type = FWP_UINT8;
             filter.weight.Anonymous.uint8 = weight;
-            filter.action.r#type = if permit { FWP_ACTION_PERMIT } else { FWP_ACTION_BLOCK };
+            filter.action.r#type = if permit {
+                FWP_ACTION_PERMIT
+            } else {
+                FWP_ACTION_BLOCK
+            };
             check(unsafe { FwpmFilterAdd0(self.0, &filter, null_mut(), null_mut()) })
         }
 
@@ -174,7 +185,11 @@ mod os {
                 permit(TRUSTED, &[Match::Protocol(17), Match::RemotePort(dhcp)])?;
                 permit(
                     TRUSTED,
-                    &[if ipv4 { Match::Local4(TUNNEL_V4) } else { Match::Local6(TUNNEL_V6) }],
+                    &[if ipv4 {
+                        Match::Local4(TUNNEL_V4)
+                    } else {
+                        Match::Local6(TUNNEL_V6)
+                    }],
                 )?;
                 // A router on the local network would pass lookups on to the provider.
                 for port in [53, 853] {
@@ -302,7 +317,9 @@ table inet kadooberry_lock {{
         let found = Command::new("nft").arg("--version").output();
         // Users without root often lack sbin in PATH, while the app gets it when it runs as root.
         if found.is_ok_and(|out| out.status.success())
-            || ["/usr/sbin/nft", "/sbin/nft"].iter().any(|p| Path::new(p).exists())
+            || ["/usr/sbin/nft", "/sbin/nft"]
+                .iter()
+                .any(|p| Path::new(p).exists())
         {
             Ok(())
         } else {

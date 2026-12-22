@@ -184,7 +184,8 @@ class AppState(context: Context) {
             p.optJSONArray("dnsServers")?.let { settings.updateDnsServers(ir.kasra.kasrang.data.DnsServer.list(it)) }
             if (p.has("ipv6")) settings.updateIpv6(p.getBoolean("ipv6"))
             if (p.has("blockQuic")) settings.updateBlockQuic(p.getBoolean("blockQuic"))
-            if (p.has("verbose")) settings.updateVerboseLog(p.getBoolean("verbose"))
+            if (p.has("logLevel")) settings.updateLogLevel(LogLevel.of(p.getString("logLevel")))
+            else if (p.has("verbose")) settings.updateLogLevel(if (p.getBoolean("verbose")) LogLevel.DEBUG else LogLevel.WARNING)
             if (p.has("autoConnect")) settings.updateConnectAutomatically(p.getBoolean("autoConnect"))
             if (p.has("timer")) settings.updateTimer(p.getInt("timer"))
             if (p.has("pingUrl")) settings.updatePingUrl(p.getString("pingUrl"))
@@ -260,7 +261,7 @@ class AppState(context: Context) {
             val added = addServers(parsed.servers)
             added to null
         } catch (e: Exception) {
-            LogBus.add("Import failed: ${e.message}")
+            LogBus.error("Import failed: ${e.message}")
             0 to (e.message ?: "Import failed")
         }
     }
@@ -275,7 +276,7 @@ class AppState(context: Context) {
                 LogBus.add("Subscription ${sub.name} updated: ${parsed.servers.size} servers")
                 parsed.servers.size to null
             } catch (e: Exception) {
-                LogBus.add("Subscription update failed (${sub.name}): ${e.message}")
+                LogBus.error("Subscription update failed (${sub.name}): ${e.message}")
                 0 to (e.message ?: "Update failed")
             }
         }

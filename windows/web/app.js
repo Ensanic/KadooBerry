@@ -221,6 +221,7 @@ function render() {
   for(const id of ["tunProxy","tunLan","localLan"]) $(id).checked=!!prefs[id];
   $("save-proxy-port").textContent=isLive() && proxyOn ? "Save port and reconnect" : "Save port";
   renderDashboard();
+  renderAddress();
   renderPresence();
   $("port").value = prefs.port;
   updateHttpPort();
@@ -228,8 +229,9 @@ function render() {
   $("method").value=prefs.urlTest?"url":"tcp";
   $("latency-label").textContent=prefs.urlTest?"URL latency":"TCP latency";
   $("url").value=prefs.pingUrl;
-  for(const key of ["ipv6","blockQuic","verbose","autoConnect","login","tray","killSwitch","autoReconnect"]) $(key).checked=prefs[key];
+  for(const key of ["ipv6","blockQuic","autoConnect","login","tray","killSwitch","autoReconnect"]) $(key).checked=prefs[key];
   $("timer").value=prefs.timer;
+  $("logLevel").value=prefs.logLevel;
   $("save-port").textContent = isLive() ? "Save and reconnect" : "Save";
   if (page === "servers") listServers();
   if (page === "log") activityView();
@@ -468,7 +470,7 @@ $("port-form").onsubmit=async e=>{
   e.preventDefault();
   if(await configure({dns:$("dns").value.trim(),
     urlTest:$("method").value==="url",pingUrl:$("url").value.trim(),
-    ipv6:$("ipv6").checked,verbose:$("verbose").checked,blockQuic:$("blockQuic").checked})) {
+    ipv6:$("ipv6").checked,logLevel:$("logLevel").value,blockQuic:$("blockQuic").checked})) {
     delays.clear();notice("Network settings saved");
   }
 };
@@ -666,10 +668,40 @@ $("save-rules").onclick=async()=>{
   }
 };
 
+const levels=["error","warning","info","debug"];
+let logEntries=[];
 async function readLog(clear) {
-  try { $("lines").textContent=(await call("log",{clear})).join("\n")||"No log entries yet."; }
+  try { logEntries=await call("log",{clear}); showLog(); }
   catch(e) { notice(String(e)); }
 }
+function filteredLog() {
+  const least=levels.indexOf($("log-filter").value), source=$("log-source").value;
+  const query=$("log-search").value.toLowerCase().trim();
+  return logEntries.filter(e=>levels.indexOf(e.level)<=least && (!source||e.source===source) &&
+    e.text.toLowerCase().includes(query));
+}
+const logTime=entry=>new Date(entry.tsMs).toLocaleTimeString("en-GB");
+function showLog() {
+  const visible=filteredLog(), box=$("lines");
+  const follow=box.scrollTop+box.clientHeight>=box.scrollHeight-20;
+  box.replaceChildren(...visible.map(entry=>{
+    const row=node("div","line level-"+entry.level);
+    row.append(node("time","",logTime(entry)),node("b","",entry.level),node("span","",entry.text));
+    return row;
+  }));
+  if(!visible.length) box.append(node("p","note",logEntries.length?"No entries match these filters":"No log entries yet"));
+  if(follow) box.scrollTop=box.scrollHeight;
+  $("log-count").textContent=visible.length+" of "+logEntries.length+" entries";
+  $("copy-log").disabled=!visible.length;
+}
+for(const id of ["log-filter","log-source"]) $(id).onchange=showLog;
+$("log-search").oninput=showLog;
+$("copy-log").onclick=async()=>{
+  try {
+    await navigator.clipboard.writeText(filteredLog().map(e=>logTime(e)+" ["+e.level+"] "+e.text).join("\n"));
+    notice("Log copied");
+  } catch {notice("Clipboard unavailable");}
+};
 $("refresh-log").onclick=()=>activityView();
 $("clear-log").onclick=()=>activityView(true);
 

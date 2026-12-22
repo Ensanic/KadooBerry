@@ -2,6 +2,7 @@
 use crate::{
     engine::{self, Probe},
     killswitch,
+    logs::Level,
     recovery::{Health, Recovery},
     storage, system, Desktop,
 };
@@ -37,7 +38,7 @@ impl Desktop {
     /// Start without someone at the screen, such as at sign-in before the network is up.
     pub fn start_unattended(&mut self) {
         if let Err(error) = self.start() {
-            self.engine.record(error);
+            self.engine.report(Level::Error, error);
             if self.profile.preferences.auto_reconnect && self.profile.current().is_ok() {
                 self.recovery = Some(Recovery::new(Instant::now(), false));
                 self.engine.recovering = true;
@@ -131,9 +132,13 @@ impl Desktop {
 
     pub fn session_status(&mut self) -> Value {
         let mut value = self.engine.status();
-        let cut_off = value["phase"] != "Connected" && self.lock.is_some();
-        value["blocked"] = json!(cut_off || self.engine.holds_proxy());
+        value["blocked"] = json!(value["phase"] != "Connected" && self.holding_back());
         value
+    }
+
+    /// Whether Kill Switch protects this session, by the firewall or the system proxy.
+    pub fn holding_back(&self) -> bool {
+        self.lock.is_some() || self.engine.holds_proxy()
     }
 
     /// Runs every second. Returns a connection check to carry out without holding the session.
@@ -187,7 +192,8 @@ impl Desktop {
     }
 
     fn lost(&mut self, now: Instant, reason: &str) {
-        self.engine.record(format!("Connection lost: {reason}"));
+        self.engine
+            .report(Level::Warning, format!("Connection lost: {reason}"));
         self.record_timeline("error", &format!("Connection lost. {reason}."));
         if self.can_recover() {
             self.recovery = Some(Recovery::new(now, self.health.proven()));
@@ -212,14 +218,15 @@ impl Desktop {
         if recovery.other_server(reconnect) && self.failover() {
             self.next_server();
         }
-        self.engine.record(format!("Reconnecting, attempt {}", attempt + 1));
+        self.engine
+            .record(format!("Reconnecting, attempt {}", attempt + 1));
         // Every few attempts, check whether the server has moved to another address.
         let result = self.open(attempt % 4 == 3);
         self.engine.ends_at = ends_at;
         self.engine.recovering = true;
         match result {
             Err(error) => {
-                self.engine.record(error);
+                self.engine.report(Level::Error, error);
                 self.attempt_failed(now);
                 None
             }
@@ -257,7 +264,8 @@ impl Desktop {
             self.recovery = None;
             self.live = false;
             self.engine.fail();
-            self.engine.record("No server could be reached".into());
+            self.engine
+                .report(Level::Error, "No server could be reached".into());
         }
     }
 

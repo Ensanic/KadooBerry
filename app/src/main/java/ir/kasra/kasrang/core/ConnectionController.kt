@@ -69,7 +69,7 @@ object ConnectionController {
             app.state.select(server)
             if (session === before) session = Session(phase, server, mode)
         } catch (e: RuntimeException) {
-            LogBus.add("Start failed: ${e.message}")
+            LogBus.error("Start failed: ${e.message}")
             if (!before.active) session = Session(Phase.Failed)
         }
         return null

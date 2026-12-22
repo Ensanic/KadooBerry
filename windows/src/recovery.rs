@@ -127,7 +127,10 @@ mod tests {
         assert!(!health.due(at(4), 0, 0));
         assert!(health.due(at(5), 0, 0));
         for _ in 0..5 {
-            assert!(!health.result(at(6), false), "The test address may be blocked");
+            assert!(
+                !health.result(at(6), false),
+                "The test address may be blocked"
+            );
         }
         assert!(health.due(at(35), 0, 0));
         assert!(!health.result(at(36), true));

@@ -458,7 +458,7 @@ object PortableBackup {
         val prefsObj = JSONObject().apply {
             put("dnsServers", JSONArray().also { a -> s.dnsServers.forEach { a.put(it.toJson()) } })
             put("dns", s.dnsServer); put("ipv6", s.ipv6); put("blockQuic", s.blockQuic)
-            put("verbose", s.verboseLog); put("autoConnect", s.connectAutomatically)
+            put("logLevel", s.logLevel.id); put("autoConnect", s.connectAutomatically)
             put("timer", s.timerMinutes); put("pingUrl", s.pingUrl)
             put("tun", s.mode == ConnMode.TUN); put("port", s.proxyPort)
             put("ultraLowUsage", s.ultraLowUsage); put("autoFailover", s.autoFailover)

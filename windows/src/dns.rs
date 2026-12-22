@@ -193,9 +193,9 @@ pub fn config(dns: &DnsServer, windows: bool) -> Value {
     })
 }
 
-/// A query for the IPv4 address of example.com.
-fn query(id: u16) -> Vec<u8> {
-    query_for(id, "example.com", A).unwrap()
+/// A query for the IPv4 address of a host name.
+pub fn query(id: u16, name: &str) -> Vec<u8> {
+    query_for(id, name, A).expect("a valid host name")
 }
 
 const A: u16 = 1;
@@ -252,7 +252,11 @@ fn addresses_in(reply: &[u8]) -> Option<Vec<IpAddr>> {
 /// Look a name up without the system's resolver, which the Kill Switch holds back.
 pub fn lookup(host: &str, servers: &[String]) -> Vec<IpAddr> {
     let ask = |server: IpAddr, kind: u16| -> Option<Vec<IpAddr>> {
-        let bind = if server.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
+        let bind = if server.is_ipv4() {
+            "0.0.0.0:0"
+        } else {
+            "[::]:0"
+        };
         let socket = UdpSocket::bind(bind).ok()?;
         #[cfg(not(target_os = "windows"))]
         {
@@ -318,7 +322,7 @@ pub fn responds(address: &str) -> bool {
         socket.connect(SocketAddr::new(ip, 53))?;
         socket.set_read_timeout(Some(Duration::from_millis(1500)))?;
         let id = query_id();
-        socket.send(&query(id))?;
+        socket.send(&query(id, "example.com"))?;
         let mut reply = [0; 1500];
         let size = socket.recv(&mut reply)?;
         Ok(answered(id, &reply[..size]))
@@ -343,7 +347,7 @@ pub fn responds_through(socks_port: u16) -> Result<u64, String> {
             return Ok(None);
         }
         let id = query_id();
-        let packet = query(id);
+        let packet = query(id, "example.com");
         let start = Instant::now();
         stream.write_all(&(packet.len() as u16).to_be_bytes())?;
         stream.write_all(&packet)?;
@@ -477,7 +481,7 @@ mod tests {
 
     #[test]
     fn replies_must_match_and_contain_an_answer() {
-        let mut reply = query(7);
+        let mut reply = query(7, "example.com");
         assert!(!answered(7, &reply));
         reply[2] = 0x81;
         reply[7] = 1;
