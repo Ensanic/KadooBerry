@@ -1,5 +1,7 @@
 package ir.kasra.kasrang
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Bitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -8,9 +10,12 @@ import ir.kasra.kasrang.core.Phase
 import ir.kasra.kasrang.core.Session
 import ir.kasra.kasrang.data.ConnMode
 import ir.kasra.kasrang.data.ServerConfig
+import ir.kasra.kasrang.data.Subscription
+import ir.kasra.kasrang.data.SubscriptionUsage
 import ir.kasra.kasrang.data.ThemeMode
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -95,6 +100,53 @@ class ScreenTest {
                 listOf(server.name, server.protocol, server.address, server.port))
             assertEquals("user" to "p@ss:+w", ir.kasra.kasrang.core.ServerTools.accountOf(server))
         }
+    }
+
+    @Test fun subscriptionsShowUsageAndSortByPing() {
+        val day = 86_400_000L
+        val gb = 1L shl 30
+        val now = System.currentTimeMillis()
+        compose.runOnIdle {
+            state.servers.addAll(listOf(first, second, testServer("Helsinki")))
+            first.pingError = true
+            second.pingMs = 80
+            state.subscriptions.add(Subscription("Pro", "https://example.com/sub/a", now,
+                SubscriptionUsage(46 * gb, 50 * gb, now + 2 * day + 1000)))
+            state.subscriptions.add(Subscription("Family", "https://example.com/sub/b", now,
+                SubscriptionUsage(12 * gb, 100 * gb, now + 23 * day + 1000)))
+        }
+        compose.onNodeWithText("Expires in 3 days · 4.0 GB left of 50.0 GB").assertIsDisplayed()
+        capture("subscription-warning")
+        compose.onNodeWithText("Pro").performClick()
+        compose.onNodeWithText("88.0 GB left of 100.0 GB").assertIsDisplayed()
+        compose.onNodeWithText("Sort by ping").performScrollTo().performClick()
+        fun top(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().positionInRoot.y
+        assertTrue(top("Frankfurt") < top("Helsinki"))
+        assertTrue(top("Helsinki") < top("Amsterdam"))
+        capture("subscriptions")
+    }
+
+    @Test fun offersCopiedConfiguration() {
+        compose.runOnIdle {
+            state.settings.updateEncryptServers(false)
+            compose.activity.getSystemService(ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newPlainText("", "socks5://192.0.2.1:1080#Copied"))
+            compose.activity.onWindowFocusChanged(true)
+        }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Server link copied").fetchSemanticsNodes().isNotEmpty() }
+        capture("copied")
+        compose.onNodeWithText("Import now").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Import now").fetchSemanticsNodes().isEmpty() }
+        compose.runOnIdle { assertEquals("Copied", state.servers.single().name) }
+    }
+
+    @Test fun scannerWorksWithoutCameraAccess() {
+        compose.onNodeWithText("Import server").performClick()
+        compose.onNodeWithText("Scan QR code").performClick()
+        compose.onNodeWithText("Choose a picture").assertIsDisplayed()
+        capture("scanner")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onNodeWithText("Import servers").assertIsDisplayed()
     }
 
     @Test fun about() {

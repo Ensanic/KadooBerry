@@ -1,10 +1,105 @@
 use crate::profile::{self, Profile, Server};
+use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, io::Read, time::Duration};
+
+/// Traffic and expiry that a provider reports in the `subscription-userinfo` header.
+/// Zero means the provider sets no limit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Usage {
+    pub used_bytes: u64,
+    pub total_bytes: u64,
+    pub expires_at_ms: u64,
+}
+
+impl Usage {
+    pub fn parse(header: &str) -> Option<Self> {
+        let mut usage = Self::default();
+        let mut known = false;
+        for (key, value) in header.split(';').filter_map(|part| part.split_once('=')) {
+            // Some panels write decimals or exponents. Negative values mean unlimited.
+            let Ok(number) = value.trim().parse::<f64>() else {
+                continue;
+            };
+            if !number.is_finite() {
+                continue;
+            }
+            let number = number as u64;
+            match key.trim().to_ascii_lowercase().as_str() {
+                "upload" | "download" => usage.used_bytes = usage.used_bytes.saturating_add(number),
+                "total" => usage.total_bytes = number,
+                // The convention is seconds, but a few panels send milliseconds.
+                "expire" if number > 100_000_000_000 => usage.expires_at_ms = number,
+                "expire" => usage.expires_at_ms = number * 1000,
+                _ => continue,
+            }
+            known = true;
+        }
+        known.then_some(usage)
+    }
+}
+
+const SHARE_LINKS: [&str; 10] = [
+    "vless://",
+    "vmess://",
+    "trojan://",
+    "ss://",
+    "hysteria2://",
+    "hy2://",
+    "wireguard://",
+    "socks://",
+    "socks5://",
+    "socks5h://",
+];
+
+/// Whether copied text is worth offering to import. An ordinary web address is not,
+/// so an HTTPS link must look like a subscription.
+pub fn is_config_link(text: &str) -> bool {
+    let text = text.trim();
+    if text.is_empty() || text.len() > 200_000 {
+        return false;
+    }
+    let lower = text.to_ascii_lowercase();
+    if lower.lines().any(|line| {
+        SHARE_LINKS
+            .iter()
+            .any(|scheme| line.trim().starts_with(scheme))
+    }) {
+        return true;
+    }
+    let Ok(address) = url::Url::parse(text) else {
+        return false;
+    };
+    if text.contains(char::is_whitespace) || !matches!(address.scheme(), "http" | "https") {
+        return false;
+    }
+    if profile::is_http_proxy(text) {
+        return !address.username().is_empty();
+    }
+    address.scheme() == "https"
+        && (address.host_str().is_some_and(|h| h.starts_with("sub."))
+            || address.path().to_ascii_lowercase().split('/').any(|part| {
+                part.starts_with("sub")
+                    || matches!(part, "clash" | "v2ray" | "singbox" | "sing-box")
+            }))
+}
+
+/// True when importing this text again would change nothing.
+pub fn already_imported(text: &str, target: &Profile) -> bool {
+    let text = text.trim();
+    target.subscriptions.values().any(|url| url == text)
+        || profile::parse(text).is_ok_and(|servers| {
+            servers
+                .iter()
+                .all(|new| target.servers.iter().any(|s| s.outbound == new.outbound))
+        })
+}
 
 pub struct Import {
     pub group: String,
     url: Option<String>,
     servers: Vec<Server>,
+    usage: Option<Usage>,
 }
 
 pub fn prepare(source: &str, group: &str) -> Result<Import, String> {
@@ -14,6 +109,7 @@ pub fn prepare(source: &str, group: &str) -> Result<Import, String> {
         return Err("Group names must be under 128 characters.".into());
     }
     let mut url = None;
+    let mut usage = None;
     let mut content = String::new();
     let text = if (source.starts_with("https://") || source.starts_with("http://"))
         && !source.lines().any(profile::is_http_proxy)
@@ -35,6 +131,11 @@ pub fn prepare(source: &str, group: &str) -> Result<Import, String> {
             .send()
             .and_then(|r| r.error_for_status())
             .map_err(|_| "Subscription download failed. Check URL and connectivity.")?;
+        usage = response
+            .headers()
+            .get("subscription-userinfo")
+            .and_then(|value| value.to_str().ok())
+            .and_then(Usage::parse);
         response
             .take(4_000_001)
             .read_to_string(&mut content)
@@ -51,6 +152,7 @@ pub fn prepare(source: &str, group: &str) -> Result<Import, String> {
         group,
         url,
         servers: profile::parse(text)?,
+        usage,
     })
 }
 
@@ -68,6 +170,10 @@ impl Import {
                 return Err("Use a different group name for this subscription.".into());
             }
             target.subscriptions.insert(self.group.clone(), url);
+            match self.usage {
+                Some(usage) => target.usage.insert(self.group.clone(), usage),
+                None => target.usage.remove(&self.group),
+            };
             target.servers.retain(|s| {
                 if s.group != self.group {
                     return true;
@@ -102,5 +208,82 @@ impl Import {
             target.selected = target.servers.first().map(|s| s.id.clone());
         }
         Ok(added)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_provider_usage() {
+        let usage = Usage::parse("upload=10; download=20;total=100; expire=1798761600").unwrap();
+        assert_eq!(
+            usage,
+            Usage {
+                used_bytes: 30,
+                total_bytes: 100,
+                expires_at_ms: 1_798_761_600_000
+            }
+        );
+        // Decimals, milliseconds, empty and negative values all occur in the wild.
+        let odd = Usage::parse("upload=1.5;download=1e3;total=-1;expire=1798761600000").unwrap();
+        assert_eq!((odd.used_bytes, odd.total_bytes), (1001, 0));
+        assert_eq!(odd.expires_at_ms, 1_798_761_600_000);
+        assert_eq!(Usage::parse("upload=0;expire=").unwrap(), Usage::default());
+        assert!(Usage::parse("").is_none());
+        assert!(Usage::parse("hello; expire=").is_none());
+    }
+
+    #[test]
+    fn offers_only_configuration_links() {
+        for link in [
+            "vless://id@example.com:443#a",
+            " VMESS://abc ",
+            "note\ntrojan://p@example.com:443",
+            "socks5://192.0.2.1:1080",
+            "http://user:pass@192.0.2.1:8080",
+            "https://panel.example.com/sub/abc",
+            "https://sub.example.com/x?token=1",
+            "https://example.com/api/v1/client/subscribe?token=1",
+        ] {
+            assert!(is_config_link(link), "{link}");
+        }
+        for other in [
+            "",
+            "hello",
+            "https://example.com/news",
+            "http://localhost:3000",
+            "http://example.com/sub/abc",
+            "see https://example.com/sub/abc",
+            "my password",
+        ] {
+            assert!(!is_config_link(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn keeps_usage_with_its_subscription() {
+        let link = "socks5://192.0.2.1:1080#one";
+        let import = |usage| Import {
+            group: "feed".into(),
+            url: Some("https://example.com/sub/a".into()),
+            servers: profile::parse(link).unwrap(),
+            usage,
+        };
+        let mut target = Profile::default();
+        assert!(!already_imported(link, &target));
+        let usage = Usage {
+            used_bytes: 1,
+            total_bytes: 2,
+            expires_at_ms: 3,
+        };
+        import(Some(usage)).apply(&mut target).unwrap();
+        assert_eq!(target.usage["feed"], usage);
+        assert!(already_imported(link, &target));
+        assert!(already_imported("https://example.com/sub/a", &target));
+        // A provider that stops reporting must not leave stale numbers behind.
+        import(None).apply(&mut target).unwrap();
+        assert!(target.usage.is_empty());
     }
 }

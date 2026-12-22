@@ -76,6 +76,10 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.google.zxing:core:3.5.3")
+    val camera = "1.4.1"
+    implementation("androidx.camera:camera-camera2:$camera")
+    implementation("androidx.camera:camera-lifecycle:$camera")
+    implementation("androidx.camera:camera-view:$camera")
     implementation("org.yaml:snakeyaml:2.2")
     // Xray-core via AndroidLibXrayLite (downloaded by scripts/download-core.sh, not committed)
     implementation(files("libs/libv2ray.aar"))

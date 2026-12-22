@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -62,13 +63,20 @@ fun ServersScreen(
         }.toList()
     }
     val filter = group?.takeIf { it in groups }
-    val visible = remember(servers, filter, query, favorites, starred) {
+    val sortByPing = state.settings.sortByPing
+    // Bumped when a test finishes. Rows keep their place while a batch is running.
+    var measured by remember { mutableIntStateOf(0) }
+    val matching = remember(servers, filter, query, favorites, starred) {
         val key = query.trim()
         servers.filter {
             (!starred || it.id in favorites) &&
             (filter == null || it.group == filter) && (key.isEmpty() || it.name.contains(key, true) ||
                 it.address.contains(key, true) || it.protocol.contains(key, true))
         }
+    }
+
+    val visible = remember(matching, sortByPing, measured) {
+        if (!sortByPing) matching else Snapshot.withoutReadObservation { matching.sortedBy(::pingRank) }
     }
 
     suspend fun ping(server: ServerConfig) {
@@ -115,7 +123,7 @@ fun ServersScreen(
                     }
                     if (best != null && !now.busy) onMessage("Fastest • ${best.name} • ${best.pingMs} ms")
                 }
-            } finally { testing = false }
+            } finally { testing = false; measured++ }
         }
     }
 
@@ -139,9 +147,14 @@ fun ServersScreen(
                 ) {
                     item { Chip(t("all"), filter == null && !starred) { group = null; starred = false } }
                     item { Chip("★ Favorites", starred) { starred = !starred } }
+                    item { Chip("Sort by ping", sortByPing) { state.settings.updateSortByPing(!sortByPing) } }
                     if (!state.settings.ultraLowUsage) item { Chip("Find fastest", false) { if (visible.isNotEmpty()) testAll(true) } }
                     items(groups) { name -> Chip(name, name == filter, translate = false) { group = name } }
                 }
+            }
+            items(subscriptions.filter { it.usage != null && (filter == null || it.name == filter) },
+                key = { "usage:${it.name}" }) { sub ->
+                sub.usage?.let { SubscriptionCard(sub.name, it) { group = sub.name; starred = false } }
             }
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -213,7 +226,7 @@ fun ServersScreen(
                         else -> state.select(server)
                     }
                 },
-                onPing = { scope.launch { ping(server) } },
+                onPing = { scope.launch { ping(server); if (!testing) measured++ } },
                 onDelete = {
                     if (active) onMessage("Disconnect before removing the active server")
                     else scope.launch {
@@ -225,6 +238,10 @@ fun ServersScreen(
         }
     }
 }
+
+/** Measured servers first, then untested ones, then those that did not answer. */
+private fun pingRank(server: ServerConfig): Long =
+    server.pingMs ?: if (server.pingError) Long.MAX_VALUE else Long.MAX_VALUE - 1
 
 @Composable
 private fun ServerRow(

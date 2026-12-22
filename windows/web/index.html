@@ -53,6 +53,11 @@
         <button id="install-update" class="primary">Update</button>
         <button id="dismiss-update" class="bare" aria-label="Dismiss this version" title="Dismiss this version"><i data-icon="close"></i></button>
       </div>
+      <div id="copied-notice" class="between" hidden>
+        <span role="status" id="copied-label" class="grow"></span>
+        <button id="import-copied" class="primary">Import</button>
+        <button id="dismiss-copied" class="bare" aria-label="Dismiss" title="Dismiss"><i data-icon="close"></i></button>
+      </div>
       <section id="home">
         <div class="scene">
           <svg class="art" viewBox="0 0 900 304" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -122,6 +127,7 @@
             </div>
           </div>
         </div>
+        <button id="feed-warning" class="feed-warning wide" hidden></button>
         <div id="timed-pause" hidden></div>
         <div class="metrics">
           <div class="metric"><span class="medal"><i data-icon="clock"></i></span><div><span>Session time</span><strong id="elapsed">00:00:00</strong></div></div>
@@ -174,10 +180,12 @@
         <div class="tools filters">
           <select id="group-filter" aria-label="Server group"></select>
           <button class="secondary" id="favorites"><i data-icon="star"></i>Favorites</button>
+          <button class="secondary" id="sort-ping" aria-pressed="false"><i data-icon="signal"></i>Sort by ping</button>
           <button class="secondary" id="fastest"><i data-icon="bolt"></i>Find fastest</button>
           <button class="bare" id="refresh-feed" title="Refresh subscription" aria-label="Refresh subscription" hidden><i data-icon="refresh"></i></button>
           <button class="bare remove" id="remove-feed" title="Delete subscription" aria-label="Delete subscription" hidden><i data-icon="trash"></i></button>
         </div>
+        <div id="feeds" class="feeds" hidden></div>
         <p id="server-count" class="note"></p>
         <div id="server-list" class="list"></div>
       </section>

@@ -11,6 +11,8 @@ import ir.kasra.kasrang.core.Session
 import ir.kasra.kasrang.core.TrafficPoint
 import ir.kasra.kasrang.data.AppLanguage
 import ir.kasra.kasrang.data.ConnMode
+import ir.kasra.kasrang.data.Subscription
+import ir.kasra.kasrang.data.SubscriptionUsage
 import ir.kasra.kasrang.data.ThemeMode
 import org.json.JSONObject
 import org.junit.After
@@ -112,6 +114,35 @@ class LanguageTest {
         compose.onNodeWithText("خانه").performClick()
         compose.onNodeWithText("متصل").assertIsDisplayed()
         capture("fa-connected-light")
+    }
+
+    @Test fun persianSubscriptions() {
+        val day = 86_400_000L
+        val gb = 1L shl 30
+        val now = System.currentTimeMillis()
+        compose.runOnIdle {
+            app.applyLanguage(AppLanguage.FA)
+            app.state.servers.add(testServer("Berlin"))
+            app.state.subscriptions.addAll(listOf(
+                Subscription("Home", "https://example.com/sub/a", now, SubscriptionUsage(46 * gb, 50 * gb, now + 2 * day + 1000)),
+                Subscription("Family", "https://example.com/sub/b", now, SubscriptionUsage(12 * gb, 0, 1_798_761_600_000))))
+        }
+        compose.onNodeWithText("۳ روز تا پایان · \u20664.0 GB\u2069 از \u206650.0 GB\u2069 باقی مانده").assertIsDisplayed()
+        capture("fa-subscription-warning")
+        // The subscription is called "Home", like a screen, and keeps its name.
+        compose.onNodeWithText("Home").performClick()
+        compose.onNodeWithText("\u206612.0 GB\u2069 مصرف شده · حجم نامحدود").assertIsDisplayed()
+        capture("fa-subscriptions")
+        assertEquals("۱۱ دی ۱۴۰۵", Language.date(1_798_804_800_000))
+    }
+
+    @Test fun persianScanner() {
+        compose.runOnIdle { app.applyLanguage(AppLanguage.FA) }
+        compose.onNodeWithText(Language.tr("Import server")).performClick()
+        capture("fa-import")
+        compose.onNodeWithText("اسکن کد QR").performClick()
+        compose.onNodeWithText("انتخاب عکس").assertIsDisplayed()
+        capture("fa-scanner")
     }
 
     @Test fun everySettingHasHelp() {

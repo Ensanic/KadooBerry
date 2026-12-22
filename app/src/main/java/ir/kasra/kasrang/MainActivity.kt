@@ -1,6 +1,7 @@
 package ir.kasra.kasrang
 
 import android.Manifest
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -10,7 +11,9 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import ir.kasra.kasrang.core.UpdateInfo
 import ir.kasra.kasrang.core.downloadUpdate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import android.os.Bundle
 import android.widget.Toast
@@ -43,6 +46,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import ir.kasra.kasrang.core.ConnectionController
 import ir.kasra.kasrang.core.Language
+import ir.kasra.kasrang.core.Parser
 import ir.kasra.kasrang.core.Phase
 import ir.kasra.kasrang.data.ServerConfig
 import ir.kasra.kasrang.service.Notifications
@@ -50,6 +54,8 @@ import ir.kasra.kasrang.ui.*
 
 class MainActivity : ComponentActivity() {
     private var pendingImportText by mutableStateOf<String?>(null)
+    private var copiedConfig by mutableStateOf<String?>(null)
+    private var importingCopied by mutableStateOf(false)
     private var requestedServerId: String? = null
     private var notificationsBlocked = false
 
@@ -166,6 +172,44 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Android lets only the focused app read the clipboard.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) checkClipboard()
+    }
+
+    /** Reads each new clip once, because Android tells the user every time an app reads it. */
+    private fun checkClipboard() {
+        val clipboard = getSystemService(ClipboardManager::class.java) ?: return
+        val about = clipboard.primaryClipDescription ?: return
+        val state = (application as KasraApp).state
+        if (about.timestamp == state.settings.checkedClipMs) return
+        copiedConfig = null
+        state.settings.checkedClipMs = about.timestamp
+        if (!about.hasMimeType("text/*") || about.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return
+        val text = runCatching { clipboard.primaryClip?.getItemAt(0)?.text?.toString() }.getOrNull() ?: return
+        lifecycleScope.launch {
+            val servers = state.servers.toList()
+            val fresh = withContext(Dispatchers.Default) {
+                Parser.isConfigLink(text) && !state.alreadyImported(text, servers)
+            }
+            if (fresh) copiedConfig = text
+        }
+    }
+
+    private fun importCopied() {
+        val text = copiedConfig ?: return
+        if (importingCopied) return
+        importingCopied = true
+        lifecycleScope.launch {
+            try {
+                val (count, error) = (application as KasraApp).state.import(text, "", "")
+                if (error == null) copiedConfig = null
+                toast(error ?: "Imported $count server(s)")
+            } finally { importingCopied = false }
+        }
+    }
+
     fun toast(msg: String) = runOnUiThread { Toast.makeText(this, Language.tr(msg), Toast.LENGTH_SHORT).show() }
 
     private fun connect(server: ServerConfig) {
@@ -225,6 +269,9 @@ class MainActivity : ComponentActivity() {
                             return@Column
                         }
                         UpdateNotice(this@MainActivity, state.settings.ultraLowUsage, downloading, ::installUpdate)
+                        copiedConfig?.let {
+                            CopiedNotice(it, importingCopied, ::importCopied) { copiedConfig = null }
+                        }
                         Box(Modifier.fillMaxWidth().weight(1f)) {
                             screens.SaveableStateProvider(detail?.name ?: tab.name) {
                                 when (detail) {

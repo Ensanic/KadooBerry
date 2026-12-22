@@ -17,11 +17,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +63,33 @@ fun ImportScreen(
     var proxyUser by remember { mutableStateOf("") }
     var proxyPass by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var scanning by rememberSaveable { mutableStateOf(false) }
+
+    fun submit(source: String, url: String) {
+        busy = true
+        scope.launch {
+            val (count, err) = state.import(source, url, group)
+            busy = false
+            if (err != null) onMessage(err)
+            else {
+                onMessage("Imported $count server(s)")
+                onDismiss()
+            }
+        }
+    }
+
+    if (scanning) {
+        QrScanner(onClose = { scanning = false }) { code ->
+            scanning = false
+            manual = false
+            text = code
+            subUrl = ""
+            // Unknown content stays in the field for the user to check.
+            if (Parser.detectHint(code) != null) submit(code, "")
+            else onMessage("This QR code is not a supported configuration")
+        }
+        return
+    }
 
     val fileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -111,6 +140,10 @@ fun ImportScreen(
             Spacer(Modifier.height(10.dp))
             Text(t("proxy_note_${PROXY_TYPES[proxyType]}"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
         } else {
+            ActionButton("Scan QR code", Modifier.fillMaxWidth(), Icons.Filled.QrCodeScanner, enabled = !busy) {
+                scanning = true
+            }
+            Spacer(Modifier.height(16.dp))
             InputField(
                 text, { text = it }, "Server links, YAML or JSON",
                 mono = true, singleLine = false,
@@ -143,16 +176,7 @@ fun ImportScreen(
             val source = if (!manual) text else runCatching {
                 Parser.proxyLink(PROXY_TYPES[proxyType], proxyName, proxyHost, proxyPort.toIntOrNull() ?: 0, proxyUser, proxyPass)
             }.getOrElse { onMessage(it.message ?: "Check the proxy address"); return@ActionButton }
-            busy = true
-            scope.launch {
-                val (count, err) = state.import(source, if (manual) "" else subUrl, group)
-                busy = false
-                if (err != null) onMessage(err)
-                else {
-                    onMessage("Imported $count server(s)")
-                    onDismiss()
-                }
-            }
+            submit(source, if (manual) "" else subUrl)
         }
     }
 }

@@ -2,12 +2,16 @@ package ir.kasra.kasrang.core
 
 import android.content.Context
 import android.content.res.Resources
+import android.icu.text.SimpleDateFormat
+import android.icu.util.ULocale
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import ir.kasra.kasrang.data.AppLanguage
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.DateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -39,6 +43,11 @@ object Language {
 
     /** A count in the app's own text. Ports, addresses and speeds keep Latin digits. */
     fun digits(count: Int): String = if (persian) Book.digits(count.toString()) else count.toString()
+
+    /** A calendar date: Solar Hijri in Persian, the phone's own format otherwise. */
+    fun date(ms: Long): String =
+        if (persian) SimpleDateFormat("d MMMM y", ULocale("fa_IR@calendar=persian")).format(Date(ms))
+        else DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms))
 
     fun country(code: String, name: String): String =
         if (persian) Locale("", code).getDisplayCountry(Locale("fa")).ifEmpty { name } else name

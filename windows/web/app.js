@@ -323,11 +323,28 @@ $("import-form").onsubmit=async e=>{
   if (await change("import",{text:$("import-proxy").disabled ? $("source").value : proxyLink(),group:$("group").value})) $("import-dialog").close();
 };
 
-let favorites=false, batch=false;
+let favorites=false, batch=false, sortByPing=false;
+try { sortByPing=localStorage.getItem("sortByPing")==="1"; } catch {}
+// Kept fixed while a batch test runs, so rows do not jump under the pointer.
+let pingRank=new Map();
+function rankByPing() {
+  if (batch) return;
+  // Measured servers first, then untested ones, then those that did not answer.
+  const cost=s=>{
+    const text=delays.get(s.id);
+    return text==="Timeout"?Infinity:Number.isFinite(parseInt(text,10))?parseInt(text,10):Number.MAX_SAFE_INTEGER;
+  };
+  pingRank=new Map(model.servers.map(s=>[s.id,cost(s)]));
+}
+function byPing(a,b) {
+  const x=pingRank.get(a.id)??Number.MAX_SAFE_INTEGER, y=pingRank.get(b.id)??Number.MAX_SAFE_INTEGER;
+  return x===y?0:x<y?-1:1;
+}
 function matches() {
   const q = $("server-search").value.toLowerCase().trim();
   const group=$("group-filter").value;
-  return model.servers.filter(s=>(!group||group===s.group)&&(!favorites||s.favorite)&&(s.name+" "+detail(s)).toLowerCase().includes(q));
+  const found=model.servers.filter(s=>(!group||group===s.group)&&(!favorites||s.favorite)&&(s.name+" "+detail(s)).toLowerCase().includes(q));
+  return sortByPing?found.sort(byPing):found;
 }
 function listServers() {
   const filter=$("group-filter"), prior=filter.value;
@@ -336,6 +353,9 @@ function listServers() {
   if(groups.has(prior)) filter.value=prior;
   $("refresh-feed").hidden=$("remove-feed").hidden=!model.subscriptions.includes(filter.value);
   $("favorites").setAttribute("aria-pressed",String(favorites));
+  $("sort-ping").setAttribute("aria-pressed",String(sortByPing));
+  renderFeeds(filter.value);
+  rankByPing();
   const visible = matches();
   $("server-count").textContent = visible.length+" server"+(visible.length===1?"":"s");
   const fragment = document.createDocumentFragment();
@@ -369,7 +389,10 @@ function listServers() {
       (server.favorite?"Unfavorite ":"Favorite ")+name,()=>change("favorite",{id}));
     star.setAttribute("aria-pressed",String(Boolean(server.favorite)));
     row.append(select,ms,star);
-    if (!model.preferences.ultraLowUsage) row.append(button("bare","signal","Test "+name,()=>ping(id)));
+    if (!model.preferences.ultraLowUsage) row.append(button("bare","signal","Test "+name,async()=>{
+      await ping(id);
+      if(sortByPing && !batch && page==="servers") listServers();
+    }));
     row.append(button("bare","more","Manage "+name,()=>serverActions(server)));
     fragment.append(row);
   }
@@ -379,6 +402,11 @@ function listServers() {
 $("server-search").oninput=listServers;
 $("group-filter").onchange=listServers;
 $("favorites").onclick=()=>{ favorites=!favorites;listServers(); };
+$("sort-ping").onclick=()=>{
+  sortByPing=!sortByPing;
+  try { localStorage.setItem("sortByPing",sortByPing?"1":"0"); } catch {}
+  listServers();
+};
 $("refresh-feed").onclick=async()=>{
   if(await change("refresh",{group:$("group-filter").value}))notice("Subscription updated");
 };
@@ -832,5 +860,5 @@ document.addEventListener("pointerdown", e=>{
 }
 setupDashboard();
 Promise.all([call("load"),invoke("countries"),i18n.ready]).then(([initial,countries])=>{
-  model=initial;catalog=countries;go("home");showLanguage();watch();setTimeout(autoCheck,3000);
+  model=initial;catalog=countries;go("home");showLanguage();watch();checkClipboard();setTimeout(autoCheck,3000);
 }).catch(e=>{ $("phase").textContent="Startup failed"; $("subtitle").textContent=String(e); });
