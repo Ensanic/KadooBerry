@@ -462,6 +462,7 @@ object PortableBackup {
             put("timer", s.timerMinutes); put("pingUrl", s.pingUrl)
             put("tun", s.mode == ConnMode.TUN); put("port", s.proxyPort)
             put("ultraLowUsage", s.ultraLowUsage); put("autoFailover", s.autoFailover)
+            put("autoReconnect", s.autoReconnect); put("killSwitch", s.killSwitch)
             put("subAutoRefreshHours", s.subAutoRefreshHours)
             put("rules", rulesObj)
         }

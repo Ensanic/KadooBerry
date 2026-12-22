@@ -146,6 +146,12 @@ object CoreManager {
         }
     }
 
+    /** Whether the running session's server still answers. */
+    suspend fun responds(url: String): Boolean = withContext(Dispatchers.IO) {
+        val ctrl = controller ?: return@withContext false
+        runCatching { ctrl.measureDelay(url) >= 0 }.getOrDefault(false)
+    }
+
     @Volatile private var dnsController: CoreController? = null
 
     /** A separate core, so a DNS on its own can run next to the local proxy. */

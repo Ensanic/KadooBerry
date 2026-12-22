@@ -52,6 +52,8 @@ class MainActivity : ComponentActivity() {
     private var requestedServerId: String? = null
     private var notificationsBlocked = false
 
+    private lateinit var appLock: AppLock
+
     private var downloading by mutableStateOf(false)
     private var pendingUpdate: UpdateInfo? = null
 
@@ -130,6 +132,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        appLock = AppLock(this, (application as KasraApp).state.settings)
+        appLock.hidePreview()
         handleImportIntent(intent)
         requestedServerId = savedInstanceState?.getString("requestedServerId")
         setContent { KasraRoot() }
@@ -140,6 +144,17 @@ class MainActivity : ComponentActivity() {
         ) {
             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else autoConnect()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppLockState.returned()
+        appLock.unlock()
+    }
+
+    override fun onStop() {
+        AppLockState.left()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -213,6 +228,10 @@ class MainActivity : ComponentActivity() {
                         Modifier.safeDrawingPadding().imePadding().widthIn(max = 640.dp).fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        if (appLock.locked) {
+                            LockScreen(appLock::unlock)
+                            return@Column
+                        }
                         if (showImport || pendingImportText != null) {
                             ImportScreen(
                                 state = state, initialText = pendingImportText.orEmpty(),
@@ -241,6 +260,7 @@ class MainActivity : ComponentActivity() {
                                             state, onMessage = ::toast,
                                             onLog = { detail = Detail.Log },
                                             onAbout = { detail = Detail.About },
+                                            onAppLock = { appLock.change(it, ::toast) },
                                         )
                                     }
                                 }

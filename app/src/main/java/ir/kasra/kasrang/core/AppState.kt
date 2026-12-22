@@ -194,6 +194,8 @@ class AppState(context: Context) {
             if (p.has("port")) settings.updateProxyPort(p.getInt("port"))
             if (p.has("ultraLowUsage")) settings.updateUltraLowUsage(p.getBoolean("ultraLowUsage"))
             if (p.has("autoFailover")) settings.updateAutoFailover(p.getBoolean("autoFailover"))
+            if (p.has("autoReconnect")) settings.updateAutoReconnect(p.getBoolean("autoReconnect"))
+            if (p.has("killSwitch")) settings.updateKillSwitch(p.getBoolean("killSwitch"))
             if (p.has("subAutoRefreshHours")) {
                 val h = p.getInt("subAutoRefreshHours")
                 if (h in listOf(0, 6, 12, 24)) settings.updateSubAutoRefreshHours(h)
