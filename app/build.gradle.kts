@@ -6,6 +6,9 @@ plugins {
 
 val bundleFlags by tasks.registering(Sync::class) {
     from(rootProject.file("windows/web/flags")) { into("flags") }
+    // The desktop and Android share one set of translations and help texts.
+    from(rootProject.file("windows/web/i18n")) { into("i18n") }
+    from(rootProject.file("licenses")) { into("licenses") }
     from(rootProject.file("LICENSE"))
     into(layout.buildDirectory.dir("generated/flagAssets"))
 }
@@ -21,8 +24,8 @@ android {
         applicationId = "ir.kasra.kasrang"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "1.6.0"
+        versionCode = 14
+        versionName = "2.0.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }

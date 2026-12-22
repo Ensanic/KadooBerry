@@ -1,7 +1,9 @@
 package ir.kasra.kasrang.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -20,8 +22,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.kasra.kasrang.R
+import ir.kasra.kasrang.core.Language
 import ir.kasra.kasrang.data.ThemeMode
 
 val Inter = FontFamily(
@@ -29,6 +33,14 @@ val Inter = FontFamily(
     Font(R.font.inter_medium, FontWeight.Medium),
     Font(R.font.inter_semibold, FontWeight.SemiBold),
     Font(R.font.inter_bold, FontWeight.Bold),
+)
+
+/** Bundled for Persian, under the SIL Open Font License 1.1. */
+val Dastkhat = FontFamily(
+    Font(R.font.dastkhat_regular, FontWeight.Normal),
+    Font(R.font.dastkhat_medium, FontWeight.Medium),
+    Font(R.font.dastkhat_semibold, FontWeight.SemiBold),
+    Font(R.font.dastkhat_bold, FontWeight.Bold),
 )
 
 val JetBrainsMono = FontFamily(
@@ -41,9 +53,9 @@ private fun style(size: Int, weight: FontWeight, line: Int, tracking: Float = 0f
     lineHeight = line.sp, letterSpacing = tracking.sp,
 )
 
-val KasraTypography = Typography(
+private val LatinTypography = Typography(
     displayLarge = style(40, FontWeight.Bold, 44, -1.2f),
-    displayMedium = style(34, FontWeight.Bold, 38, -0.9f),
+    displayMedium = style(30, FontWeight.Bold, 36, -0.8f),
     headlineLarge = style(28, FontWeight.Bold, 33, -0.6f),
     headlineMedium = style(22, FontWeight.SemiBold, 27, -0.4f),
     titleLarge = style(19, FontWeight.SemiBold, 24, -0.3f),
@@ -57,6 +69,29 @@ val KasraTypography = Typography(
     labelSmall = style(11, FontWeight.SemiBold, 14, 0.6f),
 )
 
+/** Persian letters need taller lines, and tracking would break their joins. */
+private fun TextStyle.persian() =
+    copy(fontFamily = Dastkhat, letterSpacing = 0.sp, lineHeight = lineHeight * 1.25f)
+
+private val PersianTypography = LatinTypography.run {
+    Typography(
+        displayLarge.persian(), displayMedium.persian(), displaySmall.persian(),
+        headlineLarge.persian(), headlineMedium.persian(), headlineSmall.persian(),
+        titleLarge.persian(), titleMedium.persian(), titleSmall.persian(),
+        bodyLarge.persian(), bodyMedium.persian(), bodySmall.persian(),
+        labelLarge.persian(), labelMedium.persian(), labelSmall.persian(),
+    )
+}
+
+val KasraTypography: Typography get() = if (Language.persian) PersianTypography else LatinTypography
+
+/** One scale for corners, shared by every screen. */
+object Corners {
+    val control = RoundedCornerShape(12.dp)
+    val card = RoundedCornerShape(20.dp)
+    val hero = RoundedCornerShape(24.dp)
+}
+
 @Immutable
 data class Palette(
     val accent: Color,
@@ -67,19 +102,22 @@ data class Palette(
     val faint: Color,
     val dark: Boolean,
 ) {
-    val onAccent = if (dark) Color(0xFF14132C) else Color.White
-    val hairline = if (dark) Color(0xFF363743) else Color(0xFFE2E3EB)
-    val fieldFill = if (dark) Color(0xFF292A35) else Color(0xFFEDEEF5)
+    val onAccent = if (dark) Color(0xFF17143F) else Color.White
+    val hairline = if (dark) Color(0xFF282C46) else Color(0xFFE4E6F0)
+    val fieldFill = if (dark) Color(0xFF1E2239) else Color(0xFFEDEFF7)
+    /** What stands out from a [fieldFill], such as the chosen segment. */
+    val raised = if (dark) Color(0xFF343A5C) else Color.White
     val tonal = lerp(card, accent, if (dark) .20f else .11f)
-    val danger = if (dark) Color(0xFFFFA3A3) else Color(0xFFB72839)
-    val warning = if (dark) Color(0xFFFFCB91) else Color(0xFF904900)
-    val success = if (dark) Color(0xFF63DDB7) else Color(0xFF007551)
+    val danger = if (dark) Color(0xFFFF9EAA) else Color(0xFFBC2A4A)
+    val warning = if (dark) Color(0xFFFFC46B) else Color(0xFF945800)
+    val success = if (dark) Color(0xFF5FE0BF) else Color(0xFF087659)
 }
 
 val LocalPalette = compositionLocalOf<Palette> { error("Missing KasraTheme") }
 
 fun Modifier.panel(p: Palette, shape: Shape, tint: Color? = null) =
     clip(shape).background(if (tint == null) p.card else p.tonal)
+        .border(1.dp, if (tint == null) p.hairline else tint.copy(alpha = .45f), shape)
 
 @Composable
 fun KasraTheme(themeMode: ThemeMode, content: @Composable () -> Unit) {
@@ -91,11 +129,11 @@ fun KasraTheme(themeMode: ThemeMode, content: @Composable () -> Unit) {
     val accent = if (dark) Color(0xFFC7ADFF) else Color(0xFF7040CF)
     val palette = remember(dark) {
         if (dark) Palette(
-            accent, Color(0xFF101116), Color(0xFF1D1E26), Color(0xFFF7F7FC),
-            Color(0xFFC0C1CE), Color(0xFFA4A6B8), true,
+            accent, Color(0xFF0B0D19), Color(0xFF141728), Color(0xFFEEF0FF),
+            Color(0xFFB1B5D0), Color(0xFF9498B6), true,
         ) else Palette(
-            accent, Color(0xFFF6F7FB), Color.White, Color(0xFF171827),
-            Color(0xFF505264), Color(0xFF62667B), false,
+            accent, Color(0xFFF3F4FA), Color.White, Color(0xFF13152E),
+            Color(0xFF52567A), Color(0xFF666A88), false,
         )
     }
     val scheme = remember(palette) {
@@ -106,7 +144,7 @@ fun KasraTheme(themeMode: ThemeMode, content: @Composable () -> Unit) {
             background = palette.background, onBackground = palette.text,
             surface = palette.card, onSurface = palette.text, surfaceContainer = palette.card,
             surfaceContainerHigh = palette.card, onSurfaceVariant = palette.muted,
-            outlineVariant = palette.hairline, error = palette.danger,
+            outline = lerp(palette.hairline, palette.faint, .35f), outlineVariant = palette.hairline, error = palette.danger,
         )
     }
     CompositionLocalProvider(LocalPalette provides palette) {

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import ir.kasra.kasrang.core.ConnectionController
+import ir.kasra.kasrang.core.Language
 import ir.kasra.kasrang.core.Phase
 import ir.kasra.kasrang.data.ServerConfig
 import ir.kasra.kasrang.service.Notifications
@@ -165,7 +166,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    fun toast(msg: String) = runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+    fun toast(msg: String) = runOnUiThread { Toast.makeText(this, Language.tr(msg), Toast.LENGTH_SHORT).show() }
 
     private fun connect(server: ServerConfig) {
         val state = (application as KasraApp).state
@@ -207,7 +208,9 @@ class MainActivity : ComponentActivity() {
                 controller.isAppearanceLightStatusBars = !dark
                 controller.isAppearanceLightNavigationBars = !dark
             }
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides if (Language.persian) LayoutDirection.Rtl else LayoutDirection.Ltr
+            ) {
                 Box(Modifier.fillMaxSize().background(LocalPalette.current.background), contentAlignment = Alignment.TopCenter) {
                     Column(
                         Modifier.safeDrawingPadding().imePadding().widthIn(max = 640.dp).fillMaxSize(),

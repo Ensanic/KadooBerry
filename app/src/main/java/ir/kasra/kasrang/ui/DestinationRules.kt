@@ -7,8 +7,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -18,9 +16,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import ir.kasra.kasrang.core.Country
 import ir.kasra.kasrang.core.IpRules
+import ir.kasra.kasrang.core.Language
 import ir.kasra.kasrang.data.Settings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 @Composable
 internal fun DestinationRules(settings: Settings) {
@@ -38,7 +38,7 @@ internal fun DestinationRules(settings: Settings) {
     val matches = remember(countries, query) {
         val key = query.trim()
         countries.orEmpty().filter {
-            it.name.contains(key, ignoreCase = true) || it.code.equals(key, ignoreCase = true)
+            it.name.contains(key, ignoreCase = true) || Language.country(it.code, it.name).contains(key) || it.code.equals(key, ignoreCase = true)
         }
     }
 
@@ -49,7 +49,7 @@ internal fun DestinationRules(settings: Settings) {
             Column(Modifier.padding(horizontal = 20.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Bypass the VPN", style = KasraTypography.titleLarge, color = p.text)
+                        SettingTitle("Bypass the VPN", style = KasraTypography.titleLarge)
                         Spacer(Modifier.height(4.dp))
                         Text(
                             if (settings.ipRulesEnabled)
@@ -59,10 +59,7 @@ internal fun DestinationRules(settings: Settings) {
                         )
                     }
                     Spacer(Modifier.width(12.dp))
-                    Switch(
-                        checked = settings.ipRulesEnabled,
-                        onCheckedChange = { settings.updateIpRulesEnabled(it) },
-                    )
+                    KasraSwitch(settings.ipRulesEnabled) { settings.updateIpRulesEnabled(it) }
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -125,8 +122,8 @@ internal fun DestinationRules(settings: Settings) {
                 }
                 Spacer(Modifier.width(6.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(country.name, color = p.text, style = KasraTypography.titleMedium)
-                    Text("%,d ranges".format(country.prefixes), color = p.muted,
+                    Text(Language.country(country.code, country.name), color = p.text, style = KasraTypography.titleMedium)
+                    Text(String.format(Locale.US, "%,d ranges", country.prefixes), color = p.muted,
                         style = KasraTypography.bodySmall)
                 }
                 Checkbox(checked, onCheckedChange = null)

@@ -113,7 +113,7 @@ class ScreenTest {
         compose.onNodeWithText("Accent color").assertDoesNotExist()
         compose.onNodeWithText("Dark").performClick().assertIsSelected()
         capture("settings-dark")
-        compose.onNodeWithText("System").performClick().assertIsSelected()
+        compose.onAllNodesWithText("System")[0].performClick().assertIsSelected()
         compose.onNodeWithText("Light").performClick().assertIsSelected()
         compose.onNodeWithText("Start & stop").performClick()
         compose.onNodeWithText("15 min").performClick()

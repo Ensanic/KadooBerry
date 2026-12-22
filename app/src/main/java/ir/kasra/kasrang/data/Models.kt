@@ -104,3 +104,4 @@ enum class ConnMode { TUN, LOCAL_PROXY }
 enum class SplitMode { OFF, ONLY_LISTED, SKIP_LISTED }
 enum class PingMethod { URL_TEST, REAL_DELAY }
 enum class ThemeMode { DEFAULT, LIGHT, DARK }
+enum class AppLanguage { SYSTEM, EN, FA }

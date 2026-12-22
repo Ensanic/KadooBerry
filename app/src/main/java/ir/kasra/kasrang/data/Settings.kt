@@ -41,6 +41,8 @@ class Settings(context: Context) {
 
     var theme by mutableStateOf(ThemeMode.valueOf(prefs.getString("theme", "DEFAULT")!!))
         private set
+    var language by mutableStateOf(AppLanguage.valueOf(prefs.getString("language", "SYSTEM")!!))
+        private set
     var pingMethod by mutableStateOf(PingMethod.valueOf(prefs.getString("pingMethod", "URL_TEST")!!))
         private set
     var pingUrl by mutableStateOf(prefs.getString("pingUrl", "https://www.gstatic.com/generate_204")!!)
@@ -143,6 +145,7 @@ class Settings(context: Context) {
         }
 
     fun updateTheme(v: ThemeMode) { theme = v; prefs.edit().putString("theme", v.name).apply() }
+    fun updateLanguage(v: AppLanguage) { language = v; prefs.edit().putString("language", v.name).apply() }
     fun updatePingMethod(v: PingMethod) { pingMethod = v; prefs.edit().putString("pingMethod", v.name).apply() }
     fun updatePingUrl(v: String) { pingUrl = v; prefs.edit().putString("pingUrl", v).apply() }
     fun updateProxyPort(v: Int) { proxyPort = v; prefs.edit().putInt("proxyPort", v).apply() }

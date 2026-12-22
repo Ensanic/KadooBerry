@@ -3,7 +3,10 @@ package ir.kasra.kasrang
 import android.app.Application
 import androidx.compose.runtime.snapshotFlow
 import ir.kasra.kasrang.service.KasraWidgetProvider
+import android.content.res.Configuration
 import ir.kasra.kasrang.core.AppState
+import ir.kasra.kasrang.core.Language
+import ir.kasra.kasrang.data.AppLanguage
 import ir.kasra.kasrang.service.Notifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +22,7 @@ class KasraApp : Application() {
     override fun onCreate() {
         super.onCreate()
         state = AppState(this)
+        Language.load(this, state.settings.language)
         Notifications.ensureChannel(this)
         if (state.settings.pinnedNotification &&
             !ir.kasra.kasrang.core.ConnectionController.session.active
@@ -36,5 +40,21 @@ class KasraApp : Application() {
                 delay(3_600_000L)
             }
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyLanguage(state.settings.language)
+    }
+
+    /** Also renames what lives outside the app's own window. */
+    fun applyLanguage(choice: AppLanguage) {
+        val before = Language.persian
+        state.settings.updateLanguage(choice)
+        Language.load(this, choice)
+        if (before == Language.persian) return
+        Notifications.ensureChannel(this)
+        Notifications.restoreControls(this)
+        KasraWidgetProvider.updateAll(this)
     }
 }

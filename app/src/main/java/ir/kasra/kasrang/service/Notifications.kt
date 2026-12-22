@@ -16,6 +16,7 @@ import ir.kasra.kasrang.MainActivity
 import ir.kasra.kasrang.R
 import ir.kasra.kasrang.core.ConnectionController
 import ir.kasra.kasrang.core.DnsController
+import ir.kasra.kasrang.core.Language.tr
 import ir.kasra.kasrang.core.Phase
 import ir.kasra.kasrang.core.Session
 import ir.kasra.kasrang.data.ConnMode
@@ -29,15 +30,13 @@ object Notifications {
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
     fun ensureChannel(context: Context) {
-        val nm = manager(context)
-        if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Connection", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Connection status and controls"
-                    setShowBadge(false)
-                }
-            )
-        }
+        // Creating it again only refreshes the name, so it follows the app's language.
+        manager(context).createNotificationChannel(
+            NotificationChannel(CHANNEL, tr("Connection"), NotificationManager.IMPORTANCE_LOW).apply {
+                description = tr("Connection status and controls")
+                setShowBadge(false)
+            }
+        )
     }
 
     fun enabled(context: Context): Boolean {
@@ -74,11 +73,11 @@ object Notifications {
         val label = if (mode == ConnMode.TUN) "VPN" else "Local proxy"
         val builder = base(context)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setContentTitle("$label · ${session.phase.title}")
+            .setContentTitle(tr("$label · ${session.phase.title}"))
             .setContentText(session.server?.name)
         fun action(title: String, command: String) {
             val intent = ConnectionController.command(context, mode, command)
-            builder.addAction(0, title, PendingIntent.getService(context, 1, intent, PendingIntent.FLAG_IMMUTABLE))
+            builder.addAction(0, tr(title), PendingIntent.getService(context, 1, intent, PendingIntent.FLAG_IMMUTABLE))
         }
         when (session.phase) {
             Phase.Connected -> {
@@ -104,8 +103,8 @@ object Notifications {
             DnsController.command(service, DnsController.STOP), PendingIntent.FLAG_IMMUTABLE)
         val notification = base(service)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setContentTitle("DNS without VPN").setContentText(name)
-            .addAction(0, "Disconnect", stop).build()
+            .setContentTitle(tr("DNS without VPN")).setContentText(name)
+            .addAction(0, tr("Disconnect"), stop).build()
         if (Build.VERSION.SDK_INT >= 34) {
             service.startForeground(ID_DNS, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else service.startForeground(ID_DNS, notification)
@@ -127,8 +126,8 @@ object Notifications {
             context, 2, ConnectionController.command(context, mode, ConnectionController.CONNECT),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = base(context).setContentTitle("Disconnected")
-            .addAction(0, if (needsApp) "Open app" else "Connect", connect).build()
+        val notification = base(context).setContentTitle(tr("Disconnected"))
+            .addAction(0, tr(if (needsApp) "Open app" else "Connect"), connect).build()
         manager(context).notify(ID_PINNED, notification)
     }
 

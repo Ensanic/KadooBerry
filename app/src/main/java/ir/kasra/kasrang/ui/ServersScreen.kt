@@ -140,7 +140,7 @@ fun ServersScreen(
                     item { Chip(t("all"), filter == null && !starred) { group = null; starred = false } }
                     item { Chip("★ Favorites", starred) { starred = !starred } }
                     if (!state.settings.ultraLowUsage) item { Chip("Find fastest", false) { if (visible.isNotEmpty()) testAll(true) } }
-                    items(groups) { name -> Chip(name, name == filter) { group = name } }
+                    items(groups) { name -> Chip(name, name == filter, translate = false) { group = name } }
                 }
             }
             item {
@@ -243,7 +243,7 @@ private fun ServerRow(
     val p = LocalPalette.current
     Row(
         Modifier.padding(horizontal = 16.dp).fillMaxWidth()
-            .panel(p, RoundedCornerShape(18.dp), if (selected) p.accent else null)
+            .panel(p, Corners.card, if (selected) p.accent else null)
             .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
             .padding(start = 14.dp, end = 4.dp, top = 14.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -262,16 +262,22 @@ private fun ServerRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(displayName(server.name), color = p.text, style = KasraTypography.titleMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false)
             Text("${server.protocol} · ${server.address}:${server.port}", color = p.muted,
-                style = KasraTypography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                style = KasraTypography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false)
             if (server.notes.isNotBlank()) Text(server.notes, color = p.muted, style = KasraTypography.bodySmall,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false)
             val ms = server.pingMs
             val ping = if (ms != null) "$ms ms" else if (server.pingError) "Timeout" else null
             if (status != null || ping != null) {
                 Text(listOfNotNull(status, ping).joinToString(" · "),
-                    color = if (server.pingError) p.danger else p.accent, style = KasraTypography.labelMedium)
+                    color = when {
+                        server.pingError -> p.danger
+                        ms == null -> p.accent
+                        ms < 200 -> p.success
+                        ms < 500 -> p.warning
+                        else -> p.danger
+                    }, style = KasraTypography.labelMedium)
             }
         }
         ToolbarButton(if (favorite) Icons.Rounded.Star else Icons.Outlined.StarBorder,

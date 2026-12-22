@@ -85,6 +85,14 @@ You can also select apps in TUN mode, enter IPv4 or IPv6 ranges, and set domain 
 
 On Windows and Linux, open **Settings → Discord Rich Presence**. Preview the fields and enable sharing if you want other Discord users to see your activity. The feature is off by default and requires the Discord desktop app. Choose whether to show country, recent latency, mode, elapsed time, transfer rates and a download button. Country comes from the server label. The integration never publishes the raw server label, address or credentials. Disconnecting hides the activity by default.
 
+## Language and help
+
+KadooBerry is available in English and Persian on Android, Windows and Linux. It follows your system language until you choose one in **Settings → Language**. Persian uses the bundled [Dastkhat](https://github.com/dastyar-io/dastkhat-font) font under the [SIL Open Font License](licenses/FONT-LICENSE-Dastkhat.txt).
+
+Every setting has an **ⓘ** button that explains it. Point at it on the desktop, or tap it on Android.
+
+For contributors: the English text in the code is the translation key. Add its Persian line to [`windows/web/i18n/fa.json`](windows/web/i18n/fa.json) and the explanation of a new setting to [`help.json`](windows/web/i18n/help.json). Android and the desktop share both files.
+
 ## Daily use
 
 - Save connection profiles, refresh subscriptions and enable automatic failover.

@@ -8,6 +8,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import ir.kasra.kasrang.MainActivity
 import ir.kasra.kasrang.core.ConnectionController
+import ir.kasra.kasrang.core.Language
 import ir.kasra.kasrang.core.Phase
 
 class KasraTileService : TileService() {
@@ -50,7 +51,7 @@ class KasraTileService : TileService() {
         tile.label = "KadooBerry"
         if (Build.VERSION.SDK_INT >= 29) {
             tile.subtitle = if (session.phase == Phase.Connected)
-                session.server?.name else session.phase.title
+                session.server?.name else Language.tr(session.phase.title)
         }
         tile.updateTile()
     }

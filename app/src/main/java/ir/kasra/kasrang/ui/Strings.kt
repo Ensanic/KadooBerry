@@ -2,7 +2,7 @@ package ir.kasra.kasrang.ui
 
 import androidx.compose.runtime.Composable
 
-/** English only, by design. Persian server names still render via system fallback. */
+/** Short names for the English texts. [Text] turns those into the chosen language. */
 @Composable
 fun t(key: String): String = STRINGS[key] ?: key
 

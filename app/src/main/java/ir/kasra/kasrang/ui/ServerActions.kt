@@ -10,7 +10,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,7 +88,7 @@ internal fun ServerMenu(state: AppState, server: ServerConfig, onDelete: () -> U
         }
         "Share" -> ShareDialog(server, close, onMessage)
         "Delete" -> ToolDialog("Delete server?", close) {
-            Hint(server.name)
+            Hint(server.name, translate = false)
             ActionButton("Delete", Modifier.fillMaxWidth()) { close(); onDelete() }
         }
     }
@@ -152,7 +151,7 @@ internal fun BudgetDialog(state: AppState, server: ServerConfig, close: () -> Un
     var enabled by remember { mutableStateOf(b?.enabled ?: true) }
     var reset by remember { mutableStateOf(false) }
     ToolDialog("Data budget", close) {
-        Hint(server.name)
+        Hint(server.name, translate = false)
         b?.let { BudgetBar(it) }
         if (state.settings.ultraLowUsage) Hint("Tracking and enforcement are paused in Ultra Low Usage.", LocalPalette.current.danger)
         Hint("Limit in MB")

@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
@@ -76,12 +75,12 @@ fun LogScreen(onMessage: (String) -> Unit) {
         Spacer(Modifier.height(18.dp))
         Box(
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().weight(1f)
-                .panel(p, RoundedCornerShape(18.dp)).padding(16.dp),
+                .panel(p, Corners.card).padding(16.dp),
         ) {
             if (lines.isEmpty()) Text("No log entries yet", color = p.muted)
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 items(lines) { line ->
-                    Text(line, color = p.text, fontSize = 12.sp, fontFamily = JetBrainsMono, lineHeight = 18.sp)
+                    Text(line, color = p.text, fontSize = 12.sp, fontFamily = JetBrainsMono, lineHeight = 18.sp, translate = false)
                 }
             }
         }
@@ -143,7 +142,7 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
                 Spacer(Modifier.height(16.dp))
                 DEVELOPERS.forEachIndexed { index, (name, login) ->
                     if (index > 0) Spacer(Modifier.height(14.dp))
-                    Text(name, color = p.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
+                    Text(name, color = p.text, translate = false, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
                     Spacer(Modifier.height(4.dp))
                     Text("${t("developer")} · $login", color = p.muted, fontSize = 14.sp)
                 }

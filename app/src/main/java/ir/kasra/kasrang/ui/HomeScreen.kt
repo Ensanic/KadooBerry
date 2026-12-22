@@ -1,7 +1,10 @@
 package ir.kasra.kasrang.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,7 +18,7 @@ import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Pause
@@ -24,6 +27,7 @@ import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -34,7 +38,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.kasra.kasrang.core.AppState
 import ir.kasra.kasrang.core.ConnectionController
+import ir.kasra.kasrang.core.Language
 import ir.kasra.kasrang.core.Phase
 import ir.kasra.kasrang.service.Notifications
 import ir.kasra.kasrang.core.XrayConfig
@@ -82,6 +86,7 @@ fun HomeScreen(
     val ping = server?.pingMs
     var profiles by remember { mutableStateOf(false) }
     var pauseDialog by remember { mutableStateOf(false) }
+    val sky by animateColorAsState(if (running) lerp(p.card, p.success, .16f) else p.tonal, tween(500), label = "Sky")
     if (profiles) ProfilesDialog(state) { profiles = false }
     if (pauseDialog && running) PauseOptions { pauseDialog = false }
     val showNotificationHint = session.active && !notificationsEnabled()
@@ -93,7 +98,7 @@ fun HomeScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             BrandMark()
             Spacer(Modifier.width(10.dp))
-            Text("KadooBerry", color = p.text, style = KasraTypography.headlineMedium,
+            Text("KadooBerry", color = p.text, style = KasraTypography.headlineMedium, fontFamily = Inter,
                 fontSize = when {
                     LocalConfiguration.current.screenWidthDp < 360 -> 16.sp
                     LocalConfiguration.current.screenWidthDp < 400 -> 20.sp
@@ -106,8 +111,9 @@ fun HomeScreen(
         }
         Spacer(Modifier.height(12.dp))
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                .background(if (running) lerp(p.card, p.success, .14f) else p.tonal)
+            Modifier.fillMaxWidth().clip(Corners.hero)
+                .background(Brush.verticalGradient(listOf(lerp(sky, p.card, .45f), sky)))
+                .border(1.dp, p.hairline, Corners.hero)
                 .semantics { liveRegion = LiveRegionMode.Polite },
         ) {
             Column(Modifier.padding(start = 21.dp, end = 20.dp, top = 20.dp)) {
@@ -123,6 +129,7 @@ fun HomeScreen(
                     },
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = p.muted, style = KasraTypography.bodyMedium,
+                    translate = !session.active || paused,
                 )
                 Spacer(Modifier.height(10.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -165,7 +172,8 @@ fun HomeScreen(
                 Icons.Outlined.NotificationsOff) { Notifications.openSettings(context) }
         }
         Row(
-            Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp),
+            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp)
+                .panel(p, Corners.card).padding(vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Metric(Modifier.weight(1f), Icons.Outlined.AccessTime, "Duration") {
@@ -182,7 +190,7 @@ fun HomeScreen(
         Spacer(Modifier.height(10.dp))
         ServerPicker(server, if (server == null) onImportClick else onServers)
         Spacer(Modifier.height(16.dp))
-        Text("Connection mode", style = KasraTypography.titleMedium, color = p.text)
+        SettingTitle("Connection mode")
         Spacer(Modifier.height(10.dp))
         SegmentedControl(
             options = listOf(t("tun_mode"), t("local_proxy")),
@@ -207,7 +215,7 @@ fun HomeScreen(
 @Composable
 private fun RouteLandscape(connected: Boolean) {
     val p = LocalPalette.current
-    val ink = if (connected) p.success else p.accent
+    val ink by animateColorAsState(if (connected) p.success else p.accent, tween(500), label = "Route")
     Box(Modifier.fillMaxWidth().height(124.dp).drawWithCache {
         val w = size.width
         val h = size.height
@@ -310,7 +318,7 @@ private fun SessionTime(start: Long) {
 private fun ServerPicker(server: ServerConfig?, onClick: () -> Unit) {
     val p = LocalPalette.current
     Column(
-        Modifier.fillMaxWidth().panel(p, RoundedCornerShape(18.dp))
+        Modifier.fillMaxWidth().panel(p, Corners.card)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 17.dp),
     ) {
@@ -327,17 +335,17 @@ private fun ServerPicker(server: ServerConfig?, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(
                     server?.let { displayName(it.name) } ?: "No server selected", style = KasraTypography.titleMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = p.text,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = p.text, translate = server == null,
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
                     if (server == null) "Choose a configuration" else
                         "${server.protocol}  ·  ${server.address}",
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontSize = 13.sp, color = p.muted,
+                    fontSize = 13.sp, color = p.muted, translate = server == null,
                 )
             }
-            Icon(Icons.Rounded.ChevronRight, null, tint = p.muted, modifier = Modifier.size(22.dp))
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = p.muted, modifier = Modifier.size(22.dp))
         }
         if (server != null) {
             val (title, body) = remember(server.outboundJson, server.protocol) {
@@ -346,7 +354,7 @@ private fun ServerPicker(server: ServerConfig?, onClick: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             Hairline()
             Spacer(Modifier.height(10.dp))
-            Text("$title. $body", color = p.muted, style = KasraTypography.bodySmall)
+            Text("${Language.tr(title)}. ${Language.tr(body)}", translate = false, color = p.muted, style = KasraTypography.bodySmall)
         }
     }
 }
