@@ -17,7 +17,7 @@ KadooBerry is an [Xray-core](https://github.com/XTLS/Xray-core) client for peopl
 
 ## Install
 
-Open the [latest GitHub release](https://github.com/Kasra-Borjloo/KadooBerry/releases/latest) and choose an asset for your device. Versions through **v1.3.1** were published as **KasraNG**. The project has kept its release history, Android application ID, desktop profile location and portable backup format.
+Open the [latest GitHub release](https://github.com/Kasra-Borjloo/KadooBerry/releases/latest) and choose an asset for your device. KadooBerry was previously named **KasraNG**. The project has kept its Android application ID, desktop profile location and portable backup format.
 
 | Platform | Download | First launch |
 | --- | --- | --- |
