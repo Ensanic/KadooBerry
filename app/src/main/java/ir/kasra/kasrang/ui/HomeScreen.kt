@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -312,7 +311,7 @@ private fun ServerPicker(server: ServerConfig?, onClick: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(46.dp).background(p.tonal, CircleShape),
+                Modifier.size(38.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Flag(server?.let { flagCode(it.name) }, Modifier.size(34.dp)) {

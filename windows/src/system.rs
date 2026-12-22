@@ -582,45 +582,6 @@ pub fn lan_info(port: u16) -> Value {
     })
 }
 
-// Only undo values we wrote, and leave later changes made in Windows Settings alone.
-fn parse_semver(v: &str) -> (u32, u32, u32) {
-    let mut parts = v.trim().trim_start_matches('v').split('.');
-    let major = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
-    let minor = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
-    let patch = parts
-        .next()
-        .and_then(|p| p.split('-').next())
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(0);
-    (major, minor, patch)
-}
-
-pub fn check_update(current: &str) -> Result<Value, String> {
-    let client = reqwest::blocking::Client::builder()
-        .https_only(true)
-        .user_agent(format!("KadooBerry/{current}"))
-        .timeout(Duration::from_secs(10))
-        .build()
-        .map_err(|_| "TLS unavailable.")?;
-    let text = client
-        .get("https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases/latest")
-        .send()
-        .and_then(|r| r.error_for_status())
-        .and_then(|r| r.text())
-        .map_err(|_| "Could not check for updates.")?;
-    let body: Value = serde_json::from_str(&text).map_err(|_| "Invalid release response.")?;
-    let tag = body["tag_name"].as_str().unwrap_or(current);
-    let latest = tag.trim_start_matches('v');
-    let available = parse_semver(latest) > parse_semver(current);
-    Ok(json!({
-        "currentVersion": current,
-        "latestVersion": latest,
-        "updateAvailable": available,
-        "releaseUrl": body["html_url"].as_str().unwrap_or("https://github.com/Kasra-Borjloo/KadooBerry/releases"),
-        "notes": body["body"].as_str().unwrap_or(""),
-    }))
-}
-
 pub fn toggle_mini_window(app: &AppHandle, show: Option<bool>) -> Result<bool, String> {
     if let Some(win) = app.get_webview_window("mini") {
         let should_show = show.unwrap_or_else(|| !win.is_visible().unwrap_or(false));

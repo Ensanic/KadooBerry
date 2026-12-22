@@ -255,4 +255,19 @@ class IpRulesTest {
         assertEquals(1, state.servers.size)
         assertEquals("Alpha", state.servers[0].name)
     }
+
+    @Test fun updateOnlyUsesStableOfficialApk() {
+        val digest = "a".repeat(64)
+        val root = org.json.JSONObject().put("tag_name", "v1.10.0").put("html_url", "https://example.org")
+        val tools = ir.kasra.kasrang.core.ServerTools
+        assertEquals(null, tools.parseRelease(root, "1.9.0").apkDigest)
+        root.put("assets", org.json.JSONArray().put(org.json.JSONObject()
+            .put("name", "KadooBerry-Android.apk").put("digest", "sha256:$digest")))
+        val info = tools.parseRelease(root, "1.9.0")
+        assertTrue(info.updateAvailable)
+        assertEquals(digest, info.apkDigest)
+        assertEquals("https://github.com/Kasra-Borjloo/KadooBerry/releases/tag/v1.10.0", info.releaseUrl)
+        assertFalse(tools.parseRelease(root, "1.10.0").updateAvailable)
+        assertTrue(runCatching { tools.parseRelease(root.put("prerelease", true), "1.0.0") }.isFailure)
+    }
 }

@@ -28,6 +28,40 @@ data class TrafficStats(
     val downBps: Long,
 )
 
+// AndroidLibXrayLite resets the counters on read. Only the proxy outbound
+// counts toward the server budget. Direct and DNS traffic stay separate.
+internal class OutboundMeter {
+    private var sampledAt = 0L
+    private var up = 0L
+    private var down = 0L
+
+    fun reset(nowMs: Long) {
+        sampledAt = nowMs
+        up = 0
+        down = 0
+    }
+
+    fun sample(raw: String, nowMs: Long): TrafficStats {
+        var sent = 0L
+        var received = 0L
+        for (row in raw.splitToSequence(';')) {
+            val fields = row.split(',', limit = 3)
+            if (fields.size != 3 || fields[0] != "proxy") continue
+            val bytes = fields[2].toLongOrNull()?.takeIf { it > 0 } ?: continue
+            when (fields[1]) {
+                "uplink" -> sent += bytes
+                "downlink" -> received += bytes
+            }
+        }
+        val elapsed = (nowMs - sampledAt).coerceAtLeast(1L)
+        sampledAt = nowMs
+        up += sent
+        down += received
+        return TrafficStats(true, false, up, down,
+            (sent * 1000.0 / elapsed).toLong(), (received * 1000.0 / elapsed).toLong())
+    }
+}
+
 /**
  * Owns the Xray core instance (AndroidLibXrayLite). TUN mode passes the
  * VpnService TUN fd to startLoop; Xray's tun inbound reads it from the
@@ -35,9 +69,7 @@ data class TrafficStats(
  */
 object CoreManager {
     @Volatile private var controller: CoreController? = null
-    @Volatile private var lastSampleMs: Long = 0L
-    @Volatile private var lastUpBytes: Long = 0L
-    @Volatile private var lastDownBytes: Long = 0L
+    private val meter = OutboundMeter()
     private var envReady = false
     private var logcatThread: Thread? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -97,10 +129,8 @@ object CoreManager {
             }
         })
         controller = ctrl
-        lastSampleMs = 0L
-        lastUpBytes = 0L
-        lastDownBytes = 0L
         ctrl.startLoop(config, tun?.fd ?: 0)
+        meter.reset(android.os.SystemClock.elapsedRealtime())
         startLogcatPump()
         // Measure a first ping for the Home card unless Ultra Low Usage mode is enabled.
         if (!settings.ultraLowUsage) {
@@ -119,9 +149,6 @@ object CoreManager {
     fun stop() {
         val old = controller
         controller = null
-        lastSampleMs = 0L
-        lastUpBytes = 0L
-        lastDownBytes = 0L
         runCatching { old?.stopLoop() }
     }
 
@@ -129,52 +156,11 @@ object CoreManager {
      * Query live uplink/downlink bytes and rates from Xray's in-memory stats.
      * Uses 0 network bytes. Returns disabled/zero immediately in Ultra Low Usage mode.
      */
+    @Synchronized
     fun queryTraffic(settings: Settings): TrafficStats {
-        if (settings.ultraLowUsage) {
-            return TrafficStats(enabled = false, ultraLowUsage = true, 0L, 0L, 0L, 0L)
-        }
-        val ctrl = controller ?: return TrafficStats(enabled = true, ultraLowUsage = false, 0L, 0L, 0L, 0L)
-        val raw = runCatching { ctrl.queryAllOutboundTrafficStats() }.getOrDefault("")
-        var upDelta = 0L
-        var downDelta = 0L
-        runCatching {
-            if (raw.isNotBlank()) {
-                val root = org.json.JSONObject(raw)
-                val proxy = root.optJSONObject("proxy")
-                if (proxy != null) {
-                    upDelta = proxy.optLong("uplink", 0L).coerceAtLeast(0L)
-                    downDelta = proxy.optLong("downlink", 0L).coerceAtLeast(0L)
-                } else {
-                    val stats = root.optJSONArray("stat")
-                    if (stats != null) {
-                        for (i in 0 until stats.length()) {
-                            val item = stats.optJSONObject(i) ?: continue
-                            val name = item.optString("name")
-                            val value = item.optLong("value", 0L).coerceAtLeast(0L)
-                            if (name.contains("proxy") && name.endsWith("uplink")) upDelta += value
-                            else if (name.contains("proxy") && name.endsWith("downlink")) downDelta += value
-                        }
-                    }
-                }
-            }
-        }
-        val now = System.currentTimeMillis()
-        val totalUp = lastUpBytes + upDelta
-        val totalDown = lastDownBytes + downDelta
-        val dtSec = if (lastSampleMs > 0L) ((now - lastSampleMs).coerceAtLeast(100L) / 1000.0) else 1.0
-        val upBps = if (lastSampleMs > 0L) (upDelta / dtSec).toLong() else 0L
-        val downBps = if (lastSampleMs > 0L) (downDelta / dtSec).toLong() else 0L
-        lastSampleMs = now
-        lastUpBytes = totalUp
-        lastDownBytes = totalDown
-        return TrafficStats(
-            enabled = true,
-            ultraLowUsage = false,
-            upBytes = totalUp,
-            downBytes = totalDown,
-            upBps = upBps,
-            downBps = downBps,
-        )
+        if (settings.ultraLowUsage) return TrafficStats(false, true, 0, 0, 0, 0)
+        val raw = runCatching { controller?.queryAllOutboundTrafficStats() }.getOrNull()
+        return meter.sample(raw.orEmpty(), android.os.SystemClock.elapsedRealtime())
     }
 
     /**

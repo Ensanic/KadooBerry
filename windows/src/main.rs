@@ -6,6 +6,7 @@ mod profile;
 mod storage;
 mod subscriptions;
 mod system;
+mod updates;
 
 use engine::Engine;
 use profile::{Preferences, Profile};
@@ -723,7 +724,7 @@ async fn check_update(force: Option<bool>, state: State<'_, Shared>) -> Result<V
     if ultra_low && !force.unwrap_or(false) {
         return Err("Update check disabled in Ultra Low Usage mode.".into());
     }
-    tauri::async_runtime::spawn_blocking(|| system::check_update(env!("CARGO_PKG_VERSION")))
+    tauri::async_runtime::spawn_blocking(|| updates::check().map(|info| json!(info)))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -844,7 +845,8 @@ fn main() {
             clear_server_health,
             export_backup,
             save_backup,
-            check_update
+            check_update,
+            updates::install_update
         ])
         .build(tauri::generate_context!())
         .expect("KadooBerry could not load its profile")

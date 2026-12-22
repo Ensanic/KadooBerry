@@ -75,14 +75,19 @@ jobs:
             windows/target
           key: kasrang-${{ runner.os }}-${{ hashFiles('windows/Cargo.lock') }}-${{ github.sha }}
           restore-keys: kasrang-${{ runner.os }}-${{ hashFiles('windows/Cargo.lock') }}-
-      - name: Compile Rust, run tests and build offline installer
+      - name: Compile Rust, run tests and build both installers
         shell: pwsh
         run: ./windows/package.ps1
       - name: Test silent installation
         shell: pwsh
         run: |
-          $setup = Start-Process ./build/dist/KadooBerry-Windows-x64-Setup.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait -WindowStyle Hidden
+          $offline = Get-Item ./build/dist/KadooBerry-Windows-x64-Offline.exe
+          $standard = Get-Item ./build/dist/KadooBerry-Windows-x64-Setup.exe
+          if ($standard.Length -ge $offline.Length / 2) { throw "Standard installer includes the offline runtime" }
+          $setup = Start-Process ./build/dist/KadooBerry-Windows-x64-Setup.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=desktopicon' -PassThru -Wait -WindowStyle Hidden
           if ($setup.ExitCode) { throw "Setup failed $($setup.ExitCode)" }
+          $desktop = [Environment]::GetFolderPath("CommonDesktopDirectory")
+          if (!(Test-Path "$desktop/KadooBerry.lnk")) { throw "Desktop shortcut missing" }
           foreach ($file in 'kadooberry.exe','xray.exe','wintun.dll') {
             if (!(Test-Path "$env:ProgramFiles/KadooBerry/$file")) { throw "Missing $file" }
           }
@@ -146,7 +151,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          sha256sum KadooBerry-Android.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz > SHA256SUMS.txt
+          sha256sum KadooBerry-Android.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz > SHA256SUMS.txt
           flags=()
           [[ "$GITHUB_REF_NAME" != *-* ]] || flags+=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --generate-notes KadooBerry-Android.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --generate-notes KadooBerry-Android.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz SHA256SUMS.txt

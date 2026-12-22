@@ -181,10 +181,11 @@ internal class SessionService(
                 }
             }
             monitorJob = scope.launch {
-                runCatching { state.refreshDueSubscriptions() }
+                launch { runCatching { state.refreshDueSubscriptions() } }
                 var prevTotal = 0L
+                var widgetTicks = 0
                 while (ownsSession && token == generation && session.phase == Phase.Connected) {
-                    kotlinx.coroutines.delay(2_000L)
+                    kotlinx.coroutines.delay(1_000L)
                     if (!ownsSession || token != generation) break
                     if (!state.settings.ultraLowUsage) {
                         val stats = withContext(Dispatchers.IO) { CoreManager.queryTraffic(state.settings) }
@@ -197,7 +198,7 @@ internal class SessionService(
                         val total = stats.upBytes + stats.downBytes
                         val delta = (total - prevTotal).coerceAtLeast(0L)
                         prevTotal = total
-                        KasraWidgetProvider.updateAll(service)
+                        if (++widgetTicks % 3 == 0) KasraWidgetProvider.updateAll(service)
                         val sid = session.server?.id
                         if (sid != null && delta > 0L) {
                             when (state.features.recordBudgetDelta(sid, delta)) {

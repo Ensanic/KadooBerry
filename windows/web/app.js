@@ -675,5 +675,5 @@ document.addEventListener("pointerdown", e=>{
 }
 setupDashboard();
 Promise.all([call("load"),invoke("countries")]).then(([initial,countries])=>{
-  model=initial;catalog=countries;go("home");watch();
+  model=initial;catalog=countries;go("home");watch();setTimeout(autoCheck,3000);
 }).catch(e=>{ $("phase").textContent="Startup failed"; $("subtitle").textContent=String(e); });

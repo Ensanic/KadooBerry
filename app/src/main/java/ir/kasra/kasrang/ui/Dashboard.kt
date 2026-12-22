@@ -26,6 +26,7 @@ import androidx.compose.ui.window.DialogProperties
 import ir.kasra.kasrang.core.*
 import ir.kasra.kasrang.data.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import java.util.Locale
 
 @Composable
@@ -169,13 +170,11 @@ internal fun Dashboard(state: AppState, server: ServerConfig?, running: Boolean)
     var budget by remember(server?.id, running) { mutableStateOf(state.features.budgets()[server?.id]?.copy()) }
     var graph by remember(server?.id, running, range) { mutableStateOf(state.features.trafficHistory.query(ranges[range], false)) }
     LaunchedEffect(server?.id, running, range, editing) {
-        do {
+        budget = state.features.budgets()[server?.id]?.copy()
+        if (running) state.features.trafficHistory.samples.collect {
+            graph = state.features.trafficHistory.query(ranges[range], false)
             budget = state.features.budgets()[server?.id]?.copy()
-            if (running) {
-                graph = state.features.trafficHistory.query(ranges[range], false)
-                delay(2000)
-            }
-        } while (running)
+        }
     }
     if (running) {
         Column(Modifier.fillMaxWidth().panel(p, RoundedCornerShape(20.dp)).padding(16.dp),
@@ -203,6 +202,8 @@ internal fun Dashboard(state: AppState, server: ServerConfig?, running: Boolean)
                         if (index == 0) { first = x; path.moveTo(x, y) } else path.lineTo(x, y)
                     }
                     drawPath(path, color, style = Stroke(width = 2.dp.toPx()))
+                    val y = 2.dp.toPx() + h * (1f - read(last).toFloat() / max)
+                    drawCircle(color, 2.5.dp.toPx(), Offset(size.width - 2.dp.toPx(), y))
                     path.lineTo(size.width, size.height); path.lineTo(first, size.height); path.close()
                     drawPath(path, color.copy(alpha = .09f))
                 }

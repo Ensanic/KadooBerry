@@ -128,6 +128,14 @@ class ScreenTest {
         compose.onNodeWithText("Connected").assertIsDisplayed()
         compose.onNodeWithText("Pause").assertIsDisplayed()
         capture("connected")
+        // Publish a new sample without leaving the screen or changing connection state.
+        compose.runOnIdle {
+            state.features.trafficHistory.push(ir.kasra.kasrang.core.TrafficPoint(
+                System.currentTimeMillis(), 8192, 262144, 368192, 5662144
+            ))
+        }
+        compose.onNodeWithText("256.0 KB/s").assertIsDisplayed()
+        compose.onNodeWithText("8.0 KB/s").assertIsDisplayed()
         compose.onNodeWithText("Servers").performClick()
         compose.onNodeWithText("Amsterdam").performClick().assertIsSelected()
         compose.runOnIdle {

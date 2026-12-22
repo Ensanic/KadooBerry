@@ -200,15 +200,21 @@ data class TrafficGraphData(
 
 class TrafficHistory {
     private val points = ArrayDeque<TrafficPoint>()
+    private val updates = kotlinx.coroutines.flow.MutableStateFlow<TrafficPoint?>(null)
+    val samples: kotlinx.coroutines.flow.StateFlow<TrafficPoint?> get() = updates
 
     @Synchronized
     fun push(point: TrafficPoint) {
         if (points.size >= 3600) points.removeFirst()
         points.addLast(point)
+        updates.value = point
     }
 
     @Synchronized
-    fun clear() = points.clear()
+    fun clear() {
+        points.clear()
+        updates.value = null
+    }
 
     @Synchronized fun latest(): TrafficPoint? = points.lastOrNull()
 

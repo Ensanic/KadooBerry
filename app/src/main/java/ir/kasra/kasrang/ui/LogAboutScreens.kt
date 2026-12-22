@@ -89,13 +89,14 @@ fun LogScreen(onMessage: (String) -> Unit) {
 }
 
 @Composable
-fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit) {
+fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Boolean,
+                install: (ir.kasra.kasrang.core.UpdateInfo) -> Unit) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
 
-    val coreVersion by produceState("…") {
+    val coreVersion by produceState("â€¦") {
         value = withContext(Dispatchers.IO) { CoreManager.coreVersion() }
     }
     val state = (context.applicationContext as ir.kasra.kasrang.KasraApp).state
@@ -104,6 +105,11 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit) {
         ToolDialog(if (info.updateAvailable) "Version ${info.latestVersion} available" else "Up to date", { update = null }) {
             Hint("Installed version ${info.currentVersion}")
             if (info.notes.isNotBlank()) Hint(info.notes)
+            if (info.updateAvailable && info.apkDigest != null) {
+                ActionButton(if (downloading) "Downloading…" else "Update", primary = true, enabled = !downloading) {
+                    install(info)
+                }
+            }
             ActionButton("Open release") {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.releaseUrl))) }
                     .onFailure { onMessage("Could not open release") }
@@ -131,17 +137,17 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit) {
                 Spacer(Modifier.height(16.dp))
                 Text("Kasra Borjloo", color = p.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
                 Spacer(Modifier.height(4.dp))
-                Text("${t("developer")} · Kasra-Borjloo", color = p.muted, fontSize = 14.sp)
+                Text("${t("developer")} Â· Kasra-Borjloo", color = p.muted, fontSize = 14.sp)
                 Spacer(Modifier.height(20.dp))
                 Column {
                     ActionButton(t("open_github"), Modifier.fillMaxWidth(), Icons.Filled.Link) {
                         context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Kasra-Borjloo"))
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Kasra-Borjloo/KadooBerry"))
                         )
                     }
                     Spacer(Modifier.height(10.dp))
                     ActionButton(
-                        if (checking) "Checking…" else t("check_update"), Modifier.fillMaxWidth(),
+                        if (checking) "Checkingâ€¦" else t("check_update"), Modifier.fillMaxWidth(),
                         Icons.Filled.Refresh, enabled = !checking,
                     ) {
                         if (!checking) {

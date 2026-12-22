@@ -36,6 +36,7 @@ data class UpdateInfo(
     val updateAvailable: Boolean,
     val releaseUrl: String,
     val notes: String,
+    val apkDigest: String? = null,
 )
 
 object ServerTools {
@@ -221,17 +222,27 @@ object ServerTools {
         conn.setRequestProperty("User-Agent", "KadooBerry/$currentVersion (Android)")
         try {
             val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val root = JSONObject(body)
-            val latest = root.optString("tag_name", currentVersion).removePrefix("v")
-            UpdateInfo(
-                currentVersion = currentVersion,
-                latestVersion = latest,
-                updateAvailable = isNewer(latest, currentVersion),
-                releaseUrl = root.optString("html_url", "https://github.com/Kasra-Borjloo/KadooBerry/releases"),
-                notes = root.optString("body", ""),
-            )
+            parseRelease(JSONObject(body), currentVersion)
         } finally {
             conn.disconnect()
         }
+    }
+
+    const val RELEASES = "https://github.com/Kasra-Borjloo/KadooBerry/releases"
+    const val APK = "KadooBerry-Android.apk"
+
+    internal fun parseRelease(root: JSONObject, current: String): UpdateInfo {
+        val tag = root.getString("tag_name")
+        require(tag.matches(Regex("v[0-9]+[.][0-9]+[.][0-9]+")))
+        require(!root.optBoolean("draft") && !root.optBoolean("prerelease"))
+        val latest = tag.removePrefix("v")
+        val assets = root.optJSONArray("assets")
+        val digest = (0 until (assets?.length() ?: 0)).firstNotNullOfOrNull { i ->
+            val file = assets?.optJSONObject(i) ?: return@firstNotNullOfOrNull null
+            if (file.optString("name") != APK) return@firstNotNullOfOrNull null
+            file.optString("digest").takeIf { it.matches(Regex("sha256:[0-9a-f]{64}")) }?.removePrefix("sha256:")
+        }
+        return UpdateInfo(current, latest, isNewer(latest, current), "$RELEASES/tag/$tag",
+            root.optString("body").take(4096), digest)
     }
 }

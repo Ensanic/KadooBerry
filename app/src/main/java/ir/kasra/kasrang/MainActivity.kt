@@ -3,7 +3,15 @@ package ir.kasra.kasrang
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.os.Build
+import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
+import ir.kasra.kasrang.core.UpdateInfo
+import ir.kasra.kasrang.core.downloadUpdate
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -43,6 +51,49 @@ class MainActivity : ComponentActivity() {
     private var pendingImportText by mutableStateOf<String?>(null)
     private var requestedServerId: String? = null
     private var notificationsBlocked = false
+
+    private var downloading by mutableStateOf(false)
+    private var pendingUpdate: UpdateInfo? = null
+
+    private val installPermission = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val info = pendingUpdate
+        pendingUpdate = null
+        if (info != null && packageManager.canRequestPackageInstalls()) installUpdate(info)
+        else toast("Update cancelled. You can retry from About.")
+    }
+
+    private fun installUpdate(info: UpdateInfo) {
+        if (downloading || pendingUpdate != null) return
+        if (!packageManager.canRequestPackageInstalls()) {
+            pendingUpdate = info
+            runCatching {
+                installPermission.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")))
+            }.onFailure {
+                pendingUpdate = null
+                toast("Allow installs from KadooBerry in Android settings.")
+            }
+            return
+        }
+        downloading = true
+        lifecycleScope.launch {
+            try {
+                val file = downloadUpdate(applicationContext, info)
+                val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.updates", file)
+                startActivity(Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                toast("Couldn’t download or verify the update. Open the release from About.")
+            } finally {
+                downloading = false
+            }
+        }
+    }
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -170,11 +221,12 @@ class MainActivity : ComponentActivity() {
                             )
                             return@Column
                         }
+                        UpdateNotice(this@MainActivity, state.settings.ultraLowUsage, downloading, ::installUpdate)
                         Box(Modifier.fillMaxWidth().weight(1f)) {
                             screens.SaveableStateProvider(detail?.name ?: tab.name) {
                                 when (detail) {
                                     Detail.Log -> ActivityScreen(onMessage = ::toast, onBack = goBack)
-                                    Detail.About -> AboutScreen(onMessage = ::toast, onBack = goBack)
+                                    Detail.About -> AboutScreen(::toast, goBack, downloading, ::installUpdate)
                                     null -> when (tab) {
                                         Tab.Home -> HomeScreen(
                                             state, onToggleConnect = ::toggleConnect,

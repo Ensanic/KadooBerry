@@ -59,3 +59,12 @@
  .summary .result {padding:6px 8px}
 }
 #subtitle .flag {width:23px;height:23px;vertical-align:middle;margin-right:8px}
+
+#update-notice {
+  background:var(--tonal);color:var(--primary);padding:8px 10px 8px 18px;
+  margin:0 0 18px;border-radius:16px;font-size:14px;font-weight:600;
+  animation:update-in .32s var(--out);
+}
+#install-update {min-height:36px;padding:6px 18px;border-radius:11px}
+#update-notice[data-busy] #install-update {opacity:.75}
+@keyframes update-in {from {opacity:0;transform:translateY(-6px)}}

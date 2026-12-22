@@ -200,11 +200,56 @@ async function lanPanel(){
     area.append(row);
   }
 }
+let newRelease, installing=false, nextUpdateCheck=0, checkingUpdates=false;
+let dismissedVersion;
+try { dismissedVersion=localStorage.getItem("dismissedUpdate"); } catch {}
+
+function showUpdateNotice(){
+  const banner=$("update-notice");
+  banner.hidden=!installing && (!newRelease?.updateAvailable || !newRelease.canInstall ||
+    dismissedVersion===newRelease.latestVersion || model.preferences.ultraLowUsage);
+  if(banner.hidden)return;
+  banner.toggleAttribute("data-busy",installing);
+  $("update-label").textContent=installing?"Downloading and verifying update…":
+    "KadooBerry "+newRelease.latestVersion+" is available";
+  $("install-update").disabled=installing;
+  $("dismiss-update").hidden=installing;
+}
+
+async function autoCheck(){
+  if(!model || document.hidden || checkingUpdates || installing || model.preferences.ultraLowUsage ||
+      Date.now()<nextUpdateCheck)return;
+  checkingUpdates=true;
+  try {
+    newRelease=await invoke("check_update",{force:false});
+    nextUpdateCheck=Date.now()+12*3600000;
+    showUpdateNotice();
+  } catch {
+    nextUpdateCheck=Date.now()+30*60000;
+  } finally {checkingUpdates=false;}
+}
+
+async function installUpdate(release){
+  if(installing || !release?.canInstall)return;
+  installing=true;
+  if($("sheet").open)$("sheet").close();
+  showUpdateNotice();
+  try {
+    const result=await invoke("install_update",{version:release.latestVersion});
+    dismissedVersion=release.latestVersion;
+    notice(result);
+  } catch(e){notice(String(e));}
+  finally {installing=false;showUpdateNotice();}
+}
+
 async function checkUpdates(){
   const area=panel("Check for updates","Checking GitHub Releases…");
   try{
     const r=await invoke("check_update",{force:true});
     area.replaceChildren(node("b","",r.updateAvailable?"Version "+r.latestVersion+" is available":"Up to date · "+r.currentVersion));
+    if(r.updateAvailable && r.canInstall) {
+      area.append(action("Update",()=>installUpdate(r),"primary"));
+    }
     if(r.notes)area.append(node("p","memo",r.notes));
     if(r.releaseUrl)area.append(action("Copy release URL",async()=>{await navigator.clipboard.writeText(r.releaseUrl);$("sheet").close();notice("Release URL copied");}));
   }catch{area.replaceChildren(node("p","","Couldn’t read GitHub Releases. Check your connection and repository access."));}
@@ -313,6 +358,7 @@ async function activityView(clear=false){
 }
 function renderDashboard(){
   const prefs=model.preferences;
+  showUpdateNotice();
   for(const key of ["ultraLowUsage","autoFailover","systemProxy"])$(key).checked=!!prefs[key];
   $("subAutoRefreshHours").value=prefs.subAutoRefreshHours||0;
   $("autoFailover").disabled=$("subAutoRefreshHours").disabled=prefs.ultraLowUsage;
@@ -326,6 +372,15 @@ function renderDashboard(){
   }
 }
 function setupDashboard(){
+  $("install-update").onclick=()=>installUpdate(newRelease);
+  $("dismiss-update").onclick=()=>{
+    dismissedVersion=newRelease.latestVersion;
+    try { localStorage.setItem("dismissedUpdate",dismissedVersion); } catch {}
+    showUpdateNotice();
+  };
+  document.addEventListener("visibilitychange",autoCheck);
+  window.addEventListener("online",autoCheck);
+  setInterval(autoCheck, 60000);
   $("sheet").onclose=()=>{if(!$("sheet").open)$("sheet-body").replaceChildren();};
   $("close-sheet").onclick=()=>$("sheet").close();
   for(const [id,fn] of Object.entries({profiles,mini:()=>invoke("toggle_mini_window"),lan:lanPanel,
