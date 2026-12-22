@@ -76,6 +76,8 @@ class ScreenTest {
     }
 
     @Test fun addsProxyByHand() {
+        // Robolectric has no Android Keystore.
+        compose.runOnIdle { state.settings.updateEncryptServers(false) }
         compose.onNodeWithText("Import server").performClick()
         compose.onNodeWithText("Manual proxy").performClick()
         compose.onNodeWithText("HTTP").performClick()
@@ -85,7 +87,8 @@ class ScreenTest {
         }
         capture("manual-proxy")
         compose.onNodeWithText("Import").performScrollTo().performClick()
-        compose.waitUntil(5000) { state.servers.isNotEmpty() }
+        // The screen closes only after the import has finished and reported its result.
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Import servers").fetchSemanticsNodes().isEmpty() }
         compose.runOnIdle {
             val server = state.servers.single()
             assertEquals(listOf("Office", "HTTP", "192.0.2.1", 8080),
