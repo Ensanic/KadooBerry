@@ -766,6 +766,24 @@ pub fn language() -> &'static str {
 
 pub fn set_language(app: &AppHandle, use_persian: bool) {
     PERSIAN.store(use_persian, std::sync::atomic::Ordering::Relaxed);
+    let logo = if use_persian {
+        Some(tauri::include_image!("icons/icon-fa.png"))
+    } else {
+        app.default_window_icon().cloned()
+    };
+    if let Some(logo) = logo {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.set_icon(logo.clone());
+        }
+        if let Some(tray) = app.tray_by_id("main") {
+            let _ = tray.set_icon(Some(logo));
+            let _ = tray.set_tooltip(Some(if use_persian {
+                persian("KadooBerry")
+            } else {
+                "KadooBerry".to_owned()
+            }));
+        }
+    }
     let Some(menu) = app.try_state::<TrayMenu>() else {
         return;
     };
@@ -792,7 +810,7 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
         (stop, "Disconnect"),
         (exit, "Quit KadooBerry"),
     ]));
-    TrayIconBuilder::new()
+    TrayIconBuilder::with_id("main")
         .icon(app.default_window_icon().unwrap().clone())
         .tooltip("KadooBerry")
         .menu(&menu)

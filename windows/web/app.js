@@ -557,7 +557,7 @@ function renderCountries() {
       row.classList.toggle("selected",box.checked);
       renderHint();
     };
-    row.append(flagImage(c.code),info(shown,c.code+" · "+c.prefixes.toLocaleString()+" ranges"),box);
+    row.append(flagImage(c.code),info(shown,c.code+" · "+c.prefixes.toLocaleString("en-US")+" ranges"),box);
     fragment.append(row);
   }
   if (!fragment.childNodes.length) fragment.append(node("p","note","No countries found"));

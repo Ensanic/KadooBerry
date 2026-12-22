@@ -59,7 +59,7 @@ const i18n = (() => {
       if (seen.size > 3000) seen.clear();
       seen.set(key, out);
     }
-    return out === key ? raw : /^\s/.test(raw) ? " "+out : out;
+    return out === key ? raw : (/^\s/.test(raw) ? " " : "")+out+(/\s$/.test(raw) ? " " : "");
   }
 
   const skipped = el => !el || el.closest("[translate=no],script,style,textarea,pre");

@@ -48,7 +48,8 @@ class KasraTileService : TileService() {
             session.phase == Phase.Connected -> Tile.STATE_ACTIVE
             else -> Tile.STATE_INACTIVE
         }
-        tile.label = "KadooBerry"
+        tile.label = Language.tr("KadooBerry")
+        tile.icon = android.graphics.drawable.Icon.createWithResource(this, Language.icon)
         if (Build.VERSION.SDK_INT >= 29) {
             tile.subtitle = if (session.phase == Phase.Connected)
                 session.server?.name else Language.tr(session.phase.title)

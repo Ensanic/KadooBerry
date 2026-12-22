@@ -149,7 +149,6 @@ aside {
 .logo {border-radius:9px;box-shadow:0 2px 8px #00000024}
 :root[data-theme=dark] .logo {box-shadow:0 0 0 1px #ffffff1a,0 4px 12px #00000066}
 .logo path {stroke-dasharray:1;stroke-dashoffset:0}
-.logo .kick {stroke:#2DD4BF}
 .brand:hover .logo path, .about:hover .logo path {animation:draw .7s var(--out) both}
 .brand:hover .logo path:nth-child(2), .about:hover .logo path:nth-child(2) {animation-delay:.12s}
 .brand:hover .logo .kick, .about:hover .logo .kick {animation-delay:.24s}

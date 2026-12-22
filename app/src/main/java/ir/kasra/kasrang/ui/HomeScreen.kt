@@ -49,6 +49,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -269,21 +272,29 @@ private fun RouteLandscape(connected: Boolean) {
     })
 }
 
+/** The strokes of the logo on its 64 x 64 grid. The last one has the accent colour. */
+private class Mark(val left: Float, val top: Float, val width: Float, val height: Float, vararg strokes: String) {
+    val paths = strokes.map { PathParser().parsePathString(it).toPath() }
+}
+
+private val LatinMark = Mark(18f, 12f, 28f, 40f, "M21,15 L21,49", "M25,36 L42,15", "M32,33 L43,49")
+private val PersianMark = Mark(11f, 10f, 43f, 40f,
+    "M14,32 L14,40 Q14,47 21,47 L41,47 Q52,47 45,40", "M30,30 L30,25 L51,13", "M35,30 L45,40")
+
+/** The logo without its background: a K, or a kaf in Persian. */
 @Composable
-internal fun BrandMark() {
+internal fun BrandMark(height: Dp = 28.dp) {
     val p = LocalPalette.current
-    Canvas(Modifier.size(25.dp, 28.dp)) {
-        val w = size.width
-        val h = size.height
-        fun bar(x: Float, y: Float, x2: Float, y2: Float, accent: Boolean = false) =
-            drawLine(
-                if (accent) p.accent else p.text,
-                Offset(w * x, h * y), Offset(w * x2, h * y2),
-                w * .22f, StrokeCap.Round,
-            )
-        bar(.14f, .12f, .14f, .88f)
-        bar(.18f, .64f, .81f, .12f)
-        bar(.56f, .59f, .84f, .88f, accent = true)
+    val mark = if (Language.persian) PersianMark else LatinMark
+    Canvas(Modifier.size(height * (mark.width / mark.height), height)) {
+        withTransform({
+            (size.height / mark.height).let { scale(it, it, Offset.Zero) }
+            translate(-mark.left, -mark.top)
+        }) {
+            mark.paths.forEachIndexed { i, path ->
+                drawPath(path, if (i == mark.paths.lastIndex) p.accent else p.text, style = Stroke(6f, cap = StrokeCap.Round))
+            }
+        }
     }
 }
 

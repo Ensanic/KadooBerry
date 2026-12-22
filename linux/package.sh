@@ -29,6 +29,7 @@ ICON="windows/icons/icon.png"
 DESKTOP_ENTRY="[Desktop Entry]
 Type=Application
 Name=KadooBerry
+Name[fa]=کدوبری
 Comment=Xray-core VPN client
 Exec=/usr/lib/kadooberry/kadooberry %u
 Icon=kadooberry
@@ -91,6 +92,7 @@ sudo tee /usr/share/applications/kadooberry.desktop >/dev/null <<'DESK'
 [Desktop Entry]
 Type=Application
 Name=KadooBerry
+Name[fa]=کدوبری
 Comment=Xray-core VPN client
 Exec=/opt/kadooberry/kadooberry %u
 Icon=kadooberry
@@ -168,6 +170,7 @@ cat > %{buildroot}/usr/share/applications/kadooberry.desktop <<'DESK'
 [Desktop Entry]
 Type=Application
 Name=KadooBerry
+Name[fa]=کدوبری
 Comment=Xray-core VPN client
 Exec=/usr/lib/kadooberry/kadooberry %u
 Icon=kadooberry

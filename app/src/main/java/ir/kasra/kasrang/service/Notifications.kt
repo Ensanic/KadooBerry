@@ -17,6 +17,7 @@ import ir.kasra.kasrang.R
 import ir.kasra.kasrang.core.ConnectionController
 import ir.kasra.kasrang.core.DnsController
 import ir.kasra.kasrang.core.Language.tr
+import ir.kasra.kasrang.core.Language
 import ir.kasra.kasrang.core.Phase
 import ir.kasra.kasrang.core.Session
 import ir.kasra.kasrang.data.ConnMode
@@ -61,7 +62,7 @@ object Notifications {
             PendingIntent.FLAG_IMMUTABLE)
         for ((key, name, text) in due) if (key !in sent) {
             nm.notify(name, ID_SUBSCRIPTION, NotificationCompat.Builder(context, SUBSCRIPTIONS)
-                .setSmallIcon(R.drawable.ic_tile).setContentIntent(open).setAutoCancel(true)
+                .setSmallIcon(Language.icon).setContentIntent(open).setAutoCancel(true)
                 .setContentTitle(name).setContentText(tr(text))
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build())
         }
@@ -90,7 +91,7 @@ object Notifications {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_tile)
+            .setSmallIcon(Language.icon)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
