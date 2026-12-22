@@ -410,6 +410,14 @@ impl Engine {
         self.history.query(range, self.ultra_low_usage)
     }
 
+    pub fn pause_log(&self, paused: bool) {
+        let mut log = self.logs.lock().unwrap();
+        log.paused = paused;
+        if paused {
+            log.clear();
+        }
+    }
+
     pub fn log(&self, clear: bool) -> Vec<Entry> {
         let mut log = self.logs.lock().unwrap();
         if clear {
@@ -553,6 +561,9 @@ impl Engine {
         prefs: &Preferences,
         regular_session: bool,
     ) -> Result<(), String> {
+        if cfg!(target_os = "macos") && prefs.tun {
+            return Err("Select Local proxy on macOS.".into());
+        }
         let held = self.system_proxy.take().filter(|_| self.hold_proxy);
         self.stop(false);
         self.system_proxy = held;
@@ -845,7 +856,12 @@ fn bind_core(child: &Child) -> std::io::Result<std::os::windows::io::OwnedHandle
 
 // Parent-death signals track the spawning thread. Keep that thread alive
 // independently of Tokio's short-lived blocking workers.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn spawn_core(mut command: Command) -> std::io::Result<Child> {
+    command.spawn()
+}
+
+#[cfg(target_os = "linux")]
 fn spawn_core(mut command: Command) -> std::io::Result<Child> {
     use std::{
         io,

@@ -95,6 +95,7 @@ fun HomeScreen(
     var editingCards by remember { mutableStateOf(false) }
     val snack = remember { androidx.compose.material3.SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize()) {
     if (editingCards) CustomizeHome(cards, { editingCards = false }) { undo ->
         scope.launch {
             snack.currentSnackbarData?.dismiss()
@@ -141,7 +142,7 @@ fun HomeScreen(
                     .border(1.dp, p.hairline, Corners.hero)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             ) {
-                Column(Modifier.padding(start = 21.dp, end = 20.dp, top = 20.dp)) {
+                Column(Modifier.padding(start = 21.dp, end = 20.dp, top = 20.dp, bottom = 16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(phase.title, modifier = Modifier.weight(1f), color = p.text, style = KasraTypography.headlineLarge)
                         ToolbarButton(Icons.Outlined.VisibilityOff, "Privacy mode") {
@@ -201,8 +202,7 @@ fun HomeScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                WorldMap(phase, server?.let { flagCode(it.name) }, state.settings.ultraLowUsage)
+
             }
             session.resumeAtMs?.takeIf { paused }?.let { Countdown(it) }
             SubscriptionWarning(state.subscriptions.toList(), onServers)
@@ -216,6 +216,21 @@ fun HomeScreen(
             for ((card, visible) in cards.value) {
                 androidx.compose.runtime.key(card) {
                     when (card) {
+                        HomeCard.Map -> if (visible) {
+                            Spacer(Modifier.height(8.dp))
+                            Column(Modifier.fillMaxWidth().panel(p, Corners.card)) {
+                                WorldMap(phase, server?.let { flagCode(it.name) }, state.settings.ultraLowUsage)
+                            }
+                        }
+                        HomeCard.Tools -> if (visible) {
+                            androidx.compose.foundation.lazy.LazyRow(Modifier.padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                item { ActionButton("Servers", onClick = onServers) }
+                                item { ActionButton("Profiles") { profiles = true } }
+                                item { ActionButton("Import", onClick = onImportClick) }
+                                item { ActionButton("Activity", onClick = onLog) }
+                            }
+                        }
                         HomeCard.Session -> {
                             if (visible) {
                                 Row(
@@ -233,6 +248,8 @@ fun HomeScreen(
                                 }
 
                             }
+                        }
+                        HomeCard.Address -> {
                             AddressCard(state, visible)
                             if (visible) Spacer(Modifier.height(16.dp))
                         }
@@ -243,6 +260,8 @@ fun HomeScreen(
                             Text("Server", style = KasraTypography.titleMedium, color = p.text)
                             Spacer(Modifier.height(10.dp))
                             ServerPicker(server, if (server == null) onImportClick else onServers)
+                        }
+                        HomeCard.Mode -> if (visible) {
                             Spacer(Modifier.height(16.dp))
                             SettingTitle("Connection mode")
                             Spacer(Modifier.height(10.dp))
@@ -268,6 +287,7 @@ fun HomeScreen(
             }
         }
     androidx.compose.material3.SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
+    }
     }
 }
 

@@ -351,6 +351,7 @@ class Timeline {
 
     @Synchronized
     fun record(kind: String, serverId: String?, serverName: String, detail: String) {
+        if (LogBus.paused) return
         if (events.size >= 200) events.removeFirst()
         events.addLast(TimelineEvent(kind = kind, serverId = serverId, serverName = serverName, detail = detail))
     }
@@ -612,11 +613,13 @@ class FeatureStore(context: Context) {
 
     @Synchronized
     fun recordPing(serverId: String, ms: Long?) {
+        if (LogBus.paused) return
         healthMap.getOrPut(serverId) { ServerHealthRecord() }.recordPing(ms)
     }
 
     @Synchronized
     fun recordConnect(serverId: String, ok: Boolean) {
+        if (LogBus.paused) return
         healthMap.getOrPut(serverId) { ServerHealthRecord() }.recordConnect(ok)
     }
 

@@ -352,13 +352,25 @@ try {
   lastLowUsageCheck=Number(localStorage.getItem("lastLowUsageUpdateCheck"))||0;
 } catch {}
 
+function updateProgress(p){
+  if(!installing)return;
+  const bar=$("update-bar"), stats=$("update-stats");
+  const known=Number.isFinite(p.length)&&p.length>0;
+  $("update-label").textContent=p.verifying?"Verifying update…":p.delta?"Downloading patch…":"Downloading update…";
+  bar.hidden=stats.hidden=false;
+  if(!known || p.verifying)bar.removeAttribute("value");
+  else {bar.max=p.length;bar.value=p.received;}
+  stats.textContent=(known?Math.min(100,Math.floor(p.received*100/p.length))+"%  ·  ":"")+
+    bytes(p.received)+(known?" / "+bytes(p.length):"")+(p.rate?"  ·  "+speed(p.rate):"");
+}
 function showUpdateNotice(){
+  if(!installing)$("update-bar").hidden=$("update-stats").hidden=true;
   const banner=$("update-notice");
   banner.hidden=!installing && (!newRelease?.updateAvailable || !newRelease.canInstall ||
     dismissedVersion===newRelease.latestVersion);
   if(banner.hidden)return;
   banner.toggleAttribute("data-busy",installing);
-  $("update-label").textContent=installing?"Downloading and verifying update…":
+  $("update-label").textContent=installing?"Downloading update…":
     "KadooBerry "+newRelease.latestVersion+" is available";
   $("install-update").disabled=installing;
   $("dismiss-update").hidden=installing;
@@ -388,12 +400,15 @@ async function installUpdate(release){
   installing=true;
   if($("sheet").open)$("sheet").close();
   showUpdateNotice();
+  document.querySelector("main").scrollTop=0;
+  let off;
   try {
+    off=await window.__TAURI__.event?.listen("update-progress",e=>updateProgress(e.payload)).catch(()=>null);
     const result=await invoke("install_update",{version:release.latestVersion});
     dismissedVersion=release.latestVersion;
     notice(result);
   } catch(e){notice(String(e));}
-  finally {installing=false;showUpdateNotice();}
+  finally {off?.();installing=false;showUpdateNotice();}
 }
 
 async function checkUpdates(){
@@ -619,7 +634,7 @@ function healthRow(h){
     bar.title=(sample.ok?ms(sample.ms):"Timeout")+" · "+new Date(sample.tsMs).toLocaleTimeString();
     trace.append(bar);
   }
-  if(h.samples.length)row.append(trace);
+  if(h.samples.length)row.append(trace,node("small","","Missed probes · "+Math.floor(100*h.samples.filter(s=>!s.ok).length/h.samples.length)+"%"));
   row.append(node("p","note","Average "+ms(h.avgMs)+" · Jitter "+ms(h.jitterMs)+" · Min "+ms(h.minMs)+" · Max "+ms(h.maxMs)),
     node("small","",h.attempts?h.successes+" of "+h.attempts+" connections succeeded · "+h.successRate+"%":"No connection attempts"));
   return row;
@@ -650,6 +665,9 @@ async function activityView(clear=false){
 function renderDashboard(){
   const prefs=model.preferences;
   showUpdateNotice();
+  $("speed-test").hidden=!isLive()||prefs.ultraLowUsage;
+  $("noHistory").checked=!!prefs.noHistory;
+  if(prefs.noHistory){logEntries=[];$("lines").replaceChildren();}
   for(const key of ["ultraLowUsage","autoFailover","systemProxy"])$(key).checked=!!prefs[key];
   $("subAutoRefreshHours").value=prefs.subAutoRefreshHours||0;
   $("autoFailover").disabled=$("subAutoRefreshHours").disabled=prefs.ultraLowUsage;
@@ -664,6 +682,34 @@ function renderDashboard(){
   }
 }
 function setupDashboard(){
+  $("speed-test").onclick=()=>{
+    const area=panel("Speed test","Uses about 5 MB through the current tunnel. Measures a 4 MB download and a 1 MB upload to Cloudflare, including connection time.");
+    const result=node("strong");
+    area.append(result,action("Start test",async()=>{
+      const selected=model.selected;
+      result.textContent="Testing…";
+      try{
+        const down=await invoke("speed_sample",{upload:false});
+        result.textContent="↓ "+down.toFixed(1)+" Mbps";
+        if(!$("sheet").open||!area.isConnected||model.selected!==selected||!isLive())return;
+        const up=await invoke("speed_sample",{upload:true});
+        result.textContent+="    ↑ "+up.toFixed(1)+" Mbps";
+      }catch{result.textContent="Speed test failed";}
+    },"primary"));
+  };
+  $("noHistory").onchange=()=>configure({noHistory:$("noHistory").checked});
+  $("report").onclick=()=>{
+    const area=panel("Data & diagnostics","Server settings and activity stay on this device. Updates contact GitHub. Public IP checks use Cloudflare or Amazon. Subscriptions and tests contact their configured endpoints.");
+    const p=model.preferences;
+    const text=["KadooBerry "+$("app-version").textContent+" / Desktop",
+      "Mode = "+(p.tun?"TUN":"Proxy"),"Phase = "+model.status.phase,
+      "Servers = "+model.servers.length,"Subscriptions = "+model.subscriptions.length,
+      "Kill switch = "+!!p.killSwitch,"Low usage = "+!!p.ultraLowUsage,"History paused = "+!!p.noHistory].join("\n");
+    area.append(node("p","note","This report excludes addresses, server names, credentials and logs. It is copied locally."),
+      verbatim(node("pre","",text)),action("Copy diagnostics",async()=>{
+        await navigator.clipboard.writeText(text);$("sheet").close();notice("Copied");
+      },"primary"));
+  };
   $("ip-visibility").onclick=()=>{
     if(addressValue){addressVisible=!addressVisible;drawIp();}
   };

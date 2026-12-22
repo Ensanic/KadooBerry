@@ -24,6 +24,12 @@ data class LogEntry(val time: String, val level: LogLevel, val fromCore: Boolean
 
 /** Bounded log. Writers never shift the list or invalidate individual Compose rows. */
 object LogBus {
+    @Volatile var paused = false
+        private set
+    @Synchronized fun pause(value: Boolean) {
+        paused = value
+        if (value) clear()
+    }
     private const val MAX = 2000
     private val fmt = SimpleDateFormat("HH:mm:ss", Locale.US)
     private val entries = ArrayDeque<LogEntry>(MAX)
@@ -54,6 +60,7 @@ object LogBus {
 
     @Synchronized
     private fun push(text: String, level: LogLevel, fromCore: Boolean) {
+        if (paused) return
         if (entries.size == MAX) entries.removeFirst()
         entries.addLast(LogEntry(fmt.format(Date()), level, fromCore, text))
         revision.value++

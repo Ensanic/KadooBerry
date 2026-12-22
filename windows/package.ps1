@@ -29,3 +29,12 @@ if ($LASTEXITCODE -ne 0) { throw "Packaging failed" }
 
 & $Compiler /DOffline windows/setup.iss
 if ($LASTEXITCODE -ne 0) { throw "Offline packaging failed" }
+
+$portable = Join-Path (Resolve-Path build) ("portable-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path "$portable/licenses" -Force | Out-Null
+Copy-Item windows/target/release/kadooberry.exe,build/xray/xray.exe,build/xray/wintun.dll -Destination $portable
+if (Test-Path windows/target/release/WebView2Loader.dll) { Copy-Item windows/target/release/WebView2Loader.dll $portable }
+Copy-Item LICENSE,IP-DATA.md,build/xray/LICENSE*,licenses/FONT-LICENSE-*.txt -Destination "$portable/licenses"
+Copy-Item LICENSE "$portable/licenses/KadooBerry-GPL.txt"
+New-Item -ItemType File "$portable/portable.flag" | Out-Null
+Compress-Archive -Path "$portable/*" -DestinationPath build/dist/KadooBerry-Windows-x64-Portable.zip -Force

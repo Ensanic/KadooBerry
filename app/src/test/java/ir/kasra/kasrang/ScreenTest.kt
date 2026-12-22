@@ -50,6 +50,21 @@ class ScreenTest {
         ConnectionController.session = Session()
     }
 
+    @Test fun guideCanBeSkippedAndHomeCanBeReset() {
+        compose.onNodeWithText("Next").performClick()
+        compose.onNodeWithText("Skip").performClick()
+        compose.onNodeWithText("Skip").assertDoesNotExist()
+        compose.onNodeWithText("Home").performClick()
+        compose.onNodeWithContentDescription("Customize home").performClick()
+        compose.onNodeWithText("Focus").performClick()
+        compose.onNodeWithText("Preview").performScrollTo().performClick()
+        compose.onNodeWithText("Back to editor").performClick()
+        compose.onNodeWithText("Reset to default").performScrollTo().performClick()
+        compose.onNodeWithText("Save").performScrollTo().performClick()
+        compose.onNodeWithText("Customize home").assertDoesNotExist()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("3D").fetchSemanticsNodes().isNotEmpty() }
+    }
+
     @Test fun globeAndPrivateDashboard() {
         compose.runOnIdle {
             state.servers.add(first)

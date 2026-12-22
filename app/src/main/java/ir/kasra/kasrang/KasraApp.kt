@@ -34,6 +34,7 @@ class KasraApp : Application() {
     override fun onCreate() {
         super.onCreate()
         privacy = getSharedPreferences("dashboard", 0).getBoolean("privacy", false)
+        ir.kasra.kasrang.core.LogBus.pause(getSharedPreferences("dashboard", 0).getBoolean("noHistory", false))
         state = AppState(this)
         Language.load(this, state.settings.language)
         Notifications.ensureChannel(this)

@@ -56,7 +56,7 @@ cat > "$DEB_ROOT/DEBIAN/control" <<EOF
 Package: kadooberry
 Replaces: kasrang
 Conflicts: kasrang
-Version: ${VERSION}
+Version: ${VERSION/-/\~}
 Section: net
 Priority: optional
 Architecture: amd64
@@ -146,8 +146,8 @@ if command -v rpmbuild >/dev/null 2>&1; then
   mkdir -p "$RPM_TOP"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
   cat > "$RPM_TOP/SPECS/kadooberry.spec" <<EOF
 Name: kadooberry
-Obsoletes: kasrang < $VERSION-1
-Version: ${VERSION}
+Obsoletes: kasrang < ${VERSION/-/\~}-1
+Version: ${VERSION/-/\~}
 Release: 1
 Summary: KadooBerry Xray-core VPN client
 License: GPL-3.0-or-later

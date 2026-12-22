@@ -70,6 +70,8 @@
   margin:0 0 18px;border-radius:16px;font-size:14px;font-weight:600;
   animation:update-in .32s var(--out);
 }
+#update-bar:not([hidden]) {display:block;width:100%;height:6px;accent-color:var(--primary);margin-block:6px}
+#update-stats {font-variant-numeric:tabular-nums;font-size:13px;color:var(--text)}
 #install-update {min-height:36px;padding:6px 18px;border-radius:11px}
 #update-notice[data-busy] #install-update {opacity:.75}
 @keyframes update-in {from {opacity:0;transform:translateY(-6px)}}

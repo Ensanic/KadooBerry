@@ -133,7 +133,39 @@ internal fun AddressCard(state: AppState, visible: Boolean = true) {
         }
         if (connected) {
             Spacer(Modifier.height(10.dp))
-            ActionButton("Leak test", Modifier.fillMaxWidth().padding(end = 8.dp), Icons.Outlined.Shield) { testing = true }
+            var speed by remember { mutableStateOf(false) }
+            if (speed && !low) SpeedDialog { speed = false }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionButton("Leak test", Modifier.weight(1f), Icons.Outlined.Shield) { testing = true }
+                if (!low) ActionButton("Speed test", Modifier.weight(1f)) { speed = true }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedDialog(close: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var result by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    ToolDialog("Speed test", close) {
+        Hint("Uses about 5 MB through the current tunnel. Measures a 4 MB download and a 1 MB upload to Cloudflare, including connection time.")
+        if (result.isNotEmpty()) Hint(result)
+        ActionButton(if (busy) "Testing…" else "Start test", enabled = !busy, primary = true) {
+            busy = true
+            result = "Testing…"
+            scope.launch {
+                try {
+                    val tunnel = requireNotNull(CoreManager.tunnel)
+                    val down = withContext(Dispatchers.IO) { tunnel.speedSample(false) }
+                    result = "↓ %.1f Mbps".format(java.util.Locale.US,down)
+                    check(tunnel === CoreManager.tunnel)
+                    val up = withContext(Dispatchers.IO) { tunnel.speedSample(true) }
+                    result += "    ↑ %.1f Mbps".format(java.util.Locale.US,up)
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { result = "Speed test failed" }
+                finally { busy = false }
+            }
         }
     }
 }

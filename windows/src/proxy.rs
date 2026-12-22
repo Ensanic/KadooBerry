@@ -21,6 +21,9 @@ trait ProxySettings {
     fn read(&self, index: usize) -> io::Result<Value>;
     fn write(&self, index: usize, value: &Value) -> io::Result<()>;
     fn notify(&self) {}
+    fn restore_context(&self, _applied: &Settings) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 struct Journal {
@@ -57,10 +60,11 @@ impl Journal {
         let snapshot: Snapshot = serde_json::from_slice(&data)?;
         // The endpoint is written first and restored last. If the user changed it,
         // leave their entire replacement configuration alone.
-        let same_endpoint = backend.read(0)? == snapshot.applied[0];
+        backend.restore_context(&snapshot.applied)?;
+        let same_endpoint = cfg!(target_os = "macos") || backend.read(0)? == snapshot.applied[0];
         // GNOME stores the port separately. It may still have its original
         // value if writing the new settings was interrupted after the host.
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
         let same_endpoint = same_endpoint && {
             let port = backend.read(1)?;
             port == snapshot.applied[1] || port == snapshot.before[1]
@@ -79,6 +83,7 @@ impl Journal {
 
     fn apply(&self, backend: &impl ProxySettings, applied: Settings) -> io::Result<()> {
         self.restore(backend)?;
+        backend.restore_context(&applied)?;
         let before = [backend.read(0)?, backend.read(1)?, backend.read(2)?];
         let snapshot = Snapshot { before, applied };
         let bytes = serde_json::to_vec(&snapshot)?;
@@ -115,7 +120,11 @@ impl SystemProxy {
         let journal = Journal::open(folder)?;
         let backend = platform::Backend::open()?;
         let executable = std::env::current_exe()?;
-        journal.apply(&backend, platform::values(port))?;
+        #[cfg(not(target_os = "macos"))]
+        let applied = platform::values(port);
+        #[cfg(target_os = "macos")]
+        let applied = backend.values(port)?;
+        journal.apply(&backend, applied)?;
         // The helper's only input is EOF. Normal shutdown restores in-process.
         let mut cmd = std::process::Command::new(executable);
         #[cfg(windows)]
@@ -236,7 +245,11 @@ mod platform {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "mac_proxy.rs"]
+mod platform;
+
+#[cfg(target_os = "linux")]
 mod platform {
     use super::*;
     use std::process::Command;
@@ -285,7 +298,7 @@ mod platform {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "macos")))]
 mod tests {
     use super::*;
     use std::cell::RefCell;

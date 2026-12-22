@@ -1,7 +1,7 @@
 name: Build installers
 on:
   push:
-    branches: [main]
+    branches: [main, codex/v3-beta]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -54,7 +54,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ env.ROBOLECTRIC_ANDROID }}
+          key: robolectric-${{ env.ROBOLECTRIC_ANDROID }}-sdk35-v1
       - name: Download the Android jar for Robolectric
         if: steps.robolectric.outputs.cache-hit != 'true'
         run: |
@@ -66,13 +66,21 @@ jobs:
           echo "$ROBOLECTRIC_ANDROID_SHA512  $jar" | sha512sum --check
           mkdir -p "$HOME/.m2/repository/$(dirname "$path")"
           mv "$jar" "$HOME/.m2/repository/$path"
+          # Robolectric also loads the compile SDK to resolve binary resources.
+          sdk=15-robolectric-12650502-i7
+          path="org/robolectric/android-all-instrumented/$sdk/android-all-instrumented-$sdk.jar"
+          curl -fsSL --retry 3 -o "$jar" "https://repo.maven.apache.org/maven2/$path" ||
+            curl -fsSL --retry 3 -o "$jar" "https://maven-central.storage-download.googleapis.com/maven2/$path"
+          echo "87bdd0341838f5f630e1ff412ab29cb2f06e0f8cb7751f14679d11b4ee6084873001f8f6a8581ae6e139fa7c9a654b632412827430f984ebecc3c2588674f7e7  $jar" | sha512sum --check
+          mkdir -p "$HOME/.m2/repository/$(dirname "$path")"
+          mv "$jar" "$HOME/.m2/repository/$path"
       # Saved before the tests, so that a failing test does not lose it.
       - name: Save the Android jar for Robolectric
         if: steps.robolectric.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ env.ROBOLECTRIC_ANDROID }}
+          key: robolectric-${{ env.ROBOLECTRIC_ANDROID }}-sdk35-v1
       - name: Check that all version numbers match
         run: bash scripts/check-version.sh
       - name: Fetch verified core and test Android
@@ -156,7 +164,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows
-          path: build/dist/*.exe
+          path: |
+            build/dist/*.exe
+            build/dist/*.zip
           compression-level: 0
           if-no-files-found: error
 
@@ -196,9 +206,31 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            windows/target
+          key: kadooberry-mac-v1-${{ hashFiles('windows/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: kadooberry-mac-v1-${{ hashFiles('windows/Cargo.lock') }}-
+      - name: Build and verify universal macOS app
+        run: bash macos/package.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos
+          path: build/dist/KadooBerry-macOS-Universal.dmg
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [core, windows, linux, sign]
+    needs: [core, windows, linux, macos, sign]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -208,7 +240,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: '{android,windows,linux}'
+          pattern: '{android,windows,linux,macos}'
           merge-multiple: true
       - name: Build optional deltas from previous stable release
         env:
@@ -241,7 +273,7 @@ jobs:
         run: |
           shopt -s nullglob
           deltas=(*.kdp.gz)
-          sha256sum KadooBerry-Android-Universal.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz "${deltas[@]}" > SHA256SUMS.txt
+          sha256sum KadooBerry-Android-Universal.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Windows-x64-Portable.zip KadooBerry-macOS-Universal.dmg KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz "${deltas[@]}" > SHA256SUMS.txt
           flags=()
-          [[ "$GITHUB_REF_NAME" != *-* ]] || flags+=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --generate-notes KadooBerry-Android-Universal.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz SHA256SUMS.txt "${deltas[@]}"
+          [[ "$GITHUB_REF_NAME" != *-* ]] || flags+=(--prerelease --latest=false)
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --generate-notes KadooBerry-Android-Universal.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Windows-x64-Portable.zip KadooBerry-macOS-Universal.dmg KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz SHA256SUMS.txt "${deltas[@]}"

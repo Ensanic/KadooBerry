@@ -338,7 +338,10 @@ internal class SessionService(
                             if (token != generation || !ownsSession) return@launch
                             if (health.result(SystemClock.elapsedRealtime(), ok)) lost("The server stopped answering")
                         }
-                        if (++widgetTicks % 3 == 0) KasraWidgetProvider.updateAll(service)
+                        if (++widgetTicks % 3 == 0) {
+                            KasraWidgetProvider.updateAll(service)
+                            Notifications.refreshSpeed(service, session, stats.downBps, stats.upBps)
+                        }
                         val sid = session.server?.id
                         if (sid != null && delta > 0L) {
                             when (state.features.recordBudgetDelta(sid, delta)) {

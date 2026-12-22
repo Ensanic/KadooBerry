@@ -158,14 +158,31 @@ enum Request {
 }
 
 impl Desktop {
-    fn commit(&mut self, next: Profile) -> Result<(), String> {
+    fn commit(&mut self, mut next: Profile) -> Result<(), String> {
+        if next.preferences.no_history {
+            next.health.clear();
+        }
         storage::save(&self.folder, &next)?;
         self.profile = next;
+        self.pause_history();
         self.revision += 1;
         Ok(())
     }
 
+    fn pause_history(&mut self) {
+        let paused = self.profile.preferences.no_history;
+        self.engine.pause_log(paused);
+        self.resolver.pause_log(paused);
+        if paused {
+            self.timeline.clear();
+            self.profile.health.clear();
+        }
+    }
+
     pub fn record_timeline(&mut self, kind: &str, detail: &str) {
+        if self.profile.preferences.no_history {
+            return;
+        }
         let (sid, sname) = self
             .profile
             .current()
@@ -1021,6 +1038,49 @@ async fn check_update(state: State<'_, Shared>) -> Result<Value, String> {
 }
 
 #[tauri::command]
+async fn speed_sample(upload: bool, state: State<'_, Shared>) -> Result<f64, String> {
+    let tunnel = {
+        let client = state.lock().map_err(|_| "Session unavailable.")?;
+        if client.profile.preferences.ultra_low_usage {
+            return Err("Disabled in Ultra Low Usage mode.".into());
+        }
+        client.engine.tunnel().ok_or("Connect to a server first.")?
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::Read;
+        let client = reqwest::blocking::Client::builder()
+            .proxy(tunnel.proxy()?)
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(25))
+            .build()
+            .map_err(|_| "Test unavailable")?;
+        let size = if upload { 1_000_000 } else { 4_000_000 };
+        let request = if upload {
+            client
+                .post("https://speed.cloudflare.com/__up")
+                .body(vec![0u8; size])
+        } else {
+            client.get("https://speed.cloudflare.com/__down?bytes=4000000")
+        };
+        let start = Instant::now();
+        let response = request.send().map_err(|_| "Speed test failed")?;
+        if !response.status().is_success() {
+            return Err("Speed test failed".to_string());
+        }
+        if !upload {
+            let copied = std::io::copy(&mut response.take(size as u64 + 1), &mut std::io::sink())
+                .map_err(|_| "Download interrupted.")?;
+            if copied != size as u64 {
+                return Err("Download interrupted.".into());
+            }
+        }
+        Ok(size as f64 * 8.0 / start.elapsed().as_secs_f64().max(0.001) / 1e6)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn public_ip(state: State<'_, Shared>) -> Result<Value, String> {
     let shared = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -1143,6 +1203,9 @@ async fn ping(id: String, state: State<'_, Shared>) -> Result<u64, String> {
             Err("Timeout".to_owned())
         })();
         if let Ok(mut client) = shared.lock() {
+            if client.profile.preferences.no_history {
+                return result;
+            }
             client
                 .profile
                 .health
@@ -1162,6 +1225,14 @@ fn set_language(app: tauri::AppHandle, persian: bool) {
     system::set_language(&app, persian);
 }
 
+fn portable_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    dir.join("portable.flag")
+        .is_file()
+        .then(|| dir.join("KadooBerryData"))
+}
+
 fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--watch-system-proxy")) {
         proxy::SystemProxy::watch();
@@ -1169,7 +1240,13 @@ fn main() {
     }
     tauri::Builder::default()
         .setup(|app| {
-            let folder = app.path().app_local_data_dir()?;
+            let folder = match portable_dir() {
+                Some(dir) => {
+                    std::fs::create_dir_all(&dir)?;
+                    dir
+                }
+                None => app.path().app_local_data_dir()?,
+            };
             let engine = Engine::default();
             match proxy::SystemProxy::recover(&folder) {
                 Ok(true) => {
@@ -1206,6 +1283,7 @@ fn main() {
                 regular_ips: Vec::new(),
                 leak_test: None,
             }));
+            client.lock().unwrap().pause_history();
             app.manage(client.clone());
             system::tray(app.handle())?;
             system::monitor(client, startup, dns);
@@ -1252,8 +1330,10 @@ fn main() {
             export_backup,
             save_backup,
             set_language,
+            system::tray_privacy,
             check_update,
             public_ip,
+            speed_sample,
             start_leak_test,
             finish_leak_test,
             core_version,

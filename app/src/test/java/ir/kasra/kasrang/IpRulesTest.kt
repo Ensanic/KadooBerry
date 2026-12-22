@@ -314,6 +314,14 @@ class IpRulesTest {
             provider.metaData.getInt("android.support.FILE_PROVIDER_PATHS"))
     }
 
+    @Test fun betaAndProgress() {
+        val tools = ir.kasra.kasrang.core.ServerTools
+        assertFalse(tools.isNewer("2.1.0", "3.0.0-beta.1"))
+        assertTrue(tools.isNewer("3.0.0", "3.0.0-beta.1"))
+        assertEquals(25, ir.kasra.kasrang.core.UpdateProgress(1, 4).percent)
+        assertEquals(null, ir.kasra.kasrang.core.UpdateProgress(1, 0).percent)
+    }
+
     @Test fun updateOnlyUsesStableOfficialApk() {
         val digest = "a".repeat(64)
         val root = org.json.JSONObject().put("tag_name", "v1.10.0").put("html_url", "https://example.org")

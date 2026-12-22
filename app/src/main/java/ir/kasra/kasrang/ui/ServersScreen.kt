@@ -56,6 +56,12 @@ fun ServersScreen(
     var refreshing by remember { mutableStateOf(false) }
     var historyGroup by rememberSaveable { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
+    var worker by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var done by remember { mutableIntStateOf(0) }
+    var count by remember { mutableIntStateOf(0) }
+    var country by rememberSaveable { mutableStateOf("") }
+    var protocol by rememberSaveable { mutableStateOf("") }
+    val names = countryNames()
     var starred by rememberSaveable { mutableStateOf(false) }
     val favorites = state.settings.favorites
     val session = ConnectionController.session
@@ -74,12 +80,20 @@ fun ServersScreen(
     val sortByPing = state.settings.sortByPing
     // Bumped when a test finishes. Rows keep their place while a batch is running.
     var measured by remember { mutableIntStateOf(0) }
-    val matching = remember(servers, filter, query, favorites, starred) {
-        val key = query.trim()
+    val codes = remember(servers) { servers.mapNotNull { flagCode(it.name) }.distinct().sorted() }
+    val protocols = remember(servers) { servers.map { it.protocol }.distinct().sorted() }
+    val matching = remember(servers, filter, query, favorites, starred, country, protocol, names) {
+        val words = query.trim().split(' ').filter { it.isNotBlank() }
         servers.filter {
             (!starred || it.id in favorites) &&
-            (filter == null || it.group == filter) && (key.isEmpty() || it.name.contains(key, true) ||
-                it.address.contains(key, true) || it.protocol.contains(key, true))
+            (filter == null || it.group == filter) &&
+            (protocol.isEmpty() || it.protocol == protocol) &&
+            (country.isEmpty() || flagCode(it.name) == country) &&
+            words.all { word ->
+                val code = flagCode(it.name).orEmpty()
+                listOf(it.name, it.address, it.protocol, it.group, it.notes, code, names[code].orEmpty())
+                    .any { field -> field.contains(word, true) }
+            }
         }
     }
 
@@ -106,20 +120,44 @@ fun ServersScreen(
         }
     }
 
-    fun testAll(pick: Boolean = false) {
-        if (testing) return
+    fun testAll(pick: Boolean = false, quick: Boolean = false) {
+        val targets = visible.filterNot { it.pinging }
+        if (testing || targets.isEmpty() || state.settings.ultraLowUsage) return
         testing = true
-        scope.launch {
+        done = 0
+        count = targets.size
+        worker = scope.launch {
             try {
                 // A fixed number of workers, even for thousands of configurations.
-                val queue = visible.iterator()
+                val queue = targets.iterator()
+                var winner: ServerConfig? = null
                 coroutineScope {
-                    repeat(minOf(8, visible.size)) {
-                        launch { while (queue.hasNext()) ping(queue.next()) }
+                    val workers = mutableListOf<kotlinx.coroutines.Job>()
+                    repeat(minOf(8, targets.size)) {
+                        workers += launch {
+                            while (queue.hasNext() && winner == null && !state.settings.ultraLowUsage) {
+                                val candidate = queue.next()
+                                ping(candidate)
+                                done++
+                                if (quick && candidate.pingMs != null && candidate in state.servers && winner == null) {
+                                    winner = candidate
+                                    val self = coroutineContext[kotlinx.coroutines.Job]
+                                    workers.filter { it !== self }.forEach { it.cancel() }
+                                }
+                            }
+                        }
                     }
                 }
-                if (pick) {
-                    val best = visible.filter { it in state.servers && (it.pingMs ?: -1) >= 0 }
+                if (state.settings.ultraLowUsage) return@launch
+                if (quick) {
+                    val first = winner
+                    when {
+                        first == null || first !in state.servers -> onMessage("None of these servers responded")
+                        ConnectionController.session.active -> onMessage("Wait for the connection to finish")
+                        else -> onSwitch(first)
+                    }
+                } else if (pick) {
+                    val best = targets.filter { it in state.servers && (it.pingMs ?: -1) >= 0 }
                         .minByOrNull { it.pingMs!! }
                     val now = ConnectionController.session
                     when {
@@ -155,6 +193,15 @@ fun ServersScreen(
                 ) {
                     item { Chip(t("all"), filter == null && !starred) { group = null; starred = false } }
                     item { Chip("★ Favorites", starred) { starred = !starred } }
+                    if (codes.isNotEmpty() || country.isNotBlank()) item {
+                        ServerFilter("All countries", codes, country, { names[it] ?: it }) { country = it }
+                    }
+                    if (protocols.size > 1 || protocol.isNotBlank()) item {
+                        ServerFilter("All protocols", protocols, protocol, { it }) { protocol = it }
+                    }
+                    if (!state.settings.ultraLowUsage && !session.active && visible.isNotEmpty()) item {
+                        Chip("Connect to first reply", false) { testAll(quick = true) }
+                    }
                     item { Chip("Sort by ping", sortByPing) { state.settings.updateSortByPing(!sortByPing) } }
                     if (!state.settings.ultraLowUsage) item { Chip("Find fastest", false) { if (visible.isNotEmpty()) testAll(true) } }
                     items(groups) { name -> Chip(name, name == filter, translate = false) { group = name } }
@@ -197,10 +244,18 @@ fun ServersScreen(
                         }
                     }
                     ActionButton(
-                        if (testing) "Testing…" else t("test_all"), icon = Icons.Rounded.SignalCellularAlt,
-                        enabled = !state.settings.ultraLowUsage && !testing && visible.isNotEmpty(), onClick = { testAll() },
+                        if (testing) "Stop" else t("test_all"), icon = Icons.Rounded.SignalCellularAlt,
+                        enabled = testing || (!state.settings.ultraLowUsage && visible.isNotEmpty()),
+                        onClick = { if (testing) worker?.cancel() else testAll() },
                     )
                 }
+            }
+        }
+        if (testing) item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.LinearProgressIndicator(progress = { done.toFloat() / count.coerceAtLeast(1) },
+                    modifier = Modifier.weight(1f), color = p.accent, trackColor = p.hairline)
+                Text("$done / $count", Modifier.padding(start = 12.dp), color = p.muted, translate = false)
             }
         }
         if (visible.isEmpty()) item {
@@ -215,7 +270,7 @@ fun ServersScreen(
                 Spacer(Modifier.height(16.dp))
                 if (servers.isEmpty()) ActionButton("Import server", icon = Icons.Rounded.Add,
                     primary = true, onClick = onImportClick)
-                else ActionButton("Clear filters") { query = ""; group = null; starred = false }
+                else ActionButton("Clear filters") { query = ""; group = null; starred = false; country = ""; protocol = "" }
             }
         }
         items(visible, key = { it.id }) { server ->
@@ -236,7 +291,7 @@ fun ServersScreen(
                         else -> state.select(server)
                     }
                 },
-                onPing = { scope.launch { ping(server); if (!testing) measured++ } },
+                onPing = { if (!testing) scope.launch { ping(server); if (!testing) measured++ } },
                 onDelete = {
                     if (active) onMessage("Disconnect before removing the active server")
                     else scope.launch {
@@ -245,6 +300,21 @@ fun ServersScreen(
                     }
                 },
             )
+        }
+    }
+}
+
+@Composable
+private fun ServerFilter(title: String, keys: List<String>, value: String, label: (String) -> String, pick: (String) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Chip(if (value.isEmpty()) title else label(value), value.isNotEmpty()) { menu = true }
+        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            (listOf("") + keys.sortedBy(label)).forEach { key ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(if (key.isEmpty()) title else label(key)) },
+                    onClick = { pick(key); menu = false })
+            }
         }
     }
 }

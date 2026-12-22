@@ -1,6 +1,7 @@
 package ir.kasra.kasrang.core
 
 import android.content.Context
+import android.os.SystemClock
 import android.content.pm.PackageManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -14,10 +15,17 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 
+internal data class UpdateProgress(
+    val received: Long = 0, val length: Long = 0, val bytesPerSecond: Long = 0,
+    val verifying: Boolean = false, val delta: Boolean = false,
+) {
+    val percent: Int? get() = if (length > 0) (received * 100 / length).coerceIn(0, 100).toInt() else null
+}
+
 // Use only this project's canonical release asset. No external URL or filename
 // from a release description or imported server is passed to the installer.
 @Suppress("DEPRECATION")
-internal suspend fun downloadUpdate(context: Context, info: UpdateInfo): File = withContext(Dispatchers.IO) {
+internal suspend fun downloadUpdate(context: Context, info: UpdateInfo, report: (UpdateProgress) -> Unit = {}): File = withContext(Dispatchers.IO) {
     val digest = requireNotNull(info.apkDigest)
     require(info.updateAvailable)
     val dir = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -27,7 +35,7 @@ internal suspend fun downloadUpdate(context: Context, info: UpdateInfo): File = 
         val patched = info.deltaDigest?.let { expected ->
             val patch = File.createTempFile("delta-", ".gz", dir)
             try {
-                downloadAsset(context, info, ServerTools.APK + ".from-v" + info.currentVersion + ".kdp.gz", patch, expected)
+                downloadAsset(context, info, ServerTools.APK + ".from-v" + info.currentVersion + ".kdp.gz", patch, expected, report)
                 applyDelta(File(context.applicationInfo.sourceDir), patch, temp)
                 check(fileDigest(temp).hex() == digest)
                 true
@@ -39,7 +47,7 @@ internal suspend fun downloadUpdate(context: Context, info: UpdateInfo): File = 
                 patch.delete()
             }
         } ?: false
-        if (!patched) downloadAsset(context, info, ServerTools.APK, temp, digest)
+        if (!patched) downloadAsset(context, info, ServerTools.APK, temp, digest, report)
         val pm = context.packageManager
         val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
         val incoming = checkNotNull(pm.getPackageArchiveInfo(temp.path, PackageManager.GET_SIGNATURES))
@@ -54,7 +62,9 @@ internal suspend fun downloadUpdate(context: Context, info: UpdateInfo): File = 
     }
 }
 
-private suspend fun downloadAsset(context: Context, info: UpdateInfo, name: String, dest: File, digest: String) {
+private suspend fun downloadAsset(context: Context, info: UpdateInfo, name: String, dest: File, digest: String, report: (UpdateProgress) -> Unit) {
+    val delta = name.endsWith(".kdp.gz")
+    report(UpdateProgress(delta = delta))
     val conn = ServerTools.updateConnection(context, URL("${ServerTools.RELEASES}/download/v${info.latestVersion}/$name"))
     try {
         conn.connectTimeout = 15_000
@@ -63,6 +73,10 @@ private suspend fun downloadAsset(context: Context, info: UpdateInfo, name: Stri
         val hash = MessageDigest.getInstance("SHA-256")
         val job = currentCoroutineContext()
         var total = 0L
+        val size = conn.contentLengthLong.coerceAtLeast(0)
+        var last = SystemClock.elapsedRealtime()
+        var previous = 0L
+        report(UpdateProgress(length = size, delta = delta))
         conn.inputStream.use { input ->
             dest.outputStream().use { output ->
                 val buffer = ByteArray(64 * 1024)
@@ -74,9 +88,16 @@ private suspend fun downloadAsset(context: Context, info: UpdateInfo, name: Stri
                     check(total <= MAX_APK)
                     hash.update(buffer, 0, n)
                     output.write(buffer, 0, n)
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - last >= 250) {
+                        report(UpdateProgress(total, size, (total - previous) * 1000 / (now - last), delta = delta))
+                        previous = total
+                        last = now
+                    }
                 }
             }
         }
+        report(UpdateProgress(total, size, verifying = true, delta = delta))
         check(total > 0 && hash.digest().hex() == digest)
     } finally {
         conn.disconnect()

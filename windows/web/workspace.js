@@ -1,7 +1,13 @@
 "use strict";
 (() => {
   const privacy=$("privacy");
+  if(navigator.userAgent.includes("Macintosh")){
+    document.querySelector('[data-mode="tun"]').hidden=true;
+    $("modes").style.gridTemplateColumns="1fr";
+  }
+  $("hotkey-row").hidden=!navigator.userAgent.includes("Windows");
   function privacyLabel(){
+    invoke("tray_privacy",{hidden:privacyEnabled()}).catch(()=>{});
     privacy.setAttribute("aria-pressed",String(privacyEnabled()));
     privacy.replaceChildren(icon(privacyEnabled()?"eye":"eyeOff"),
       i18n.tr(privacyEnabled()?"Exit privacy mode":"Privacy mode"));
@@ -62,6 +68,14 @@
           group.querySelector("summary").focus();
         });
       }
+      if(input.value.trim())for(const server of model.servers.filter(s=>
+        matchesText([s.name,s.group,s.protocol,s.notes].join(" "),input.value)).slice(0,12)){
+        option(list,server.name,server.protocol,async()=>{
+          $("sheet").close();$("server-search").value=server.name;
+          for(const key of ["country-filter","protocol-filter","group-filter"])$(key).value="";
+          favorites=false;await go("servers");
+        });
+      }
       if(!list.childElementCount)list.append(node("p","","No results"));
     }
     input.oninput=results;
@@ -76,30 +90,104 @@
     if((e.ctrlKey||e.metaKey) && e.code==="KeyK"){e.preventDefault();commands();}
   });
 
-  const labels={readings:"Session & IP",meter:"Traffic history","home-budget":"Data budget","connection-card":"Server & mode"};
-  const ids=Object.keys(labels);
-  let layout=ids.map(id=>({id,visible:true}));
-  try{
-    const saved=JSON.parse(localStorage.getItem("homeLayout"));
-    if(Array.isArray(saved) && saved.length===ids.length && ids.every(id=>saved.some(item=>item.id===id))){
-      layout=saved;
+  const guideSteps=[
+    ["home","Use + to import a server link or a subscription. You can do this later."],
+    ["servers","Test your servers here. Find fastest selects the quickest reply."],
+    ["split","Choose which apps and destinations use the tunnel. Leave the defaults to start."],
+    ["home","Tap Connect when ready. Use Customize home to move or hide cards."]
+  ];
+  async function guide(step){
+    const bar=$("guide");
+    if(step<0||step===guideSteps.length){
+      bar.hidden=true;
+      localStorage.setItem("guideSeen","1");return;
     }
-  }catch{}
-  function apply(cards){
-    layout=cards;
-    for(const {id,visible} of cards){
+    const [target,text]=guideSteps[step];
+    if(page!==target)await go(target);
+    if(page!==target)return;
+    bar.hidden=false;
+    bar.replaceChildren(node("span","note",(step+1)+" / 4"),node("span","grow",text),
+      action("Skip",()=>guide(-1),"plain"));
+    if(step)bar.append(action("Back",()=>guide(step-1)));
+    bar.append(action(step===3?"Done":"Next",()=>guide(step+1),"primary"));
+  }
+  window.startGuide=()=>{
+    if(!privacyEnabled()&&!model.servers.length&&!localStorage.getItem("guideSeen"))guide(0);
+  };
+  $("replay-guide").onclick=()=>guide(0);
+  $("home-tools").append(action("Servers",()=>go("servers")),action("Profiles",()=>$("profiles").click()),
+    action("Import",openImport),action("Activity",()=>go("log")));
+  const labels={readings:"Duration & latency","home-address":"IP address",meter:"Traffic history",
+    "home-budget":"Data budget","connection-card":"Server","mode-card":"Connection mode","home-tools":"Quick actions"};
+  const ids=Object.keys(labels);
+  function preset(name){
+    const order=name==="Focus"?["connection-card","readings","home-tools"]:
+      name==="Monitor"?["meter","readings","home-budget","home-address","connection-card","mode-card","home-tools"]:
+      ids.filter(id=>id!=="home-tools");
+    return {map:!name,cards:[...new Set([...order,...ids])].map(id=>({id,visible:order.includes(id)}))};
+  }
+  function restore(){
+    const defaults=preset();
+    try {
+      const saved=JSON.parse(localStorage.getItem("homeLayout"));
+      if(!Array.isArray(saved))return defaults;
+      const cards=[];
+      function add(id,visible){
+        if(ids.includes(id)&&!cards.some(x=>x.id===id))cards.push({id,visible:!!visible});
+      }
+      for(const {id,visible} of saved){
+        add(id,visible);
+        if(id==="readings"&&!saved.some(x=>x.id==="home-address"))add("home-address",visible);
+        if(id==="connection-card"&&!saved.some(x=>x.id==="mode-card"))add("mode-card",visible);
+      }
+      for(const c of defaults.cards)add(c.id,c.visible);
+      return {cards,map:localStorage.getItem("showRouteMap")!=="0"};
+    }catch{return defaults;}
+  }
+  let layout=restore();
+  function apply(value,save=false){
+    $("route-map").classList.toggle("hidden-card",!value.map);
+    $("home").classList.toggle("without-map",!value.map);
+    for(const {id,visible} of value.cards){
       $(id).classList.toggle("hidden-card",!visible);
       $("home").append($(id));
     }
-    try{localStorage.setItem("homeLayout",JSON.stringify(cards));}catch{}
-    if(model)refreshMeter();
+    if(save){
+      layout=value;
+      localStorage.setItem("homeLayout",JSON.stringify(value.cards));
+      localStorage.setItem("showRouteMap",value.map?"1":"0");
+    }
+    if(model){refreshMeter();window.routeMap?.refresh();}
   }
   apply(layout);
-  $("customize").onclick=()=>{
-    const area=panel("Customize home");
-    const rows=node("div","stack");
+  function customize(value){
+    const area=panel("Customize home","Drag to reorder or use the arrows. Connection controls stay on top.");
+    const rows=node("div","stack"), choices=node("div","tools");
     rows.id="custom-rows";
-    const before=layout, draft=layout.map(item=>({...item}));
+    const draft=value.cards.map(item=>({...item}));
+    const map=node("input");map.type="checkbox";map.checked=value.map;
+    const toggle=node("label","tools");toggle.append(map,node("span","","Route map"));
+    for(const name of ["Focus","Monitor","Reset to default"]){
+      choices.append(action(name,()=>customize(preset(name==="Reset to default"?"":name))));
+    }
+    area.append(choices,toggle);
+    const changes=()=>({cards:draft,map:map.checked});
+    function commit(){
+      const before=layout;
+      apply(changes(),true);
+      $("layout-preview").hidden=true;
+      $("sheet").close();notice("Home updated",()=>apply(before,true));
+    }
+    function preview(){
+      const bar=$("layout-preview");
+      const end=()=>{bar.hidden=true;apply(layout);};
+      bar.replaceChildren(action("Back to editor",()=>{end();customize(changes());}),
+        action("Cancel",end),action("Save",commit,"primary"));
+      bar.hidden=false;
+      $("sheet").close();
+      apply(changes());
+      document.querySelector("main").scrollTop=0;
+    }
     function move(index,to){
       if(to===index || to<0 || to>=draft.length)return;
       draft.splice(to,0,draft.splice(index,1)[0]);renderRows();
@@ -113,6 +201,8 @@
         check.setAttribute("aria-label",i18n.tr(labels[item.id]));
         check.onchange=()=>item.visible=check.checked;
         const up=action("↑",()=>move(i,i-1),"bare"),down=action("↓",()=>move(i,i+1),"bare");
+        up.setAttribute("aria-label",i18n.tr("Move up")+" · "+i18n.tr(labels[item.id]));
+        down.setAttribute("aria-label",i18n.tr("Move down")+" · "+i18n.tr(labels[item.id]));
         up.disabled=i===0;down.disabled=i===draft.length-1;
         row.append(check,node("span","grow",labels[item.id]),up,down);
         row.onpointerdown=e=>{
@@ -121,6 +211,7 @@
           row.onpointermove=ev=>row.style.transform="translateY("+(ev.clientY-e.clientY)+"px)";
           row.onlostpointercapture=ev=>{
             row.onpointermove=null;row.style.transform="";
+            if(Math.abs(ev.clientY-e.clientY)<6)return;
             const to=[...rows.children].findIndex(r=>ev.clientY<r.getBoundingClientRect().bottom);
             move(i,to<0?draft.length-1:to);
           };
@@ -129,10 +220,11 @@
       });
     }
     renderRows();
-    area.append(rows,action("Save",()=>{
-      apply(draft);$("sheet").close();notice("Home updated",()=>apply(before));
-    },"primary"));
-  };
+    const footer=node("div","tools");
+    footer.append(action("Preview",preview),action("Save",commit,"primary"));
+    area.append(rows,footer);
+  }
+  $("customize").onclick=()=>customize(layout);
   for(const b of document.querySelectorAll("[data-theme-choice]")){
     const choose=b.onclick;
     b.onclick=async e=>{

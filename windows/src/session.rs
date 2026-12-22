@@ -22,11 +22,13 @@ impl Desktop {
         self.live = false;
         self.engine.ends_at = None;
         let res = self.open(false);
-        self.profile
-            .health
-            .entry(server_id)
-            .or_default()
-            .record_connect(res.is_ok());
+        if !self.profile.preferences.no_history {
+            self.profile
+                .health
+                .entry(server_id)
+                .or_default()
+                .record_connect(res.is_ok());
+        }
         let _ = storage::save(&self.folder, &self.profile);
         match &res {
             Ok(()) => self.record_timeline("connected", "Session started"),

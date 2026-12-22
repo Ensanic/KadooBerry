@@ -113,13 +113,16 @@ class Tunnel(
         }
     }
 
-    private fun <T> request(url: URL, read: (status: Int?, body: InputStream) -> T): T {
+    private fun <T> request(url: URL, upload: Int = 0, read: (status: Int?, body: InputStream) -> T): T {
         val host = url.host.trim('[', ']')
         val port = if (url.port > 0) url.port else url.defaultPort
         fun ask(socket: Socket): T {
             // HTTP/1.0 keeps the server from splitting its answer into chunks.
-            socket.getOutputStream().write(("GET ${url.file.ifEmpty { "/" }} HTTP/1.0\r\nHost: ${url.authority}\r\n" +
-                "User-Agent: KadooBerry\r\nAccept: */*\r\nConnection: close\r\n\r\n").toByteArray())
+            val method = if (upload > 0) "POST" else "GET"
+            val header = if (upload > 0) "Content-Length: $upload\r\n" else ""
+            socket.getOutputStream().write(("$method ${url.file.ifEmpty { "/" }} HTTP/1.0\r\nHost: ${url.authority}\r\n" +
+                header + "User-Agent: KadooBerry\r\nAccept: */*\r\nConnection: close\r\n\r\n").toByteArray())
+            if (upload > 0) socket.getOutputStream().write(ByteArray(upload))
             val input = BufferedInputStream(socket.getInputStream())
             return read(input.head().firstOrNull().orEmpty().split(' ').getOrNull(1)?.toIntOrNull(), input)
         }
@@ -132,6 +135,26 @@ class Tunnel(
                 ask(socket)
             }
         }
+    }
+
+    fun speedSample(upload: Boolean): Double {
+        val size = if (upload) 1_000_000 else 4_000_000
+        val url = URL("https://speed.cloudflare.com/" + if (upload) "__up" else "__down?bytes=$size")
+        val start = System.nanoTime()
+        request(url, if (upload) size else 0) { status, input ->
+            check(status in 200..299)
+            if (!upload) {
+                val buffer = ByteArray(64 * 1024)
+                var left = size
+                while (left > 0) {
+                    check(System.nanoTime() - start < 25_000_000_000L)
+                    val n = input.read(buffer, 0, minOf(buffer.size, left))
+                    check(n > 0)
+                    left -= n
+                }
+            }
+        }
+        return size * 8000.0 / (System.nanoTime() - start).coerceAtLeast(1)
     }
 
     fun get(url: URL): String = request(url) { status, body ->

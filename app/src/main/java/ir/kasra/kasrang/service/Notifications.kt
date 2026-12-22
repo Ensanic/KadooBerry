@@ -116,13 +116,13 @@ object Notifications {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
     }
 
-    internal fun connection(context: Context, session: Session): Notification {
+    internal fun connection(context: Context, session: Session, speed: String? = null): Notification {
         val mode = requireNotNull(session.mode)
         val label = if (mode == ConnMode.TUN) "VPN" else "Local proxy"
         val builder = base(context)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentTitle(tr("$label · ${session.phase.title}"))
-            .setContentText(if (session.phase == Phase.Blocked) tr("Kill Switch is holding traffic back.") else session.server?.name?.takeUnless { hidden(context) })
+            .setContentText(if (session.phase == Phase.Blocked) tr("Kill Switch is holding traffic back.") else (speed ?: session.server?.name)?.takeUnless { hidden(context) })
         fun action(title: String, command: String) {
             val intent = ConnectionController.command(context, mode, command)
             builder.addAction(0, tr(title), PendingIntent.getService(context, 1, intent, PendingIntent.FLAG_IMMUTABLE))
@@ -138,6 +138,12 @@ object Notifications {
         }
         if (session.phase != Phase.Disconnecting) action("Disconnect", ConnectionController.DISCONNECT)
         return builder.build()
+    }
+
+    fun refreshSpeed(context: Context, session: Session, down: Long, up: Long) {
+        if (hidden(context) || session.phase != Phase.Connected || !enabled(context)) return
+        val rates = "↓ ${ir.kasra.kasrang.ui.formatBytes(down)}/s    ↑ ${ir.kasra.kasrang.ui.formatBytes(up)}/s"
+        runCatching { manager(context).notify(ID_CONNECTED, connection(context, session, rates)) }
     }
 
     fun foreground(service: Service, session: Session) {

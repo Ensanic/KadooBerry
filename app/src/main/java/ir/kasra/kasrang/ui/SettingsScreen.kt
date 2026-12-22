@@ -82,6 +82,7 @@ fun SettingsScreen(
     onLog: () -> Unit,
     onAbout: () -> Unit,
     onAppLock: (Boolean) -> Unit,
+    onGuide: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
@@ -169,9 +170,23 @@ fun SettingsScreen(
         filter.SettingsGroup(Icons.Outlined.Sync, "Data & automation",
             if (s.ultraLowUsage) "Ultra Low Usage · Tracking paused" else "$failover · $refresh") {
             DataControls(state, onMessage)
+            var paused by remember { mutableStateOf(ir.kasra.kasrang.core.LogBus.paused) }
+            ToggleRow("Pause activity history", "Clear the local log, timeline and server tests. Data budgets continue to work.", paused) { enabled ->
+                ir.kasra.kasrang.core.LogBus.pause(enabled)
+                if (enabled) { state.features.timeline.clear(); state.features.clearHealth() }
+                context.getSharedPreferences("dashboard", 0).edit().putBoolean("noHistory", enabled).apply()
+                paused = enabled
+            }
+            DataReport(state, onMessage)
         }
         filter.SettingsGroup(Icons.Outlined.PhoneAndroid, "Android controls",
             "Shortcuts, notifications & permissions") {
+            ActionButton("Replay guide", onClick = onGuide)
+            Hint("For Always-on VPN, open Android VPN settings, tap the gear next to KadooBerry and enable Always-on VPN. Use TUN mode.")
+            ActionButton("Open VPN settings") {
+                runCatching { context.startActivity(Intent(AndroidSettings.ACTION_VPN_SETTINGS)) }
+                    .onFailure { onMessage("Open VPN settings") }
+            }
             WidgetButton(onMessage)
             ToggleRow(t("pinned_notif"), t("pinned_notif_desc"), s.pinnedNotification) { v ->
                 s.updatePinnedNotification(v)

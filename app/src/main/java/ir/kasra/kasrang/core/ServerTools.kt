@@ -246,7 +246,8 @@ object ServerTools {
         return when {
             lMaj != cMaj -> lMaj > cMaj
             lMin != cMin -> lMin > cMin
-            else -> lPat > cPat
+            lPat != cPat -> lPat > cPat
+            else -> "-beta." in current && "-" !in latest
         }
     }
 
