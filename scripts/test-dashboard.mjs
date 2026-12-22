@@ -1,13 +1,13 @@
 // Opens the floating dashboard in the installed Windows app and checks that it renders.
-// Usage: node scripts/test-dashboard.mjs <path to kadooberry.exe>
-import { spawn } from "node:child_process";
+// Usage: node scripts/test-dashboard.mjs <path to kadooberry.exe> (as administrator, on a CI machine)
+import { execFileSync, spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const port = 9333;
-const app = spawn(process.argv[2], {
-  stdio: "ignore",
-  env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
-});
+// An elevated app does not take WebView2 overrides from the environment, so set the machine policy.
+const policy = "HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
+execFileSync("reg", ["add", policy, "/v", "kadooberry.exe", "/d", `--remote-debugging-port=${port}`, "/f"]);
+const app = spawn(process.argv[2], { stdio: "ignore" });
 
 async function evaluate(page, expression) {
   const targets = await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(3000) })).json();
@@ -44,6 +44,12 @@ try {
     'document.getElementById("traffic").textContent === "No active session" && document.body.innerText'));
 } catch (e) {
   console.error(e.message);
+  console.error(app.exitCode === null ? "The app is still running" : `The app exited with ${app.exitCode}`);
+  console.error(execFileSync("powershell", ["-NoProfile", "-Command",
+    "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | ForEach-Object CommandLine"], { encoding: "utf8" }));
   code = 1;
-} finally { app.kill(); }
+} finally {
+  app.kill();
+  execFileSync("reg", ["delete", policy, "/v", "kadooberry.exe", "/f"]);
+}
 process.exit(code);
