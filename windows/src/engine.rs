@@ -45,16 +45,23 @@ fn configure_hidden(cmd: &mut Command, new_group: bool) -> &mut Command {
 
 /// HTTP proxies cannot carry UDP and many SOCKS proxies refuse it, so names are
 /// looked up over TCP. DNS over HTTPS covers proxies that only allow port 443.
-fn dns_servers(server: &Server, dns: &str) -> Vec<String> {
-    if !server.is_proxy() {
-        return vec![dns.to_owned()];
-    }
-    let host = if dns.contains(':') {
-        format!("[{dns}]")
-    } else {
-        dns.to_owned()
-    };
-    vec![format!("tcp://{host}"), format!("https://{host}/dns-query")]
+fn dns_without_udp(dns: &mut Value) {
+    let servers: Vec<String> = dns["servers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .flat_map(|address| {
+            let host = if address.contains(':') {
+                format!("[{address}]")
+            } else {
+                address.to_owned()
+            };
+            [format!("tcp://{host}"), format!("https://{host}/dns-query")]
+        })
+        .collect();
+    dns["servers"] = json!(servers);
+    dns["enableParallelQuery"] = json!(true);
 }
 
 /// Resolve the server before TUN captures DNS. Otherwise finding the server
@@ -190,12 +197,15 @@ fn config(
     routes.push(json!({"type":"field","network":"tcp,udp","outboundTag":"proxy"}));
     let mut cfg = json!({
         "log":{"loglevel":if prefs.verbose {"debug"} else {"warning"},"access":"none"},
-        "dns":{"tag":"dns-in","servers":dns_servers(server,&prefs.dns),"enableParallelQuery":server.is_proxy(),"queryStrategy":if prefs.ipv6 {"UseIP"} else {"UseIPv4"}},
+        "dns":{"tag":"dns-in","servers":[prefs.dns],"queryStrategy":if prefs.ipv6 {"UseIP"} else {"UseIPv4"}},
         "inbounds":inbounds,
         "outbounds":[server.outbound,{"tag":"direct","protocol":"freedom","settings":{"domainStrategy":"UseIP"}},
             {"tag":"dns-out","protocol":"dns"},{"tag":"block","protocol":"blackhole"}],
         "routing":{"domainStrategy":if destinations.is_empty() {"IPIfNonMatch"} else {"IPOnDemand"},"rules":routes}
     });
+    if server.is_proxy() {
+        dns_without_udp(&mut cfg["dns"]);
+    }
     if !addresses.is_empty() {
         cfg["dns"]["hosts"] = json!({format!("full:{}", server.host): addresses});
     }
@@ -677,10 +687,8 @@ mod tests {
         };
         for link in ["http://example.invalid:8080", "socks5://example.invalid"] {
             let value = dns(link, "1.1.1.1");
-            assert_eq!(
-                value["servers"],
-                json!(["tcp://1.1.1.1", "https://1.1.1.1/dns-query"])
-            );
+            assert_eq!(value["servers"][0], "tcp://1.1.1.1");
+            assert_eq!(value["servers"][1], "https://1.1.1.1/dns-query");
             assert_eq!(value["enableParallelQuery"], true);
             assert_eq!(
                 value["hosts"],
@@ -692,8 +700,8 @@ mod tests {
             );
         }
         assert_eq!(
-            dns("trojan://x@example.invalid:443", "1.1.1.1")["servers"],
-            json!(["1.1.1.1"])
+            dns("trojan://x@example.invalid:443", "1.1.1.1")["servers"][0],
+            "1.1.1.1"
         );
     }
 
