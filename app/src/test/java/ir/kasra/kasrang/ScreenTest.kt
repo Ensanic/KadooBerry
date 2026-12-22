@@ -75,6 +75,17 @@ class ScreenTest {
         compose.onNodeWithText("Appearance").assertIsDisplayed()
     }
 
+    @Test fun about() {
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithContentDescription("About KadooBerry").performClick()
+        compose.onNodeWithText("Developer · Kasra-Borjloo").assertIsDisplayed()
+        compose.onNodeWithText("Developer · Sadra-Khosravi").assertIsDisplayed()
+        for (garbled in listOf("â", "Â")) {
+            compose.onAllNodesWithText(garbled, substring = true).assertCountEquals(0)
+        }
+        capture("about")
+    }
+
     @Test fun appearanceAndSettingsGroups() {
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Accent color").assertDoesNotExist()

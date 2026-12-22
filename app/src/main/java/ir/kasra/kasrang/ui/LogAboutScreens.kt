@@ -88,6 +88,12 @@ fun LogScreen(onMessage: (String) -> Unit) {
     }
 }
 
+/** Display name to GitHub login. */
+private val DEVELOPERS = listOf(
+    "Kasra Borjloo" to "Kasra-Borjloo",
+    "Sadra Khosravi" to "Sadra-Khosravi",
+)
+
 @Composable
 fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Boolean,
                 install: (ir.kasra.kasrang.core.UpdateInfo) -> Unit) {
@@ -96,7 +102,7 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
 
-    val coreVersion by produceState("â€¦") {
+    val coreVersion by produceState("…") {
         value = withContext(Dispatchers.IO) { CoreManager.coreVersion() }
     }
     val state = (context.applicationContext as ir.kasra.kasrang.KasraApp).state
@@ -135,9 +141,12 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
                     Image(painterResource(R.drawable.ic_logo), null, modifier = Modifier.size(72.dp))
                 }
                 Spacer(Modifier.height(16.dp))
-                Text("Kasra Borjloo", color = p.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
-                Spacer(Modifier.height(4.dp))
-                Text("${t("developer")} Â· Kasra-Borjloo", color = p.muted, fontSize = 14.sp)
+                DEVELOPERS.forEachIndexed { index, (name, login) ->
+                    if (index > 0) Spacer(Modifier.height(14.dp))
+                    Text(name, color = p.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text("${t("developer")} · $login", color = p.muted, fontSize = 14.sp)
+                }
                 Spacer(Modifier.height(20.dp))
                 Column {
                     ActionButton(t("open_github"), Modifier.fillMaxWidth(), Icons.Filled.Link) {
@@ -147,7 +156,7 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
                     }
                     Spacer(Modifier.height(10.dp))
                     ActionButton(
-                        if (checking) "Checkingâ€¦" else t("check_update"), Modifier.fillMaxWidth(),
+                        if (checking) "Checking…" else t("check_update"), Modifier.fillMaxWidth(),
                         Icons.Filled.Refresh, enabled = !checking,
                     ) {
                         if (!checking) {
