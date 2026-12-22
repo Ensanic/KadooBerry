@@ -47,7 +47,7 @@ internal fun Text(
     androidx.compose.material3.Text(
         shown, modifier, color, fontSize,
         fontWeight = fontWeight,
-        fontFamily = fontFamily ?: if (letters) Dastkhat else null,
+        fontFamily = if (letters) Dastkhat else fontFamily,
         // Tracking breaks the joins between Persian letters.
         letterSpacing = if (letters) 0.sp else letterSpacing,
         textAlign = textAlign ?: if (own) TextAlign.Right else null,
