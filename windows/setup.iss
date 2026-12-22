@@ -1,7 +1,7 @@
 [Setup]
 AppId=ir.kasra.kasrang
 AppName=KadooBerry
-AppVersion=2.0.1
+AppVersion=2.0.2
 AppPublisher=Kasra-Borjloo
 DefaultDirName={autopf}\KadooBerry
 DisableProgramGroupPage=yes

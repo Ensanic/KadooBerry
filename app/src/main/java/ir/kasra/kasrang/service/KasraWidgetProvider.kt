@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
+import ir.kasra.kasrang.BuildConfig
 import ir.kasra.kasrang.KasraApp
 import ir.kasra.kasrang.MainActivity
 import ir.kasra.kasrang.R
@@ -53,8 +54,8 @@ class KasraWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        const val ACTION_TOGGLE = "ir.kasra.kasrang.WIDGET_TOGGLE"
-        const val ACTION_PAUSE_15 = "ir.kasra.kasrang.WIDGET_PAUSE_15"
+        const val ACTION_TOGGLE = "${BuildConfig.APPLICATION_ID}.WIDGET_TOGGLE"
+        const val ACTION_PAUSE_15 = "${BuildConfig.APPLICATION_ID}.WIDGET_PAUSE_15"
 
         fun updateAll(context: Context) {
             runCatching {

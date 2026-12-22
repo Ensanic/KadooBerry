@@ -298,13 +298,26 @@ class IpRulesTest {
         assertEquals("Alpha", state.servers[0].name)
     }
 
+    @Test fun updateProviderUsesTheInstalledAppId() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val authority = app.packageName + ".updates"
+        assertEquals("com.kadooberry.app", app.packageName)
+        val update = java.io.File(app.cacheDir, "updates/KadooBerry-Android-Universal.apk")
+        val uri = androidx.core.content.FileProvider.getUriForFile(app, authority, update)
+        assertEquals(authority, uri.authority)
+    }
+
     @Test fun updateOnlyUsesStableOfficialApk() {
         val digest = "a".repeat(64)
         val root = org.json.JSONObject().put("tag_name", "v1.10.0").put("html_url", "https://example.org")
         val tools = ir.kasra.kasrang.core.ServerTools
         assertEquals(null, tools.parseRelease(root, "1.9.0").apkDigest)
-        root.put("assets", org.json.JSONArray().put(org.json.JSONObject()
-            .put("name", "KadooBerry-Android.apk").put("digest", "sha256:$digest")))
+        val assets = org.json.JSONArray().put(org.json.JSONObject()
+            .put("name", "KadooBerry-Android.apk").put("digest", "sha256:$digest"))
+        root.put("assets", assets)
+        assertEquals(null, tools.parseRelease(root, "1.9.0").apkDigest)
+        assets.put(org.json.JSONObject()
+            .put("name", "KadooBerry-Android-Universal.apk").put("digest", "sha256:$digest"))
         val info = tools.parseRelease(root, "1.9.0")
         assertTrue(info.updateAvailable)
         assertEquals(digest, info.apkDigest)

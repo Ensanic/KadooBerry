@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import ir.kasra.kasrang.BuildConfig
 import ir.kasra.kasrang.data.ConnMode
 import ir.kasra.kasrang.data.DnsServer
 import ir.kasra.kasrang.service.KasraVpnService
@@ -129,8 +130,8 @@ object Dns {
 data class DnsSession(val server: DnsServer, val connected: Boolean = false)
 
 object DnsController {
-    const val START = "ir.kasra.kasrang.DNS_START"
-    const val STOP = "ir.kasra.kasrang.DNS_STOP"
+    const val START = "${BuildConfig.APPLICATION_ID}.DNS_START"
+    const val STOP = "${BuildConfig.APPLICATION_ID}.DNS_STOP"
     const val DNS_ID = "dns_id"
 
     var session by mutableStateOf<DnsSession?>(null)

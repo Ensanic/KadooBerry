@@ -282,7 +282,7 @@ object ServerTools {
     }
 
     const val RELEASES = "https://github.com/Kasra-Borjloo/KadooBerry/releases"
-    const val APK = "KadooBerry-Android.apk"
+    const val APK = "KadooBerry-Android-Universal.apk"
 
     internal fun parseRelease(root: JSONObject, current: String): UpdateInfo {
         val tag = root.getString("tag_name")

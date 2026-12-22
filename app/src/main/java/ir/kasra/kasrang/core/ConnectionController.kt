@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import ir.kasra.kasrang.BuildConfig
 import ir.kasra.kasrang.KasraApp
 import ir.kasra.kasrang.data.ConnMode
 import ir.kasra.kasrang.data.ServerConfig
@@ -38,13 +39,13 @@ data class Session(
 }
 
 object ConnectionController {
-    const val CONNECT = "ir.kasra.kasrang.CONNECT"
-    const val PAUSE = "ir.kasra.kasrang.PAUSE"
-    const val PAUSE_FOR = "ir.kasra.kasrang.PAUSE_FOR"
+    const val CONNECT = "${BuildConfig.APPLICATION_ID}.CONNECT"
+    const val PAUSE = "${BuildConfig.APPLICATION_ID}.PAUSE"
+    const val PAUSE_FOR = "${BuildConfig.APPLICATION_ID}.PAUSE_FOR"
     const val PAUSE_MINUTES = "pause_minutes"
-    const val SELECT = "ir.kasra.kasrang.SELECT"
-    const val RESUME = "ir.kasra.kasrang.RESUME"
-    const val DISCONNECT = "ir.kasra.kasrang.DISCONNECT"
+    const val SELECT = "${BuildConfig.APPLICATION_ID}.SELECT"
+    const val RESUME = "${BuildConfig.APPLICATION_ID}.RESUME"
+    const val DISCONNECT = "${BuildConfig.APPLICATION_ID}.DISCONNECT"
     const val SERVER_ID = "server_id"
 
     // Publish a single snapshot, so the status, target and clock always agree.

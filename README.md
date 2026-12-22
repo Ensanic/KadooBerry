@@ -18,7 +18,7 @@ KadooBerry is an [Xray-core](https://github.com/XTLS/Xray-core) client for peopl
 
 ## Install
 
-Open the [latest GitHub release](https://github.com/Kasra-Borjloo/KadooBerry/releases/latest) and choose an asset for your device. KadooBerry was previously named **KasraNG**. The project has kept its Android application ID, desktop profile location and portable backup format.
+Open the [latest GitHub release](https://github.com/Kasra-Borjloo/KadooBerry/releases/latest) and choose an asset for your device. KadooBerry was previously named **KasraNG**. The desktop profile location and portable backup format are compatible with earlier releases. Android users upgrading from 2.0.1 or earlier can follow the migration steps below.
 
 | Platform | Download | First launch |
 | --- | --- | --- |
@@ -27,6 +27,10 @@ Open the [latest GitHub release](https://github.com/Kasra-Borjloo/KadooBerry/rel
 | Linux, x86-64 | `.deb`, `.rpm`, `.AppImage` or `.tar.gz` | Use your package manager, make the AppImage executable, or extract the archive. The desktop UI uses GTK 3 and WebKitGTK 4.1. |
 
 Each release includes `SHA256SUMS.txt`. Compare the hash of your download with its entry using `Get-FileHash` in PowerShell or `sha256sum` on Linux.
+
+### Move from Android 2.0.1 or earlier
+
+Android 2.0.2 uses the application ID `com.kadooberry.app`. Install the new APK alongside the old app. In the old app, open **Settings → Backups & security → Encrypted backup** and save a backup. Disconnect the old VPN, then open the new app and restore that file with the same password. Check that your servers and rules are present before removing the old app. Android permissions, shortcuts, widgets, and local subscription history are set up separately.
 
 ### Updates
 
