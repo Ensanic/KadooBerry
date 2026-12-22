@@ -109,7 +109,7 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
     update?.let { info ->
         ToolDialog(if (info.updateAvailable) "Version ${info.latestVersion} available" else "Up to date", { update = null }) {
             Hint("Installed version ${info.currentVersion}")
-            if (info.notes.isNotBlank()) Hint(info.notes)
+            if (info.notes.isNotBlank()) ReleaseNotes(info.notes)
             if (info.updateAvailable && info.apkDigest != null) {
                 ActionButton(if (downloading) "Downloading…" else "Update", primary = true, enabled = !downloading) {
                     install(info)

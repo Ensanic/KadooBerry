@@ -306,7 +306,7 @@ async function checkUpdates(){
     if(r.updateAvailable && r.canInstall) {
       area.append(action("Update",()=>installUpdate(r),"primary"));
     }
-    if(r.notes)area.append(node("p","memo",r.notes));
+    if(r.notes){const notes=verbatim(renderMarkdown(r.notes));notes.dir="auto";area.append(notes);};
     if(r.releaseUrl)area.append(action("Copy release URL",async()=>{await navigator.clipboard.writeText(r.releaseUrl);$("sheet").close();notice("Release URL copied");}));
   }catch{area.replaceChildren(node("p","","Couldn’t read GitHub Releases. Check your connection and repository access."));}
 }
@@ -439,7 +439,12 @@ function setupDashboard(){
   setInterval(autoCheck, 60000);
   $("sheet").onclose=()=>{if(!$("sheet").open)$("sheet-body").replaceChildren();};
   $("close-sheet").onclick=()=>$("sheet").close();
-  for(const [id,fn] of Object.entries({profiles,mini:()=>invoke("toggle_mini_window"),lan:lanPanel,
+  window.__TAURI__.app.getVersion().then(v=>{$("app-version").textContent=v;}).catch(()=>{});
+  const mini=async()=>{
+    $("mini").disabled=true;
+    try{await invoke("toggle_mini_window");}finally{$("mini").disabled=false;}
+  };
+  for(const [id,fn] of Object.entries({profiles,mini,lan:lanPanel,
     simulate:simulator,updates:checkUpdates,backup:()=>backupDialog(false),restore:()=>backupDialog(true)}))
     $(id).onclick=()=>Promise.resolve().then(fn).catch(message);
   for(const key of ["ultraLowUsage","autoFailover","systemProxy"])$(key).onchange=()=>configure({[key]:$(key).checked});

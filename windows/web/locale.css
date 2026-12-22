@@ -49,3 +49,4 @@ html.loading body {visibility:hidden}
 }
 :lang(fa) #tip {line-height:1.8}
 #tip:popover-open {animation:enter .18s var(--out)}
+.switch strong > .help {margin-inline-start:8px;vertical-align:-3px}
