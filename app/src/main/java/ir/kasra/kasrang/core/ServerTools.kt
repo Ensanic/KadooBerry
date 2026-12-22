@@ -4,6 +4,7 @@ import android.util.Base64
 import ir.kasra.kasrang.data.ServerConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.Inet4Address
@@ -28,6 +29,8 @@ data class ServerEdit(
     val port: Int,
     val sni: String? = null,
     val fingerprint: String? = null,
+    val username: String? = null,
+    val password: String? = null,
 )
 
 data class UpdateInfo(
@@ -71,6 +74,20 @@ object ServerTools {
             .ifEmpty { ss?.optJSONObject("realitySettings")?.optString("fingerprint", "").orEmpty() }
     }
 
+    /** HTTP and SOCKS proxies, the only servers with an optional username and password. */
+    fun isProxy(server: ServerConfig): Boolean = runCatching {
+        JSONObject(server.outboundJson).optString("protocol") in listOf("http", "socks")
+    }.getOrDefault(false)
+
+    /** Username and password of an HTTP or SOCKS proxy, empty when it has none. */
+    fun accountOf(server: ServerConfig): Pair<String, String> {
+        if (!isProxy(server)) return "" to ""
+        val settings = JSONObject(server.outboundJson).optJSONObject("settings")
+        val servers = settings?.optJSONArray("servers")
+        val account = if (servers == null) settings else servers.optJSONObject(0)?.optJSONArray("users")?.optJSONObject(0)
+        return account?.optString("user").orEmpty() to account?.optString("pass").orEmpty()
+    }
+
     fun editServer(server: ServerConfig, edit: ServerEdit): ServerConfig {
         val name = edit.name.trim()
         val host = edit.address.trim()
@@ -97,6 +114,19 @@ object ServerTools {
             "wireguard" -> settings?.optJSONArray("peers")?.optJSONObject(0)?.apply {
                 val ep = if (':' in host) "[$host]:${edit.port}" else "$host:${edit.port}"
                 put("endpoint", ep)
+            }
+        }
+        if (isProxy(server) && (edit.username != null || edit.password != null)) {
+            val old = accountOf(server)
+            val user = edit.username ?: old.first
+            val pass = edit.password ?: old.second
+            val nested = settings?.optJSONArray("servers")?.optJSONObject(0)
+            (nested ?: settings)?.apply {
+                listOf("users", "user", "pass").forEach(::remove)
+                if (user.isNotEmpty() || pass.isNotEmpty()) {
+                    if (nested != null) put("users", JSONArray().put(JSONObject().put("user", user).put("pass", pass)))
+                    else { put("user", user); put("pass", pass) }
+                }
             }
         }
         val ss = ob.optJSONObject("streamSettings")
@@ -139,10 +169,12 @@ object ServerTools {
         // Fall back to an importable outbound when a URI would drop credentials or transport settings.
         val stream = ob.optJSONObject("streamSettings")
         val settings = ob.optJSONObject("settings")
-        val remote = settings?.optJSONArray("servers")?.optJSONObject(0)
+        val tls = stream?.optString("security") == "tls"
         if (stream?.optString("network", "tcp")?.let { it != "tcp" && it != "raw" } == true ||
             stream?.optJSONObject("tlsSettings")?.has("alpn") == true ||
-            settings?.has("port") == true || (proto == "socks" && remote?.has("users") == true) ||
+            settings?.has("port") == true || (proto == "socks" && tls) ||
+            (proto == "http" && (settings?.has("headers") == true || fingerprintOf(server).isNotEmpty() ||
+                sniOf(server).let { it.isNotEmpty() && it != server.address })) ||
             (proto == "trojan" && (stream?.optString("security") == "reality" || fingerprintOf(server).isNotBlank())) ||
             (proto == "vless" && settings?.optJSONArray("vnext")?.optJSONObject(0)?.optJSONArray("users")?.optJSONObject(0)?.optString("encryption", "none") != "none")
         ) return ob.put("tag", server.name).toString()
@@ -184,7 +216,11 @@ object ServerTools {
                 val creds = Base64.encodeToString("$method:$pw".toByteArray(), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
                 "ss://$creds@$hostFmt:${server.port}#$label"
             }
-            "socks" -> "socks5://$hostFmt:${server.port}#$label"
+            "socks", "http" -> {
+                val (user, pass) = accountOf(server)
+                Parser.proxyLink(if (proto == "socks") "socks5" else if (tls) "https" else "http",
+                    server.name, server.address, server.port, user, pass)
+            }
             else -> ob.put("tag", server.name).toString()
         }
     }

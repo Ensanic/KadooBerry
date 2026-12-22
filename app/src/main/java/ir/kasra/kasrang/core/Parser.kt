@@ -7,10 +7,11 @@ import org.json.JSONObject
 import org.yaml.snakeyaml.Yaml
 import java.net.URI
 import java.net.URLDecoder
+import java.net.URLEncoder
 
 /**
  * Parses anything that contains servers: share links (vless, vmess, trojan,
- * ss, socks, hysteria2, wireguard), subscription bodies (plain or base64),
+ * ss, http, socks, hysteria2, wireguard), subscription bodies (plain or base64),
  * Clash YAML, Xray JSON and sing-box JSON. Each result carries a ready-made
  * Xray outbound object.
  */
@@ -22,6 +23,8 @@ object Parser {
         val t = text.trim()
         if (t.isEmpty()) return null
         return when {
+            t.lines().any(::isHttpProxy) || PROXY_LINK.matches(t.lines().first().trim()) && !t.startsWith("http") ->
+                "That looks like a proxy link."
             t.startsWith("http://") || t.startsWith("https://") -> "That looks like a subscription link."
             LINK_SCHEMES.any { t.startsWith(it) } -> "That looks like a server link."
             t.startsWith("{") -> "That looks like a JSON config."
@@ -32,9 +35,37 @@ object Parser {
     }
 
     private val LINK_SCHEMES = listOf(
-        "vless://", "vmess://", "trojan://", "ss://", "socks://", "socks5://",
-        "hysteria2://", "hy2://", "wireguard://"
+        "vless://", "vmess://", "trojan://", "ss://", "hysteria2://", "hy2://", "wireguard://"
     )
+
+    /** scheme, credentials, host, port, trailing slash or query, name */
+    private val PROXY_LINK = Regex(
+        "(https?|socks5h?|socks)://(?:([^/?#\\s]*)@)?(\\[[0-9a-f:.]+]|[^:@/?#\\s\\[\\]]+)(?::(\\d+))?(/?(?:\\?[^#]*)?)(?:#(.*))?",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Subscriptions and HTTP proxies share a scheme. An address that is only a host
+     * with a port or credentials is a proxy; anything with a path is a subscription.
+     */
+    fun isHttpProxy(line: String): Boolean {
+        val (scheme, user, _, port, tail) = PROXY_LINK.matchEntire(line.trim())?.destructured ?: return false
+        val bare = tail.isEmpty() || (tail == "/" && scheme.equals("http", true))
+        return scheme.startsWith("http", true) && bare && (port.isNotEmpty() || user.isNotEmpty())
+    }
+
+    /** Builds the share link for a proxy entered by hand, so both import paths use one parser. */
+    fun proxyLink(scheme: String, name: String, host: String, port: Int, user: String, pass: String): String {
+        val address = host.trim().removeSurrounding("[", "]")
+        require(address.isNotEmpty() && address.length <= 253 && address.none { it.isWhitespace() || it in "/@?#%[]" }) {
+            "Enter a hostname or IP address without http:// or a port."
+        }
+        require(port in 1..65535) { "Port must be between 1 and 65535." }
+        fun enc(text: String) = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+        val auth = if (user.isEmpty() && pass.isEmpty()) "" else "${enc(user)}:${enc(pass)}@"
+        val label = if (name.isBlank()) "" else "#${enc(name.trim())}"
+        return "$scheme://$auth${if (':' in address) "[$address]" else address}:$port$label"
+    }
 
     fun parseText(text: String, group: String): Result {
         val t = text.trim()
@@ -70,10 +101,9 @@ object Parser {
                 t.startsWith("trojan://") -> parseVlessTrojan(t, group, vless = false)
                 t.startsWith("vmess://") -> parseVmess(t, group)
                 t.startsWith("ss://") -> parseShadowsocks(t, group)
-                t.startsWith("socks://") || t.startsWith("socks5://") -> parseSocks(t, group)
                 t.startsWith("hysteria2://") || t.startsWith("hy2://") -> parseHysteria2(t, group)
                 t.startsWith("wireguard://") -> parseWireGuard(t, group)
-                else -> null
+                else -> parseProxy(t, group)
             }
         }.getOrNull()
     }
@@ -273,25 +303,41 @@ object Parser {
         )
     }
 
-    private fun parseSocks(link: String, group: String): ServerConfig? {
-        val parts = splitLink(link.replaceFirst("socks5://", "socks://")) ?: return null
-        val outbound = JSONObject().apply {
-            put("protocol", "socks")
-            put("settings", JSONObject().put("servers", JSONArray().put(JSONObject().apply {
-                put("address", parts.host); put("port", parts.port)
-                if (parts.userInfo.isNotEmpty()) {
-                    put("users", JSONArray().put(JSONObject().apply {
-                        put("user", parts.userInfo.substringBefore(':'))
-                        put("pass", parts.userInfo.substringAfter(':', ""))
-                    }))
-                }
-            })))
-        }
+    private fun parseProxy(link: String, group: String): ServerConfig? {
+        val (scheme, account, rawHost, rawPort, _, label) = PROXY_LINK.matchEntire(link)?.destructured ?: return null
+        val http = scheme.startsWith("http", true)
+        if (http && !isHttpProxy(link)) return null
+        val tls = scheme.equals("https", true)
+        val host = rawHost.removeSurrounding("[", "]")
+        val port = if (rawPort.isEmpty()) { if (tls) 443 else if (http) 80 else 1080 } else rawPort.toInt()
+        if (port !in 1..65535) return null
+        // URLDecoder reads "+" as a space, which would corrupt passwords.
+        fun part(text: String) = dec(text.replace("+", "%2B"))
+        // Some clients share socks://base64(user:password)@host:port.
+        val packed = if (http || ':' in account) null else decodeBase64(part(account))?.takeIf { ':' in it && '\uFFFD' !in it }
+        val user = packed?.substringBefore(':') ?: part(account.substringBefore(':'))
+        val pass = packed?.substringAfter(':') ?: part(account.substringAfter(':', ""))
         return ServerConfig(
-            name = parts.name.ifEmpty { parts.host }, protocol = "SOCKS",
-            address = parts.host, port = parts.port, summary = "SOCKS5",
-            outboundJson = outbound.toString(), group = group, raw = link,
+            name = part(label).ifBlank { host }, protocol = if (http) "HTTP" else "SOCKS",
+            address = host, port = port,
+            summary = if (tls) "HTTPS" else if (http) "HTTP" else "SOCKS5",
+            outboundJson = proxyOutbound(if (http) "http" else "socks", host, port, user, pass,
+                if (tls) host else null).toString(),
+            group = group, raw = link,
         )
+    }
+
+    private fun proxyOutbound(protocol: String, host: String, port: Int, user: String, pass: String,
+                              tlsName: String? = null) = JSONObject().apply {
+        put("protocol", protocol)
+        put("settings", JSONObject().put("servers", JSONArray().put(JSONObject().apply {
+            put("address", host); put("port", port)
+            if (user.isNotEmpty() || pass.isNotEmpty()) {
+                put("users", JSONArray().put(JSONObject().put("user", user).put("pass", pass)))
+            }
+        })))
+        if (tlsName != null) put("streamSettings",
+            streamSettings(mapOf("security" to "tls", "sni" to tlsName), "tls"))
     }
 
     private fun parseHysteria2(link: String, group: String): ServerConfig? {
@@ -451,15 +497,8 @@ object Parser {
                     put("method", ob.optString("method")); put("password", ob.optString("password"))
                 })))
             }
-            "socks" -> JSONObject().apply {
-                put("protocol", "socks")
-                put("settings", JSONObject().put("servers", JSONArray().put(JSONObject().apply {
-                    put("address", server); put("port", port)
-                    if (ob.has("username")) put("users", JSONArray().put(JSONObject().apply {
-                        put("user", ob.optString("username")); put("pass", ob.optString("password"))
-                    }))
-                })))
-            }
+            "socks", "http" -> proxyOutbound(type, server, port, ob.optString("username"), ob.optString("password"),
+                if (tls?.optBoolean("enabled") == true) p["sni"].orEmpty().ifEmpty { server } else null)
             else -> null
         }
     }
@@ -535,15 +574,12 @@ object Parser {
                     put("password", px["password"]?.toString() ?: "")
                 })))
             } }
-            "socks5" -> { protocol = "SOCKS"; outbound = JSONObject().apply {
-                put("protocol", "socks")
-                put("settings", JSONObject().put("servers", JSONArray().put(JSONObject().apply {
-                    put("address", server); put("port", port)
-                    px["username"]?.let { u -> put("users", JSONArray().put(JSONObject().apply {
-                        put("user", u.toString()); put("pass", px["password"]?.toString() ?: "")
-                    })) }
-                })))
-            } }
+            "socks5", "http" -> {
+                protocol = if (type == "http") "HTTP" else "SOCKS"
+                outbound = proxyOutbound(if (type == "http") "http" else "socks", server, port,
+                    px["username"]?.toString().orEmpty(), px["password"]?.toString().orEmpty(),
+                    if (px["tls"] == true) p["sni"].orEmpty().ifEmpty { server } else null)
+            }
             "hysteria2" -> {
                 val link = "hysteria2://${px["password"]}@$server:$port?sni=${px["sni"] ?: server}" +
                     if (px["skip-cert-verify"] == true) "&insecure=1" else ""

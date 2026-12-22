@@ -75,6 +75,28 @@ class ScreenTest {
         compose.onNodeWithText("Appearance").assertIsDisplayed()
     }
 
+    @Test fun addsProxyByHand() {
+        // Robolectric has no Android Keystore.
+        compose.runOnIdle { state.settings.updateEncryptServers(false) }
+        compose.onNodeWithText("Import server").performClick()
+        compose.onNodeWithText("Manual proxy").performClick()
+        compose.onNodeWithText("HTTP").performClick()
+        val fields = compose.onAllNodes(hasSetTextAction())
+        listOf("Office", "192.0.2.1", "8080", "user", "p@ss:+w").forEachIndexed { index, text ->
+            fields[index].performScrollTo().performTextInput(text)
+        }
+        capture("manual-proxy")
+        compose.onNodeWithText("Import").performScrollTo().performClick()
+        // The screen closes only after the import has finished and reported its result.
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Import servers").fetchSemanticsNodes().isEmpty() }
+        compose.runOnIdle {
+            val server = state.servers.single()
+            assertEquals(listOf("Office", "HTTP", "192.0.2.1", 8080),
+                listOf(server.name, server.protocol, server.address, server.port))
+            assertEquals("user" to "p@ss:+w", ir.kasra.kasrang.core.ServerTools.accountOf(server))
+        }
+    }
+
     @Test fun about() {
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithContentDescription("About KadooBerry").performClick()
