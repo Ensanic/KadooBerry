@@ -48,8 +48,8 @@ small {font-size:13px;font-weight:450;display:block;margin-top:3px}
 button,input,textarea,select {font:inherit;color:inherit}
 button {
   position:relative;overflow:hidden;isolation:isolate;border:0;cursor:pointer;background:transparent;
-  font-weight:550;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;
-  padding:0 13px;border-radius:9px;-webkit-tap-highlight-color:transparent;
+  font-weight:550;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;
+  padding:0 15px;border-radius:10px;-webkit-tap-highlight-color:transparent;
   transition:background-color .2s,color .2s,box-shadow .25s,transform .25s var(--spring),opacity .2s;
 }
 button:hover {background-color:var(--hover)}
@@ -62,7 +62,7 @@ button:disabled {opacity:.5;cursor:default}
 .secondary:hover:not(:disabled) {background:var(--tonal);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--primary) 24%,var(--line))}
 .secondary[aria-pressed=true] {background:var(--primary);color:var(--on-primary)}
 .plain {color:var(--primary)}
-.bare {padding:0;width:38px;min-height:38px;color:var(--muted);flex-shrink:0;border-radius:11px}
+.bare {padding:0;width:38px;min-height:40px;color:var(--muted);flex-shrink:0;border-radius:11px}
 .bare:hover {color:var(--primary);background:var(--tonal)}
 .remove:hover {color:var(--danger);background:color-mix(in oklab,var(--danger) 12%,transparent)}
 .error {color:var(--danger)}
@@ -196,7 +196,7 @@ header {justify-content:space-between;margin-bottom:24px}
   --front:color-mix(in oklab,var(--scene) 80%,#0d0e2a);
   --route:color-mix(in oklab,var(--scene) 80%,black);
   --sun:#ffbf78; --halo:#ffbf78; --cloud:#ffffffcc; --star:0;
-  position:relative;overflow:hidden;border-radius:26px;background:var(--sky-b);height:clamp(250px,34vh,340px);
+  position:relative;overflow:hidden;border-radius:26px;background:var(--sky-b);height:clamp(270px,38vh,390px);
   box-shadow:var(--shadow);isolation:isolate;
 }
 body[data-phase=Connected] .scene {--scene:var(--good)}
@@ -252,8 +252,8 @@ body[data-phase=Connected] .ring.late {animation-delay:1.2s}
 .phase-swap {animation:phaseIn .5s var(--out)}
 @keyframes phaseIn {from {opacity:0;transform:translateY(8px);filter:blur(4px)}}
 .hero-copy p {max-width:88%;font-size:16px;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.actions {margin-top:20px}
-.actions button {min-height:40px;padding-inline:16px;white-space:nowrap;border-radius:10px}
+.actions {margin-top:18px;gap:9px}
+.actions button {min-height:45px;padding-inline:19px;white-space:nowrap;border-radius:10px}
 .actions .secondary {background:var(--surface);box-shadow:var(--shadow-sm)}
 .actions .secondary:hover:not(:disabled) {background:var(--surface);box-shadow:var(--shadow)}
 body[data-busy] #power .ic svg {animation:spin 1s linear infinite}
@@ -297,7 +297,7 @@ button.row:hover, .list .row:hover {background:var(--surface);border-color:color
 #mode-help {margin:20px 2px}
 
 /* Inputs */
-input,textarea,pre,select {background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0;transition:border-color .2s,box-shadow .25s,background-color .2s}
+input,textarea,pre,select {background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:9px 13px;min-width:0;transition:border-color .2s,box-shadow .25s,background-color .2s}
 input:hover,textarea:hover,select:hover {border-color:var(--line-strong)}
 input::placeholder,textarea::placeholder {color:var(--muted);opacity:.8}
 input:focus,textarea:focus,select:focus {border-color:var(--primary);outline:none;box-shadow:0 0 0 4px color-mix(in oklab,var(--primary) 18%,transparent)}
@@ -388,14 +388,14 @@ label.switch {cursor:pointer;padding:10px 0;margin:0!important;font-weight:500;b
 }
 .panel input,.panel select {background:var(--bg)}
 .panel .tools label {min-width:120px;font-weight:500}
-.panel form > button {margin-top:16px}
+.panel form > button {margin-top:10px}
 .about {display:flex;gap:20px;align-items:flex-start}
 .about .logo {flex-shrink:0;color:var(--text)}
 .about p + p {margin-top:8px}
 .tabs {width:fit-content;margin:6px 0 26px}
 .tabs button {min-width:94px;padding-inline:13px;white-space:nowrap}
 .panel .tabs {margin:18px 0 0}
-.panel .tools,#split form {margin:18px 0 10px}
+.panel .tools,#split form {margin:12px 0 8px}
 .pane {animation:enter .4s var(--out)}
 
 /* Tags */
@@ -470,7 +470,7 @@ pre {
   .hero-copy {width:72%;padding:22px}
   .hero-copy p {max-width:70%;font-size:14px}
   .actions {gap:6px;margin-top:20px}
-  .actions button {padding-inline:12px;min-height:38px}
+  .actions button {padding-inline:12px;min-height:40px}
   .actions .ic {display:none}
   .metrics {gap:10px;padding:16px 0 22px}
   .metric {padding:12px;gap:12px}

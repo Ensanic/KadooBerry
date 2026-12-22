@@ -64,6 +64,10 @@ You can also select apps in TUN mode, enter IPv4 or IPv6 ranges, and set domain 
   <img src="docs/assets/android.png" width="22%" alt="Android session dashboard">
 </p>
 
+## Discord Rich Presence
+
+On Windows and Linux, open **Settings → Discord Rich Presence**. Preview the fields and enable sharing if you want other Discord users to see your activity. The feature is off by default and requires the Discord desktop app. Choose whether to show country, recent latency, mode, elapsed time, transfer rates and a download button. Country comes from the server label. The integration never publishes the raw server label, address or credentials. Disconnecting hides the activity by default.
+
 ## Daily use
 
 - Save connection profiles, refresh subscriptions and enable automatic failover.

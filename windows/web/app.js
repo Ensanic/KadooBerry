@@ -213,6 +213,7 @@ function render() {
   for(const id of ["tunProxy","tunLan","localLan"]) $(id).checked=!!prefs[id];
   $("save-proxy-port").textContent=isLive() && proxyOn ? "Save port and reconnect" : "Save port";
   renderDashboard();
+  renderPresence();
   $("port").value = prefs.port;
   updateHttpPort();
   $("dns").value = prefs.dns;
@@ -370,6 +371,40 @@ async function testVisible(pick) {
 }
 $("test-all").onclick=()=>testVisible(false);
 $("fastest").onclick=()=>testVisible(true);
+
+const rpcInputs=Array.from(document.querySelectorAll("[data-rpc]"));
+let previewSerial=0;
+function renderPresence(){
+  if(!model.discord)return;
+  for(const field of rpcInputs) field.checked=model.discord[field.dataset.rpc];
+  $("rpc-status").textContent=model.discord.enabled?"Enabled":"Off";
+  if(page==="settings") refreshPresence();
+}
+async function refreshPresence(){
+  if(!model.discord || document.hidden || page!=="settings")return;
+  if(!$("presence").open && !model.discord.enabled)return;
+  const serial=++previewSerial;
+  try{
+    const {status,activity,example}=await call("discordPreview");
+    if(serial!==previewSerial || locked)return;
+    $("rpc-status").textContent=status;
+    $("rpc-label").textContent=example?"Example while connected":"Preview";
+    $("rpc-details").textContent=activity.details;
+    $("rpc-state").textContent=activity.state;
+    $("rpc-time").textContent=activity.start?clockText(Math.max(0,Math.floor(Date.now()/1000)-activity.start))+" elapsed":"";
+    $("rpc-get").hidden=!activity.button;
+    const src="discord/"+activity.key+".png";
+    if($("rpc-icon").getAttribute("src")!==src)$("rpc-icon").src=src;
+  }catch{ $("rpc-status").textContent="Preview unavailable"; }
+}
+$("presence").ontoggle=refreshPresence;
+for(const field of rpcInputs)field.onchange=async()=>{
+  if(locked || !model.discord){renderPresence();return;}
+  const settings={...model.discord,[field.dataset.rpc]:field.checked};
+  rpcInputs.forEach(el=>el.disabled=true);
+  try {await change("discord",{settings});}
+  finally {rpcInputs.forEach(el=>el.disabled=false);renderPresence();}
+};
 
 function configure(changes) {
   return change("configure",{preferences:{...model.preferences,...changes}});
@@ -617,6 +652,7 @@ async function watch() {
         else {
           $("elapsed").textContent=clockText(status.elapsed);
           if(page==="home") refreshMeter();
+          if(page==="settings") refreshPresence();
         }
       }
     } catch(e) {notice(String(e));}

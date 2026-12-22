@@ -153,7 +153,7 @@ fun HomeScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(8.dp))
             RouteLandscape(running)
         }
         session.resumeAtMs?.takeIf { paused }?.let { Countdown(it) }
@@ -165,7 +165,7 @@ fun HomeScreen(
                 Icons.Outlined.NotificationsOff) { Notifications.openSettings(context) }
         }
         Row(
-            Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp),
+            Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Metric(Modifier.weight(1f), Icons.Outlined.AccessTime, "Duration") {
@@ -181,7 +181,7 @@ fun HomeScreen(
         Text("Server", style = KasraTypography.titleMedium, color = p.text)
         Spacer(Modifier.height(10.dp))
         ServerPicker(server, if (server == null) onImportClick else onServers)
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(16.dp))
         Text("Connection mode", style = KasraTypography.titleMedium, color = p.text)
         Spacer(Modifier.height(10.dp))
         SegmentedControl(
@@ -208,7 +208,7 @@ fun HomeScreen(
 private fun RouteLandscape(connected: Boolean) {
     val p = LocalPalette.current
     val ink = if (connected) p.success else p.accent
-    Box(Modifier.fillMaxWidth().height(84.dp).drawWithCache {
+    Box(Modifier.fillMaxWidth().height(124.dp).drawWithCache {
         val w = size.width
         val h = size.height
         fun ridge(vararg points: Pair<Float, Float>) = Path().apply {

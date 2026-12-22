@@ -2,6 +2,7 @@
 
 mod engine;
 mod features;
+mod presence;
 mod profile;
 mod storage;
 mod subscriptions;
@@ -25,6 +26,7 @@ struct Desktop {
     folder: PathBuf,
     profile: Profile,
     engine: Engine,
+    discord: presence::Presence,
     timeline: features::Timeline,
     revision: u64,
 }
@@ -96,6 +98,8 @@ enum Request {
     Remove {
         id: String,
     },
+    Discord { settings: presence::Settings },
+    DiscordPreview,
     Configure {
         preferences: Preferences,
     },
@@ -193,6 +197,12 @@ impl Desktop {
             }
             Request::Log { clear } => return Ok(json!(self.engine.log(clear))),
             Request::Load => {}
+            Request::DiscordPreview => return Ok(self.discord.preview(&self.profile, &self.engine)),
+            Request::Discord { settings } => {
+                let mut next=self.profile.clone();
+                next.discord=settings;
+                self.commit(next)?;
+            }
             Request::Connect | Request::Resume => {
                 self.start()?;
                 if status["phase"] == "Paused" {
@@ -454,6 +464,7 @@ impl Desktop {
                 }
             }
         }
+        self.discord.sync(&self.profile, &self.engine);
         let profile = &self.profile;
         let servers: Vec<_> = profile
             .servers
@@ -469,6 +480,7 @@ impl Desktop {
         Ok(json!({
             "subscriptions":profile.subscriptions.keys().collect::<Vec<_>>(),
             "servers":servers, "selected":profile.selected, "preferences":profile.preferences,
+            "discord":profile.discord,
             "status":self.engine.status(), "added":added, "revision":self.revision,
             "budget":profile.selected.as_ref().and_then(|id|profile.budgets.get(id))
         }))
@@ -803,6 +815,7 @@ fn main() {
                 folder,
                 profile,
                 engine: Engine::default(),
+                discord: presence::Presence::new(),
                 timeline: features::Timeline::default(),
                 revision: 0,
             }));

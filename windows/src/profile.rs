@@ -544,6 +544,8 @@ impl Server {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Profile {
+    // Local consent is deliberately outside portable backups and connection presets.
+    pub discord: crate::presence::Settings,
     pub subscriptions: BTreeMap<String, String>,
     pub servers: Vec<Server>,
     pub selected: Option<String>,

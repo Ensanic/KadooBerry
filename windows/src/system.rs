@@ -640,6 +640,7 @@ pub fn monitor(state: Shared, startup: bool) {
                 if phase == "Connected" && ticks % 2 == 0 {
                     let _ = client.sample_traffic_and_budget();
                 }
+                client.discord.sync(&client.profile, &client.engine);
                 let prefs = &client.profile.preferences;
                 let mut failover = None;
                 if phase == "Connected" {

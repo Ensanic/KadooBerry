@@ -1,6 +1,6 @@
 [package]
 name = "kadooberry"
-version = "1.4.0"
+version = "1.5.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 publish = false
@@ -9,6 +9,7 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+tokio = { version = "1", features = ["net", "io-util", "rt", "time", "sync"] }
 sha2 = "0.10"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 tauri = { version = "2", features = ["tray-icon", "custom-protocol"] }

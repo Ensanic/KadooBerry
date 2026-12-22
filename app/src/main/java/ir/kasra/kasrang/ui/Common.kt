@@ -258,12 +258,12 @@ fun ActionButton(
             containerColor = if (primary) p.accent else p.card,
             contentColor = if (primary) p.onAccent else p.accent,
         ),
-        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
     ) {
         if (icon != null) {
             Icon(icon, null, modifier = Modifier.size(17.dp))
             Spacer(Modifier.width(7.dp))
         }
-        Text(label, style = KasraTypography.labelLarge, fontSize = 13.sp)
+        Text(label, style = KasraTypography.labelLarge, fontSize = 14.sp)
     }
 }

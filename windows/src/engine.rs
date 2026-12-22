@@ -187,6 +187,7 @@ pub struct Engine {
     last_bps: (u64, u64),
     history: TrafficHistory,
     since: Option<Instant>,
+    pub(crate) started_at: u64,
     timeout: Option<Duration>,
     resume_at: Option<Instant>,
     resume_at_ms: Option<u64>,
@@ -253,6 +254,10 @@ impl Engine {
             return true;
         }
         false
+    }
+
+    pub fn paused(&self) -> bool {
+        self.paused
     }
 
     pub fn last_bps(&self) -> (u64, u64) {
@@ -481,6 +486,7 @@ impl Engine {
         self.resume_at = None;
         self.resume_at_ms = None;
         self.since = Some(Instant::now());
+        self.started_at = now_ms() / 1000;
         self.timeout = (prefs.timer > 0).then(|| Duration::from_secs(u64::from(prefs.timer) * 60));
         self.failed = false;
         if regular_session && prefs.system_proxy && !prefs.tun {
