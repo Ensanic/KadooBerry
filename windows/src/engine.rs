@@ -788,11 +788,15 @@ mod integration {
     use super::*;
     use std::io::Read;
 
+    // Each test looks for free ports before Xray binds them, so they must not overlap.
+    static PORTS: Mutex<()> = Mutex::new(());
+
     #[test]
     fn dns_check_reports_a_silent_vpn_server() {
         if std::env::var_os("KASRANG_TEST_XRAY").is_none() {
             return;
         }
+        let _ports = PORTS.lock().unwrap_or_else(|e| e.into_inner());
         let closed = probe_port().unwrap();
         let server = crate::profile::parse(&format!("socks5://127.0.0.1:{closed}"))
             .unwrap()
@@ -808,6 +812,7 @@ mod integration {
         if std::env::var_os("KASRANG_TEST_XRAY").is_none() {
             return;
         }
+        let _ports = PORTS.lock().unwrap_or_else(|e| e.into_inner());
         // This is a real SOCKS upstream with no internet or adapter changes.
         let upstream = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let server = crate::profile::parse(&format!("socks5://{}", upstream.local_addr().unwrap()))
