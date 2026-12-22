@@ -1,4 +1,5 @@
 use crate::{
+    dns::{self, DnsServer},
     features::{now_ms, TrafficHistory, TrafficPoint},
     profile::{Preferences, Server, AD_BLOCK_DOMAINS, GEOIP},
     system,
@@ -101,14 +102,14 @@ fn config(
         #[cfg(target_os = "windows")]
         inbounds.push(json!({"tag":"tun","protocol":"tun","settings":{
             "name":"KadooBerry", "mtu":1500, "gateway":["172.19.0.1/30","fd00:ac13::1/126"],
-            "dns":[prefs.dns],"autoSystemRoutingTable":["0.0.0.0/0","::/0"], "autoSystemWfpBlockLeak":["dns"],
+            "dns":prefs.vpn_dns(),"autoSystemRoutingTable":["0.0.0.0/0","::/0"], "autoSystemWfpBlockLeak":["dns"],
             "autoOutboundsInterface":"auto"
         }}));
         #[cfg(not(target_os = "windows"))]
         inbounds.push(json!({"tag":"tun","protocol":"tun","settings":{
             "name":"kasrang0", "mtu":1500, "gateway":["172.19.0.1/30","fd00:ac13::1/126"],
-            "dns":[prefs.dns],"autoSystemRoutingTable":["0.0.0.0/0","::/0"],
-            "autoOutboundsInterface":"auto"
+            "dns":prefs.vpn_dns(),"autoSystemRoutingTable":["0.0.0.0/0","::/0"],
+            "autoSystemDnsToGateway":system::resolved(),"autoOutboundsInterface":"auto"
         }}));
     }
     let rules = &prefs.rules;
@@ -197,7 +198,7 @@ fn config(
     routes.push(json!({"type":"field","network":"tcp,udp","outboundTag":"proxy"}));
     let mut cfg = json!({
         "log":{"loglevel":if prefs.verbose {"debug"} else {"warning"},"access":"none"},
-        "dns":{"tag":"dns-in","servers":[prefs.dns],"queryStrategy":if prefs.ipv6 {"UseIP"} else {"UseIPv4"}},
+        "dns":{"tag":"dns-in","servers":prefs.vpn_dns(),"queryStrategy":if prefs.ipv6 {"UseIP"} else {"UseIPv4"}},
         "inbounds":inbounds,
         "outbounds":[server.outbound,{"tag":"direct","protocol":"freedom","settings":{"domainStrategy":"UseIP"}},
             {"tag":"dns-out","protocol":"dns"},{"tag":"block","protocol":"blackhole"}],
@@ -436,16 +437,7 @@ impl Engine {
         prefs: &Preferences,
         regular_session: bool,
     ) -> Result<(), String> {
-        let exe = std::env::current_exe()
-            .map_err(|e| e.to_string())?
-            .with_file_name(XRAY_BIN);
-        #[cfg(test)]
-        let exe = std::env::var_os("KASRANG_TEST_XRAY")
-            .map(std::path::PathBuf::from)
-            .unwrap_or(exe);
-        if !exe.is_file() {
-            return Err("Xray is missing. Reinstall KadooBerry to restore it.".into());
-        }
+        let exe = xray()?;
         let snapshot = include_str!("../../app/src/main/assets/geoip.version");
         let assets = folder.join(format!(
             "geoip-{}",
@@ -488,45 +480,8 @@ impl Engine {
         let mut cmd = Command::new(&exe);
         cmd.current_dir(exe.parent().unwrap())
             .env("XRAY_LOCATION_ASSET", &assets)
-            .args(["run", "-format", "json", "-c", "stdin:"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut child = configure_hidden(&mut cmd, true)
-            .spawn()
-            .map_err(|e| format!("Xray could not start. {e}"))?;
-        // Each launch gets its own signal. A TUN-only session has no proxy port to probe.
-        let (ready, started) = std::sync::mpsc::channel();
-        read_log(
-            child.stdout.take().unwrap(),
-            self.logs.clone(),
-            ready.clone(),
-        );
-        read_log(child.stderr.take().unwrap(), self.logs.clone(), ready);
-        // Write the configuration to the child's private pipe, never a command-line argument.
-        if child.stdin.take().unwrap().write_all(&bytes).is_err() {
-            terminate(&mut child);
-            return Err("Xray did not accept the configuration. Check the log.".into());
-        }
-        let deadline = Instant::now() + Duration::from_secs(12);
-        loop {
-            match child.try_wait() {
-                Ok(Some(_)) => return Err("Xray exited during startup. Check the log.".into()),
-                Err(err) => {
-                    terminate(&mut child);
-                    return Err(err.to_string());
-                }
-                Ok(None) => {}
-            }
-            if started.try_recv().is_ok() {
-                break;
-            }
-            if Instant::now() >= deadline {
-                terminate(&mut child);
-                return Err("Xray did not finish starting. Check the log.".into());
-            }
-            thread::sleep(Duration::from_millis(80));
-        }
+            .args(["run", "-format", "json", "-c", "stdin:"]);
+        let child = self.launch(cmd, Some(&bytes), Duration::from_secs(12))?;
         self.child = Some(child);
         self.exe = Some(exe);
         self.stats_port = stats_port;
@@ -550,6 +505,89 @@ impl Engine {
         Ok(())
     }
 
+    /// Start Xray and wait until it is ready. Without input, stdin stays open for the child.
+    fn launch(
+        &self,
+        mut cmd: Command,
+        input: Option<&[u8]>,
+        limit: Duration,
+    ) -> Result<Child, String> {
+        cmd.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = configure_hidden(&mut cmd, true)
+            .spawn()
+            .map_err(|e| format!("Xray could not start. {e}"))?;
+        // Each launch gets its own signal. A TUN-only session has no proxy port to probe.
+        let (ready, started) = std::sync::mpsc::channel();
+        read_log(
+            child.stdout.take().unwrap(),
+            self.logs.clone(),
+            ready.clone(),
+        );
+        read_log(child.stderr.take().unwrap(), self.logs.clone(), ready);
+        // Write the configuration to the child's private pipe, never a command-line argument.
+        if let Some(bytes) = input {
+            if child.stdin.take().unwrap().write_all(bytes).is_err() {
+                terminate(&mut child);
+                return Err("Xray did not accept the configuration. Check the log.".into());
+            }
+        }
+        let deadline = Instant::now() + limit;
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => return Err("Xray exited during startup. Check the log.".into()),
+                Err(err) => {
+                    terminate(&mut child);
+                    return Err(err.to_string());
+                }
+                Ok(None) => {}
+            }
+            if started.try_recv().is_ok() {
+                break;
+            }
+            if Instant::now() >= deadline {
+                terminate(&mut child);
+                return Err("Xray did not finish starting. Check the log.".into());
+            }
+            thread::sleep(Duration::from_millis(80));
+        }
+        Ok(child)
+    }
+
+    /// Send the system's DNS to one server, without a VPN.
+    pub fn start_dns(&mut self, folder: &Path, dns: &DnsServer) -> Result<(), String> {
+        let exe = xray()?;
+        self.stop(false);
+        self.failed = true;
+        let bytes = serde_json::to_vec(&dns::config(dns, cfg!(target_os = "windows")))
+            .map_err(|e| e.to_string())?;
+        let child = if system::admin() {
+            let mut cmd = Command::new(&exe);
+            cmd.current_dir(exe.parent().unwrap())
+                .args(["run", "-format", "json", "-c", "stdin:"]);
+            self.launch(cmd, Some(&bytes), Duration::from_secs(20))?
+        } else {
+            // The file holds DNS addresses only, never server credentials.
+            let path = folder.join("dns-session.json");
+            fs::write(&path, bytes).map_err(|e| e.to_string())?;
+            // Leave time to answer the system's password prompt.
+            self.launch(
+                system::elevated_core(&exe, &path)?,
+                None,
+                Duration::from_secs(90),
+            )
+            .map_err(|_| "DNS could not start. It needs administrator approval. Check the log.")?
+        };
+        self.child = Some(child);
+        self.exe = Some(exe);
+        self.ultra_low_usage = true;
+        self.since = Some(Instant::now());
+        self.failed = false;
+        self.record(format!("DNS started: {}", dns.name));
+        Ok(())
+    }
+
     pub fn stop(&mut self, pause: bool) {
         self.system_proxy = None;
         if let Some(mut child) = self.child.take() {
@@ -565,6 +603,20 @@ impl Engine {
         self.paused = pause;
         self.failed = false;
     }
+}
+
+fn xray() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .with_file_name(XRAY_BIN);
+    #[cfg(test)]
+    let exe = std::env::var_os("KASRANG_TEST_XRAY")
+        .map(std::path::PathBuf::from)
+        .unwrap_or(exe);
+    if !exe.is_file() {
+        return Err("Xray is missing. Reinstall KadooBerry to restore it.".into());
+    }
+    Ok(exe)
 }
 
 fn append(logs: &Mutex<VecDeque<String>>, line: String) {
@@ -594,6 +646,8 @@ fn terminate(child: &mut Child) {
     if matches!(child.try_wait(), Ok(Some(_))) {
         return;
     }
+    // An elevated core watches this pipe, as its process cannot be signalled from here.
+    drop(child.stdin.take());
     // Ask only our private process group to release the TUN interface before exiting.
     #[cfg(target_os = "windows")]
     unsafe {
@@ -780,6 +834,26 @@ pub fn delay(folder: &Path, server: &Server, prefs: &Preferences) -> Result<u64,
     Ok(start.elapsed().as_millis() as u64)
 }
 
+/// Check that a DNS server answers from the VPN server's side, on a disposable core.
+pub fn probe_dns(
+    folder: &Path,
+    server: &Server,
+    prefs: &Preferences,
+    dns: &DnsServer,
+) -> Result<u64, String> {
+    let port = probe_port()?;
+    let mut engine = Engine::default();
+    let test = Preferences {
+        port,
+        dns: dns.address.clone(),
+        dns_servers: vec![dns.clone()],
+        ipv6: prefs.ipv6,
+        ..Default::default()
+    };
+    engine.start_core(folder, server, &test, false)?;
+    dns::responds_through(port)
+}
+
 fn probe_port() -> Result<u16, String> {
     for _ in 0..15 {
         let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
@@ -795,11 +869,32 @@ fn probe_port() -> Result<u16, String> {
 mod integration {
     use super::*;
     use std::io::Read;
+
+    // Each test looks for free ports before Xray binds them, so they must not overlap.
+    static PORTS: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn dns_check_reports_a_silent_vpn_server() {
+        if std::env::var_os("KASRANG_TEST_XRAY").is_none() {
+            return;
+        }
+        let _ports = PORTS.lock().unwrap_or_else(|e| e.into_inner());
+        let closed = probe_port().unwrap();
+        let server = crate::profile::parse(&format!("socks5://127.0.0.1:{closed}"))
+            .unwrap()
+            .remove(0);
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let dns = &dns::defaults()[0];
+        assert!(probe_dns(&dir, &server, &Preferences::default(), dns).is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn packaged_core_routes_local_request_and_shuts_down() {
         if std::env::var_os("KASRANG_TEST_XRAY").is_none() {
             return;
         }
+        let _ports = PORTS.lock().unwrap_or_else(|e| e.into_inner());
         // This is a real SOCKS upstream with no internet or adapter changes.
         let upstream = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let server = crate::profile::parse(&format!("socks5://{}", upstream.local_addr().unwrap()))

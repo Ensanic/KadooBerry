@@ -238,22 +238,28 @@ mod os {
         unsafe { IsUserAnAdmin() != 0 }
     }
 
-    pub fn elevated_start() -> Result<(), String> {
+    /// Windows elevates the whole app instead, see elevated_start.
+    pub fn elevated_core(_: &Path, _: &Path) -> Result<std::process::Command, String> {
+        Err("Restart KadooBerry as administrator.".into())
+    }
+
+    pub fn elevated_start(args: &str) -> Result<(), String> {
         use std::os::windows::ffi::OsStrExt;
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let path = exe.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+        let args = args.encode_utf16().chain([0]).collect::<Vec<_>>();
         let result = unsafe {
             ShellExecuteW(
                 std::ptr::null_mut(),
                 windows_sys::w!("runas"),
                 path.as_ptr(),
-                windows_sys::w!("--connect"),
+                args.as_ptr(),
                 std::ptr::null(),
                 1,
             )
         };
         if result as isize <= 32 {
-            Err("TUN requires administrator approval. Connection cancelled.".into())
+            Err("This needs administrator approval. Connection cancelled.".into())
         } else {
             Ok(())
         }
@@ -452,7 +458,33 @@ mod os {
             .unwrap_or(false)
     }
 
-    pub fn elevated_start() -> Result<(), String> {
+    /// Whether systemd-resolved can be pointed at the TUN.
+    pub fn resolved() -> bool {
+        Command::new("resolvectl")
+            .arg("status")
+            .output()
+            .is_ok_and(|out| out.status.success())
+    }
+
+    /// Run only the core as root. It stops when this app closes its stdin, or exits.
+    pub fn elevated_core(xray: &Path, config: &Path) -> Result<Command, String> {
+        let mut cmd = Command::new("pkexec");
+        cmd.args(["/bin/sh", "-c", CORE_WATCH, "kadooberry-dns"])
+            .args([xray, config]);
+        Ok(cmd)
+    }
+
+    pub(super) const CORE_WATCH: &str = r#"exec 3<&0
+"$1" run -format json -c "$2" 3<&- &
+core=$!
+{ cat <&3 >/dev/null; kill -TERM "$core"; } &
+watch=$!
+wait "$core"
+code=$?
+kill "$watch" 2>/dev/null
+exit "$code""#;
+
+    pub fn elevated_start(args: &str) -> Result<(), String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let mut cmd = Command::new("pkexec");
         cmd.arg("env");
@@ -467,7 +499,7 @@ mod os {
                 cmd.arg(format!("{var}={val}"));
             }
         }
-        cmd.arg(exe).arg("--connect");
+        cmd.arg(exe).args(args.split_whitespace());
         cmd.spawn()
             .map_err(|_| "TUN requires root privileges (pkexec).".to_owned())?;
         Ok(())
@@ -515,8 +547,10 @@ mod os {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
+pub use os::resolved;
 pub use os::{
-    admin, browse_app, elevated_start, running_apps, save_backup_file, startup, SystemProxy,
+    admin, browse_app, elevated_core, elevated_start, running_apps, save_backup_file, startup, SystemProxy,
 };
 
 pub fn open(app: &AppHandle) {
@@ -609,7 +643,7 @@ pub fn toggle_mini_window(app: &AppHandle, show: Option<bool>) -> Result<bool, S
     Ok(true)
 }
 
-pub fn monitor(state: Shared, startup: bool) {
+pub fn monitor(state: Shared, startup: bool, dns: Option<String>) {
     std::thread::spawn(move || {
         if startup {
             if let Ok(mut client) = state.lock() {
@@ -617,6 +651,13 @@ pub fn monitor(state: Shared, startup: bool) {
                     if let Err(e) = client.start() {
                         client.engine.record(e);
                     }
+                }
+            }
+        }
+        if let Some(id) = dns {
+            if let Ok(mut client) = state.lock() {
+                if let Err(e) = client.start_dns(&id) {
+                    client.engine.record(e);
                 }
             }
         }
@@ -710,6 +751,36 @@ pub fn monitor(state: Shared, startup: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn elevated_core_follows_the_app_and_its_own_exit() {
+        use std::process::{Command, Stdio};
+        let run = |core: &str| {
+            let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+            std::fs::write(&path, core).unwrap();
+            // sh runs this script in place of Xray, ignoring the core's own arguments.
+            let mut child = Command::new("/bin/sh")
+                .args(["-c", &os::CORE_WATCH.replace("\"$1\"", "sh \"$1\""), "test"])
+                .args([&path, &path])
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let stdin = child.stdin.take();
+            (child, stdin, path)
+        };
+        let (mut child, _open, path) = run("exit 7");
+        assert_eq!(child.wait().unwrap().code(), Some(7));
+        let _ = std::fs::remove_file(path);
+        let (mut child, stdin, path) = run("exec sleep 30");
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(child.try_wait().unwrap().is_none());
+        drop(stdin);
+        let start = Instant::now();
+        child.wait().unwrap();
+        assert!(start.elapsed() < Duration::from_secs(5));
+        let _ = std::fs::remove_file(path);
+    }
 
     #[test]
     fn running_apps_returns_valid_executables() {
