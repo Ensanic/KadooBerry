@@ -199,7 +199,27 @@ internal fun AddressCard(state: AppState, visible: Boolean = true) {
         if (connected) {
             Spacer(Modifier.height(10.dp))
             var speed by remember { mutableStateOf(false) }
+            var diagnostics by remember { mutableStateOf(false) }
+            if (!low && diagnostics) ToolDialog("Connection test", { diagnostics = false }) {
+                Hint("Measures tunnel setup, certificate verification and the first HTTP response from Cloudflare.")
+                var results by remember(session.since) { mutableStateOf(emptyList<Long?>()) }
+                var busy by remember { mutableStateOf(false) }
+                val scope = rememberCoroutineScope()
+                results.forEachIndexed { index, value ->
+                    Hint(listOf("TCP + CONNECT", "TLS", "HTTP")[index] + " · " +
+                        (value?.let { "$it ms" } ?: Language.tr("Failed")), translate = false)
+                }
+                ActionButton(if (busy) "Testing…" else "Start test", enabled = !busy, primary = true) {
+                    busy = true
+                    scope.launch {
+                        try {
+                            results = withContext(Dispatchers.IO) { CoreManager.tunnel?.pathTest() ?: listOf(null) }
+                        } finally { busy = false }
+                    }
+                }
+            }
             if (speed && !low) SpeedDialog { speed = false }
+            if (!low) ActionButton("Connection test", Modifier.fillMaxWidth()) { diagnostics = true }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionButton("Leak test", Modifier.weight(1f), Icons.Outlined.Shield) { testing = true }
                 if (!low) ActionButton("Speed test", Modifier.weight(1f)) { speed = true }

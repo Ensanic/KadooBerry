@@ -137,6 +137,33 @@ class Tunnel(
         }
     }
 
+    fun pathTest(): List<Long?> {
+        val stages = mutableListOf<Long?>()
+        val host = "www.cloudflare.com"
+        try {
+            var start = System.nanoTime()
+            connect(host, 443).use { plain ->
+                stages.add((System.nanoTime() - start) / 1_000_000)
+                val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+                start = System.nanoTime()
+                (factory.createSocket(plain, host, 443, true) as SSLSocket).use { socket ->
+                    socket.sslParameters = socket.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
+                    socket.startHandshake()
+                    stages.add((System.nanoTime() - start) / 1_000_000)
+                    start = System.nanoTime()
+                    socket.getOutputStream().write(
+                        "GET /cdn-cgi/trace HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n".toByteArray())
+                    val status = BufferedInputStream(socket.getInputStream()).head().firstOrNull()
+                    check(status?.split(' ')?.getOrNull(1) == "200")
+                    stages.add((System.nanoTime() - start) / 1_000_000)
+                }
+            }
+        } catch (_: Exception) {
+            if (stages.size < 3) stages.add(null)
+        }
+        return stages
+    }
+
     fun speedSample(upload: Boolean): Double {
         val size = if (upload) 1_000_000 else 4_000_000
         val url = URL("https://speed.cloudflare.com/" + if (upload) "__up" else "__down?bytes=$size")

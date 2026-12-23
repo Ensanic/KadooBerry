@@ -261,6 +261,8 @@ class MainActivity : ComponentActivity() {
     private fun KasraRoot() {
         val app = application as KasraApp
         val state = app.state
+        var searching by rememberSaveable { mutableStateOf(false) }
+        var searchTarget by rememberSaveable { mutableStateOf<String?>(null) }
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
         var detail by rememberSaveable { mutableStateOf<Detail?>(null) }
         var showImport by rememberSaveable { mutableStateOf(false) }
@@ -329,6 +331,16 @@ class MainActivity : ComponentActivity() {
                             WatchDashboard(state, ::toggleConnect, ::connect, ::toast, openImport)
                             return@Column
                         }
+                        if (searching) SearchEverywhere(state, { searching = false }) { target, query ->
+                            searching = false
+                            searchTarget = query
+                            when (target) {
+                                "Activity" -> detail = Detail.Log
+                                "About" -> detail = Detail.About
+                                "Import" -> openImport()
+                                else -> { detail = null; tab = Tab.valueOf(target) }
+                            }
+                        }
                         UpdateNotice(this@MainActivity, state.settings.ultraLowUsage, progress, ::installUpdate)
                         if (guide >= 0 && detail == null) QuickGuide(guide, ::guideTo)
                         copiedConfig?.let {
@@ -341,12 +353,12 @@ class MainActivity : ComponentActivity() {
                                     Detail.About -> AboutScreen(::toast, goBack, downloading, ::installUpdate)
                                     null -> when (tab) {
                                         Tab.Home -> HomeScreen(
-                                            state, onToggleConnect = ::toggleConnect,
+                                            state, onToggleConnect = ::toggleConnect, onSearch = { searching = true },
                                             onImportClick = openImport,
                                             onServers = { tab = Tab.Servers },
                                             onLog = { detail = Detail.Log },
                                         )
-                                        Tab.Servers -> ServersScreen(state, openImport, ::toast, ::connect)
+                                        Tab.Servers -> ServersScreen(state, openImport, ::toast, ::connect, searchTarget) { searchTarget = null }
                                         Tab.Split -> SplitScreen(state)
                                         Tab.DNS -> DnsScreen(state, ::toast)
                                         Tab.Settings -> SettingsScreen(
@@ -355,6 +367,7 @@ class MainActivity : ComponentActivity() {
                                             onAbout = { detail = Detail.About },
                                             onGuide = { replay = true; guideTo(0) },
                                             onAppLock = { appLock.change(it, ::toast) },
+                                            searchTarget = searchTarget, consumed = { searchTarget = null },
                                         )
                                     }
                                 }

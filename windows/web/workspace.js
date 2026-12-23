@@ -27,6 +27,24 @@
     $("notice").hidden=true;
     render();
   };
+  $("local-control").onclick=async()=>{
+    const area=panel("Browser & local control","Allows connection controls on this computer for up to eight hours. Privacy mode pauses access. Keep the pairing code private.");
+    const load=async(actionName)=>{
+      const result=await invoke("local_control",{action:actionName});
+      if(!area.isConnected)return;
+      area.querySelectorAll("button,label,.endpoint").forEach(n=>n.remove());
+      if(result.port){
+        area.append(node("code","endpoint","127.0.0.1:"+result.port));
+        if(result.pair){
+          const box=field(area,"Pairing code",result.pair,"password");
+          box.readOnly=true;
+          area.append(action("Copy pairing code",async()=>{await navigator.clipboard.writeText(result.pair);notice("Copied");}));
+        }
+        area.append(action("Replace pairing code",()=>load("start")),action("Stop",()=>load("stop")));
+      }else area.append(action("Start local control",()=>load("start"),"primary"));
+    };
+    try{await load("status");}catch(e){message(e);}
+  };
   const originCheck=$("origin-check");
   originCheck.checked=localStorage.getItem("originCheck")!=="off";
   originCheck.onchange=()=>{

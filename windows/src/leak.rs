@@ -175,6 +175,32 @@ impl Tunnel {
             .map_err(|e| e.to_string())
     }
 
+    /// One verified HTTPS exchange over the current VPN, never a direct fallback.
+    pub fn path_test(&self) -> [Option<u64>; 3] {
+        let mut result = [None; 3];
+        let mut test = || -> Option<()> {
+            let start = Instant::now();
+            let socket = self.connect("www.cloudflare.com:443").ok()?;
+            result[0] = Some(start.elapsed().as_millis() as u64);
+            let tls = native_tls::TlsConnector::new().ok()?;
+            let start = Instant::now();
+            let mut socket = tls.connect("www.cloudflare.com", socket).ok()?;
+            result[1] = Some(start.elapsed().as_millis() as u64);
+            let start = Instant::now();
+            socket.write_all(b"GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n").ok()?;
+            let mut status = String::new();
+            BufReader::new(socket.take(1024))
+                .read_line(&mut status)
+                .ok()?;
+            if status.split_whitespace().nth(1)? == "200" {
+                result[2] = Some(start.elapsed().as_millis() as u64);
+            }
+            Some(())
+        };
+        let _ = test();
+        result
+    }
+
     /// Whether the VPN server still passes traffic on.
     pub fn works(&self, url: &str) -> bool {
         self.proxy().is_ok_and(|proxy| {

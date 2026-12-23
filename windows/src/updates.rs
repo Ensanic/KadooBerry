@@ -555,7 +555,21 @@ pub async fn install_update(
     app: tauri::AppHandle,
     state: State<'_, Shared>,
     version: String,
+    stage_only: Option<bool>,
 ) -> Result<String, String> {
+    let stage = stage_only.unwrap_or(false);
+    if stage
+        && (version.contains('-')
+            || crate::portable_dir().is_some()
+            || state
+                .lock()
+                .map_err(|_| "Session unavailable.")?
+                .profile
+                .preferences
+                .ultra_low_usage)
+    {
+        return Err("Background downloads disabled.".into());
+    }
     let route = direct_route(&state)?;
     let cache = app
         .path()
@@ -563,9 +577,40 @@ pub async fn install_update(
         .map_err(|_| "Cache unavailable.")?;
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Emitter;
+        static BUSY: Mutex<()> = Mutex::new(());
+        let _guard = BUSY
+            .try_lock()
+            .map_err(|_| "Download already in progress.")?;
+        let root = cache.join("updates");
+        if let Ok(entries) = fs::read_dir(root) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name == CURRENT
+                    || name == version
+                    || (self::version(&name).is_none() && beta_version(&name).is_none())
+                    || !entry.file_type().is_ok_and(|kind| kind.is_dir())
+                {
+                    continue;
+                }
+                let cached = entry.path().join(package());
+                if cached.symlink_metadata().is_ok_and(|m| {
+                    m.is_file()
+                        && m.modified()
+                            .ok()
+                            .and_then(|t| t.elapsed().ok())
+                            .is_some_and(|age| age > Duration::from_secs(604800))
+                }) {
+                    let _ = fs::remove_file(cached);
+                    let _ = fs::remove_dir(entry.path());
+                }
+            }
+        }
         let path = download(route.as_ref(), cache, version, &|progress| {
             let _ = app.emit_to("main", "update-progress", progress);
         })?;
+        if stage {
+            return Ok("Ready to install".into());
+        }
         launch(&path, &app)
     })
     .await

@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "KadooBerry",
+  "description": "Control a paired KadooBerry desktop session from this browser.",
+  "version": "3.0.0.2",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "action": {
+    "default_title": "KadooBerry",
+    "default_popup": "popup.html"
+  }
+}

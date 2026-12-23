@@ -104,6 +104,7 @@
             <span class="pill" id="ip-country"></span>
             <button class="bare" id="ip-visibility" title="Show IP address" aria-label="Show IP address" aria-pressed="false"><i data-icon="eye"></i></button>
             <button class="bare" id="ip-refresh" title="Look up IP address" aria-label="Look up IP address"><i data-icon="refresh"></i></button>
+            <button class="secondary" id="path-test" hidden>Connection test</button>
             <button class="secondary" id="speed-test" hidden>Speed test</button>
             <button class="secondary" id="leak-test"><i data-icon="shield"></i>Leak test</button>
         </div>
@@ -145,15 +146,18 @@
         <div class="tools filters">
           <select id="group-filter" aria-label="Server group"></select>
           <select id="country-filter" aria-label="Country"></select>
+          <select id="tag-filter" aria-label="All tags" hidden></select>
           <select id="protocol-filter" aria-label="Protocol"></select>
           <button class="secondary" id="favorites"><i data-icon="star"></i>Favorites</button>
           <button class="secondary" id="sort-ping" aria-pressed="false"><i data-icon="signal"></i>Sort by ping</button>
           <button class="secondary" id="fastest"><i data-icon="bolt"></i>Find fastest</button>
+          <button class="secondary" id="cleanup" aria-pressed="false">Clean up failed servers</button>
           <button class="bare" id="feed-history" title="Subscription history" aria-label="Subscription history" hidden><i data-icon="clock"></i></button>
           <button class="bare" id="refresh-feed" title="Refresh subscription" aria-label="Refresh subscription" hidden><i data-icon="refresh"></i></button>
           <button class="bare remove" id="remove-feed" title="Delete subscription" aria-label="Delete subscription" hidden><i data-icon="trash"></i></button>
         </div>
         <div class="between batch-actions">
+          <button class="secondary" id="stream-country" hidden>Stream in country</button>
           <button class="secondary" id="first-reply">Connect to first reply</button>
           <div id="batch-progress" class="tools" hidden>
             <progress id="batch-bar" aria-label="Testing servers"></progress>
@@ -366,6 +370,7 @@
           </summary>
           <div class="preference-body">
             <p>Move servers, subscriptions, routing rules, profiles and budgets between Android, Windows and Linux. Restoring a backup turns off TUN proxy and LAN sharing.</p>
+          <button type="button" class="secondary" id="local-control">Browser &amp; local control</button>
           <div class="tools"><button id="backup" class="secondary">Save backup</button><button id="restore" class="plain">Restore from file</button></div>
           </div>
         </details>
@@ -421,6 +426,8 @@
             <p class="note">IP geolocation by DB-IP.com, CC BY 4.0. December 2026 data converted to CIDR ranges. Flags by Twemoji contributors, CC BY 4.0.</p>
             <p class="note" id="core-version" hidden></p>
             <button class="secondary" id="replay-guide">Replay guide</button>
+            <label class="tools switch"><input type="checkbox" id="background-download">Download stable updates in the background</label>
+            <p class="note">Verify downloads automatically. Installation still requires your approval. Paused in Ultra Low Usage.</p>
             <button class="secondary" id="updates">Check for updates</button>
             <button class="plain" id="beta-updates">Check beta separately</button>
           </div>

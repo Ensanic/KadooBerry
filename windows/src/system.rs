@@ -781,7 +781,7 @@ pub fn set_language(app: &AppHandle, use_persian: bool) {
 }
 
 struct Picks(Submenu<tauri::Wry>);
-static PRIVATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+pub(crate) static PRIVATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 #[tauri::command]
 pub fn tray_privacy(hidden: bool) {

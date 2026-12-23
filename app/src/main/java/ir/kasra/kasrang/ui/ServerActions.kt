@@ -144,6 +144,7 @@ private fun EditDialog(state: AppState, server: ServerConfig, close: () -> Unit)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Hint(text)
                     InputField(values[index], { values[index] = it }, text, singleLine = index != 5)
+                    if (index == 5) Hint("Add tags to Notes with #work or #video. Separate them with spaces.")
                 }
             }
         }

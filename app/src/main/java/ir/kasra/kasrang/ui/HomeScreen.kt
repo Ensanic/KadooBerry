@@ -2,6 +2,7 @@ package ir.kasra.kasrang.ui
 
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -80,6 +81,7 @@ fun HomeScreen(
     onImportClick: () -> Unit,
     onServers: () -> Unit,
     onLog: () -> Unit,
+    onSearch: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val session = ConnectionController.session
@@ -130,6 +132,7 @@ fun HomeScreen(
                         else -> KasraTypography.headlineMedium.fontSize
                     },
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                ToolbarButton(Icons.Outlined.Search, "Search everywhere", onClick = onSearch)
                 ToolbarButton(Icons.Outlined.Tune, "Customize home") { editingCards = true }
                 ToolbarButton(Icons.Outlined.Layers, "Connection profiles") { profiles = true }
                 ToolbarButton(Icons.Outlined.Terminal, "Open log", onClick = onLog)

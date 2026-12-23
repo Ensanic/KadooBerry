@@ -127,6 +127,7 @@ function editor(s){
   const account=proxy?{username:"Username",password:"Password"}:{};
   for(const [key,title] of Object.entries({name:"Name",host:"Host",port:"Port",...account,sni:"Server name (SNI)",fingerprint:"TLS fingerprint",notes:"Notes"}))
     fields[key]=field(area,title,s[key],{port:"number",password:"password"}[key]||"text");
+  area.append(node("p","note","Add tags to Notes with #work or #video. Separate them with spaces."));
   const validate=()=>{
     const ok=!!fields.name.value.trim()&&!!fields.host.value.trim()&&!/\s/.test(fields.host.value.trim())&&
       Number.isInteger(fields.port.valueAsNumber)&&fields.port.valueAsNumber>=1&&fields.port.valueAsNumber<=65535;
@@ -400,6 +401,20 @@ async function importCopied(){
   }
 }
 
+let stagedVersion="",attemptedStage="";
+const backgroundDownload=$("background-download");
+backgroundDownload.checked=localStorage.getItem("autoStage")==="1";
+backgroundDownload.onchange=()=>{
+  localStorage.setItem("autoStage",backgroundDownload.checked?"1":"0");
+  if(backgroundDownload.checked){attemptedStage="";stageIfNeeded();}
+};
+function stageIfNeeded(){
+  if(!backgroundDownload.checked || !model || model.preferences.ultraLowUsage || installing ||
+     !newRelease?.updateAvailable || !newRelease.canInstall || newRelease.latestVersion.includes("-") ||
+     [attemptedStage,dismissedVersion,stagedVersion].includes(newRelease.latestVersion))return;
+  attemptedStage=newRelease.latestVersion;
+  installUpdate(newRelease,true);
+}
 let newRelease, installing=false, nextUpdateCheck=0, lastUpdateAttempt=0, checkingUpdates=false;
 const dailyUpdateInterval=24*60*60000;
 let dismissedVersion, lastLowUsageCheck=0;
@@ -427,6 +442,7 @@ function showUpdateNotice(){
   if(banner.hidden)return;
   banner.toggleAttribute("data-busy",installing);
   $("update-label").textContent=installing?"Downloading update…":
+    stagedVersion===newRelease.latestVersion ? i18n.tr("Ready to install")+" · "+stagedVersion :
     "KadooBerry "+newRelease.latestVersion+" is available";
   $("install-update").disabled=installing;
   $("dismiss-update").hidden=installing;
@@ -446,24 +462,25 @@ async function autoCheck(onReturn=false){
     newRelease=await invoke("check_update");
     nextUpdateCheck=Date.now()+5*60000;
     showUpdateNotice();
+    stageIfNeeded();
   } catch {
     nextUpdateCheck=Date.now()+60000;
   } finally {checkingUpdates=false;}
 }
 
-async function installUpdate(release){
+async function installUpdate(release,stageOnly=false){
   if(installing || !release?.canInstall)return;
   installing=true;
-  if($("sheet").open)$("sheet").close();
+  if(!stageOnly && $("sheet").open)$("sheet").close();
   showUpdateNotice();
-  document.querySelector("main").scrollTop=0;
+  if(!stageOnly)document.querySelector("main").scrollTop=0;
   let off;
   try {
     off=await window.__TAURI__.event?.listen("update-progress",e=>updateProgress(e.payload)).catch(()=>null);
-    const result=await invoke("install_update",{version:release.latestVersion});
-    dismissedVersion=release.latestVersion;
-    notice(result);
-  } catch(e){notice(String(e));}
+    const result=await invoke("install_update",{version:release.latestVersion,stageOnly});
+    if(stageOnly)stagedVersion=release.latestVersion;
+    else {dismissedVersion=release.latestVersion;notice(result);}
+  } catch(e){if(!stageOnly)notice(String(e));}
   finally {off?.();installing=false;showUpdateNotice();}
 }
 
@@ -779,7 +796,7 @@ async function activityView(clear=false){
 function renderDashboard(){
   const prefs=model.preferences;
   showUpdateNotice();
-  $("speed-test").hidden=!isLive()||prefs.ultraLowUsage;
+  $("path-test").hidden=$("speed-test").hidden=!isLive()||prefs.ultraLowUsage;
   $("noHistory").checked=!!prefs.noHistory;
   if(prefs.noHistory){logEntries=[];$("lines").replaceChildren();}
   for(const key of ["ultraLowUsage","autoFailover","systemProxy"])$(key).checked=!!prefs[key];
@@ -796,6 +813,28 @@ function renderDashboard(){
   }
 }
 function setupDashboard(){
+  $("path-test").onclick=()=>{
+    const area=panel("Connection test","Measures tunnel setup, certificate verification and the first HTTP response from Cloudflare.");
+    const results=node("div","stack");
+    const start=action("Start test",async()=>{
+      const session=addressSession();
+      start.disabled=true;results.replaceChildren(node("p","note","Testing…"));
+      try{
+        const values=await invoke("path_test");
+        results.replaceChildren();
+        if(session!==addressSession()){results.append(node("p","note","The connection changed. Try again."));return;}
+        const stages=["TCP + CONNECT","TLS","HTTP"];
+        for(let i=0;i<3;i++){
+          const row=node("div","between");
+          row.append(node("span","",stages[i]),node("strong","",values[i]===null?"Failed":values[i]+" ms"));
+          results.append(row);
+          if(values[i]===null)break;
+        }
+      }catch{results.replaceChildren(node("p","note","Connection test failed"));}
+      finally{start.disabled=false;}
+    },"primary");
+    area.append(results,start);
+  };
   $("speed-test").onclick=()=>{
     const area=panel("Speed test","Uses about 5 MB through the current tunnel. Measures a 4 MB download and a 1 MB upload to Cloudflare, including connection time.");
     const result=node("strong");

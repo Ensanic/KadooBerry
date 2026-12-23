@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod atlas;
+mod automation;
 mod dns;
 mod engine;
 mod features;
@@ -58,6 +59,9 @@ type Shared = Arc<Mutex<Desktop>>;
 enum Request {
     Load,
     Status,
+    CleanFailed {
+        ids: Vec<String>,
+    },
     Connect,
     Disconnect,
     Pause,
@@ -649,6 +653,18 @@ impl Desktop {
                     }
                 }
             }
+            Request::CleanFailed { ids } => {
+                let mut next = self.profile.clone();
+                let ids: std::collections::HashSet<_> = ids.into_iter().collect();
+                let selected = next.selected.clone();
+                next.servers.retain(|s| {
+                    s.favorite
+                        || !s.group.is_empty()
+                        || selected.as_ref() == Some(&s.id)
+                        || !ids.contains(&s.id)
+                });
+                self.commit(next)?;
+            }
             Request::Remove { id } => {
                 let mut next = self.profile.clone();
                 if next.selected.as_ref() == Some(&id) && self.in_session() {
@@ -1067,6 +1083,20 @@ async fn check_update(state: State<'_, Shared>, beta: Option<bool>) -> Result<Va
 }
 
 #[tauri::command]
+async fn path_test(state: State<'_, Shared>) -> Result<[Option<u64>; 3], String> {
+    let tunnel = {
+        let client = state.lock().map_err(|_| "Session unavailable.")?;
+        if client.profile.preferences.ultra_low_usage {
+            return Err("Disabled in Ultra Low Usage mode.".into());
+        }
+        client.engine.tunnel().ok_or("Connect to a server first.")?
+    };
+    tauri::async_runtime::spawn_blocking(move || tunnel.path_test())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn speed_sample(upload: bool, state: State<'_, Shared>) -> Result<f64, String> {
     let tunnel = {
         let client = state.lock().map_err(|_| "Session unavailable.")?;
@@ -1423,6 +1453,8 @@ fn main() {
             public_ip,
             map_origin,
             network_epoch,
+            automation::local_control,
+            path_test,
             speed_sample,
             start_leak_test,
             finish_leak_test,

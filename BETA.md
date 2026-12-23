@@ -31,14 +31,22 @@ Beta 2 uses Xray 26.12.22. Saved proxy settings are converted to its new outboun
 * **DNS and routing** include optional DNS over HTTPS for the tunnel. Configure a compatible resolver IP with a valid HTTPS certificate and the /dns-query endpoint. Service presets are editable domain lists with limited coverage. Domain blocking operates on proxy routing decisions.
 * **Updates** show download progress, speed and verification. Desktop portable updates are manual.
 
+## Additional controls on the beta branch
+
+- Add #work or #video to a server note, separated by spaces. The tag filter supports English and Persian. Pick a country and choose **Stream in country** to test the matching servers and connect to the fastest reply. The country comes from the server label. A reply cannot guarantee access to a streaming catalog.
+- **Clean up failed servers** is off by default. If enabled, three failed complete batch checks can remove a manually added server permanently. Each batch needs at least one successful server. Grouped, selected and favorite servers are excluded.
+- Run **Connection test** over an active tunnel to time TCP plus proxy CONNECT, TLS negotiation and HTTP response separately. TCP includes the local core's setup. On Android use the search button on Home to jump to tools, settings sections and server results.
+- Desktop can pre-download stable packages and verify them in the background. The installer opens only after approval. Old cached packages are cleaned during later downloads.
+- [Browser control and local automation](browser/README.md) require desktop pairing. The extension is supplied as source for Chromium browsers. Stop the local session to revoke all paired clients.
+
 ## Remaining work
 
 This first beta covers part of the v3 roadmap. Features differ by platform.
 
-- Network tools still need separate TCP, TLS and HTTP timings, packet loss measurement, tunneled DNS over QUIC, DNS-level tracker filtering, automatic kill-switch verification, DNS-change alerts, traceroute and MTU diagnostics. The bundled [Xray implementation](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/app/dns/nameserver.go) supports local QUIC DNS only.
-- Profiles and filters cover some gaming and streaming needs. Dedicated UDP prioritization, streaming verification, expanded WireGuard support, TUIC, independent tags and automatic deletion of failed servers are pending. The JSON editor handles a single outbound.
-- Encrypted backups transfer settings manually. Continuous cross-platform or cloud sync, a local automation API, browser extension and anonymous crash reporting are pending. No new crash collection service is enabled.
-- App battery usage opens Android's estimate. Additional data saving, universal search on Android, launcher icon switching, comprehensive accessibility and monitor testing, PIN protection for settings, guaranteed hardware-backed keys, full private sessions and silent installation are unfinished. Shortcuts and startup support depend on the OS.
+- Network tools still need packet loss measurement, tunneled DNS over QUIC, DNS-level tracker filtering, automatic kill-switch verification, DNS-change alerts, traceroute and MTU diagnostics. The bundled [Xray implementation](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/app/dns/nameserver.go) supports local QUIC DNS only.
+- Profiles and filters cover some gaming and streaming needs. Dedicated UDP prioritization, streaming verification, expanded WireGuard support, TUIC and separate tag metadata are pending. The JSON editor handles a single outbound.
+- Encrypted backups transfer settings manually. Continuous cross-platform or cloud sync and anonymous crash reporting are pending. No new crash collection service is enabled.
+- App battery usage opens Android's estimate. Additional data saving, launcher icon switching, comprehensive accessibility and monitor testing, PIN protection for settings, guaranteed hardware-backed keys, full private sessions and silent installation are unfinished. Shortcuts and startup support depend on the OS.
 - CI builds do not verify watch pairing, TV remote input, real-world VPN routing or a notarized Mac install. Test on a secondary device before relying on this beta.
 
 ## Release maintenance

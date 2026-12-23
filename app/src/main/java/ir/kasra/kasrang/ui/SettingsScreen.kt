@@ -83,6 +83,7 @@ fun SettingsScreen(
     onAbout: () -> Unit,
     onAppLock: (Boolean) -> Unit,
     onGuide: () -> Unit = {},
+    searchTarget: String? = null, consumed: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
@@ -96,6 +97,17 @@ fun SettingsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var detail by rememberSaveable(Language.persian) { mutableStateOf<String?>(null) }
     androidx.activity.compose.BackHandler(detail != null) { detail = null }
+    LaunchedEffect(searchTarget) {
+        if (searchTarget != null) {
+            detail = searchTarget.takeUnless { it.isEmpty() || it == "Appearance" || it.startsWith("?") }
+            query = when {
+                searchTarget.startsWith("?") -> searchTarget.drop(1)
+                searchTarget == "Appearance" -> "Appearance"
+                else -> ""
+            }
+            consumed()
+        }
+    }
     val listScroll = rememberScrollState()
     val detailScroll = rememberScrollState()
     val filter = SettingsFilter(query.trim(), detail) { detail = it }

@@ -47,9 +47,22 @@ fun ServersScreen(
     onImportClick: () -> Unit,
     onMessage: (String) -> Unit,
     onSwitch: (ServerConfig) -> Unit,
+    searchTarget: String? = null, consumed: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
+    val cleanup = remember { context.getSharedPreferences("cleanup", 0) }
+    var autoClean by remember { mutableStateOf(cleanup.getBoolean("enabled", false)) }
+    var confirmCleanup by remember { mutableStateOf(false) }
+    val failures = remember { mutableMapOf<String, Int>() }
+    if (confirmCleanup) ToolDialog("Clean up failed servers", { confirmCleanup = false }) {
+        Hint("Permanently remove manual servers after three failed batches in this session. Each batch needs a successful reply. Favorites, grouped and selected servers are kept.")
+        ActionButton("Enable cleanup", primary = true) {
+            autoClean = true
+            cleanup.edit().putBoolean("enabled", true).apply()
+            confirmCleanup = false
+        }
+    }
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     var group by rememberSaveable { mutableStateOf<String?>(null) }
@@ -62,7 +75,15 @@ fun ServersScreen(
     var country by rememberSaveable { mutableStateOf("") }
     var protocol by rememberSaveable { mutableStateOf("") }
     val names = countryNames()
+    var tag by rememberSaveable { mutableStateOf("") }
     var starred by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(searchTarget) {
+        if (searchTarget != null) {
+            group = null; starred = false; country = ""; protocol = ""; tag = ""
+            query = searchTarget
+            consumed()
+        }
+    }
     val favorites = state.settings.favorites
     val session = ConnectionController.session
     val servers = state.servers.toList()
@@ -82,9 +103,15 @@ fun ServersScreen(
     var measured by remember { mutableIntStateOf(0) }
     val codes = remember(servers) { servers.mapNotNull { flagCode(it.name) }.distinct().sorted() }
     val protocols = remember(servers) { servers.map { it.protocol }.distinct().sorted() }
-    val matching = remember(servers, filter, query, favorites, starred, country, protocol, names) {
+    val tags = remember(servers) {
+        val pattern = Regex("""(?:^|\s)#([\p{L}\p{N}_\u200c-]{1,32})(?=\s|$)""")
+        servers.associate { server -> server.id to pattern.findAll(server.notes).map { it.groupValues[1].lowercase() }.toSet() }
+    }
+    val tagChoices = remember(tags) { tags.values.flatten().distinct().sorted() }
+    val matching = remember(servers, filter, query, favorites, starred, country, protocol, names, tag) {
         val words = query.trim().split(' ').filter { it.isNotBlank() }
         servers.filter {
+            (tag.isEmpty() || tag in tags[it.id].orEmpty()) &&
             (!starred || it.id in favorites) &&
             (filter == null || it.group == filter) &&
             (protocol.isEmpty() || it.protocol == protocol) &&
@@ -107,6 +134,7 @@ fun ServersScreen(
         try {
             server.pingMs = CoreManager.ping(context, server, state.settings).also { check(it >= 0) { "Timeout" } }
             server.pingError = false
+            failures.remove(server.id)
             state.features.recordPing(server.id, server.pingMs)
         } catch (e: CancellationException) {
             throw e
@@ -120,7 +148,8 @@ fun ServersScreen(
         }
     }
 
-    fun testAll(pick: Boolean = false, quick: Boolean = false) {
+    fun testAll(pick: Boolean = false, quick: Boolean = false, stream: Boolean = false) {
+        val destination = country
         val targets = visible.filterNot { it.pinging }
         if (testing || targets.isEmpty() || state.settings.ultraLowUsage) return
         testing = true
@@ -149,6 +178,26 @@ fun ServersScreen(
                     }
                 }
                 if (state.settings.ultraLowUsage) return@launch
+                if (autoClean && !quick && !pick && done == targets.size && targets.any { it.pingMs != null }) {
+                    val expired = targets.filter {
+                        if (it.group.isNotBlank() || it.id == state.selected()?.id ||
+                            it.id == ConnectionController.session.server?.id || it.id in state.settings.favorites ||
+                            !it.pingError || state.servers.none { current -> current === it }) {
+                            failures.remove(it.id)
+                            false
+                        } else {
+                            val count = (failures[it.id] ?: 0) + 1
+                            failures[it.id] = count
+                            count >= 3
+                        }
+                    }
+                    if (expired.isNotEmpty()) {
+                        state.servers.removeAll(expired.toSet())
+                        expired.forEach { failures.remove(it.id) }
+                        state.persist()
+                        onMessage("Removed ${expired.size} failed servers")
+                    }
+                }
                 if (quick) {
                     val first = winner
                     when {
@@ -163,6 +212,8 @@ fun ServersScreen(
                     when {
                         best == null -> onMessage("None of these servers responded")
                         now.busy -> onMessage("Wait for the connection to finish")
+                        stream && (now.active || country != destination || destination.isBlank()) -> return@launch
+                        stream -> onSwitch(best)
                         now.phase == Phase.Paused -> ConnectionController.selectPaused(context, best)
                         now.wanted && now.server?.id != best.id -> onSwitch(best)
                         else -> state.select(best)
@@ -191,10 +242,16 @@ fun ServersScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item { Chip(t("all"), filter == null && !starred) { group = null; starred = false } }
+                    item { Chip(t("all"), filter == null && !starred && country.isEmpty() && tag.isEmpty() && protocol.isEmpty()) { group = null; starred = false; tag = ""; country = ""; protocol = ""; query = "" } }
                     item { Chip("★ Favorites", starred) { starred = !starred } }
                     if (codes.isNotEmpty() || country.isNotBlank()) item {
                         ServerFilter("All countries", codes, country, { names[it] ?: it }) { country = it }
+                    }
+                    if (tagChoices.isNotEmpty() || tag.isNotBlank()) item {
+                        ServerFilter("All tags", tagChoices, tag, { "#$it" }) { tag = it }
+                    }
+                    if (country.isNotBlank() && !session.active && !state.settings.ultraLowUsage && visible.isNotEmpty()) item {
+                        Chip("Stream in country", false) { testAll(pick = true, stream = true) }
                     }
                     if (protocols.size > 1 || protocol.isNotBlank()) item {
                         ServerFilter("All protocols", protocols, protocol, { it }) { protocol = it }
@@ -204,6 +261,15 @@ fun ServersScreen(
                     }
                     item { Chip("Sort by ping", sortByPing) { state.settings.updateSortByPing(!sortByPing) } }
                     if (!state.settings.ultraLowUsage) item { Chip("Find fastest", false) { if (visible.isNotEmpty()) testAll(true) } }
+                    item {
+                        Chip("Clean up failed servers", autoClean) {
+                            if (!autoClean) confirmCleanup = true else {
+                                failures.clear()
+                                autoClean = false
+                                cleanup.edit().putBoolean("enabled", false).apply()
+                            }
+                        }
+                    }
                     items(groups) { name -> Chip(name, name == filter, translate = false) { group = name } }
                 }
             }
