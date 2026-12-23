@@ -37,6 +37,12 @@ func main() {
 }
 
 func run() error {
+    if runtime.GOOS == "android" && os.Getenv("SSL_CERT_DIR") == "" {
+        const apex = "/apex/com.android.conscrypt/cacerts"
+        if info, err := os.Stat(apex); err == nil && info.IsDir() {
+            _ = os.Setenv("SSL_CERT_DIR", apex)
+        }
+    }
     input := bufio.NewReaderSize(os.Stdin, 65536)
     line, err := input.ReadSlice('\n')
     if err != nil { return err }
@@ -106,7 +112,7 @@ func serveDNS(input *bufio.Reader,forward uint16) error {
         "log":object{"disabled":true},
         "dns":object{"servers":[]object{{"type":"quic","tag":"encrypted",
             "server":"127.0.0.1","server_port":forward,
-            "tls":object{"enabled":true,"server_name":"dns.adguard-dns.com"}}},"final":"encrypted"},
+            "tls":object{"enabled":true,"server_name":"dns.adguard-dns.com","alpn":[]string{"doq"}}}},"final":"encrypted"},
         "inbounds":[]object{{"type":"direct","tag":"questions","listen":"127.0.0.1",
             "listen_port":port,"network":"tcp","override_address":"127.0.0.1","override_port":53}},
         "route":object{"rules":[]object{{"inbound":"questions","action":"hijack-dns"}}},

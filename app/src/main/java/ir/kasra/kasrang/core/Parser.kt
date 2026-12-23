@@ -161,7 +161,7 @@ object Parser {
             if (i > 0) params[dec(kv.substring(0, i))] = dec(kv.substring(i + 1))
             else if (kv.isNotEmpty()) params[dec(kv)] = ""
         }
-        return LinkParts(dec(uri.rawUserInfo), host, port, params, dec(uri.rawFragment))
+        return LinkParts(dec(uri.rawUserInfo?.replace("+", "%2B")), host, port, params, dec(uri.rawFragment))
     }
 
     private fun streamSettings(p: Map<String, String>, defaultSecurity: String): JSONObject {
@@ -378,7 +378,7 @@ object Parser {
             .put("uuid",uuid).put("password",password)
             .put("sni",params["sni"] ?: params["server_name"] ?: host)
             .put("congestion",congestion).put("relay",relay)
-            .put("alpn",JSONArray((params["alpn"] ?: "h3").split(',').map { it.trim() }))
+            .put("alpn",JSONArray((params["alpn"] ?: "h3").split(',').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("h3") }))
         val out = JSONObject().put("protocol","tuic").put("settings",settings)
         return ServerConfig(name=part.name.ifBlank { host }, protocol="TUIC", address=host,
             port=part.port, summary="TUIC v5 · QUIC", outboundJson=out.toString(), group=group, raw=link)

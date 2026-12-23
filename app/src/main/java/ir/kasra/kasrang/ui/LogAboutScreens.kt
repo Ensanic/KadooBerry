@@ -234,7 +234,7 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
             Text("Approximate cities by DB-IP.com (CC BY 4.0), December 2026. Country boundaries by Natural Earth.", color = p.muted, style = KasraTypography.bodySmall)
             Spacer(Modifier.height(14.dp))
             Text(
-                "KadooBerry (GPL v3 or later) runs Xray-core (MPL 2.0) through AndroidLibXrayLite. Flags by Twemoji contributors, CC BY 4.0.",
+                "KadooBerry (GPL v3 or later) runs Xray-core (MPL 2.0) through AndroidLibXrayLite and sing-box (GPL v3) for TUIC and DoQ. Flags by Twemoji contributors, CC BY 4.0.",
                 color = p.muted, fontSize = 13.5.sp, lineHeight = 20.sp
             )
         }

@@ -22,12 +22,12 @@ codesign --force --sign - "$bin/xray"
 bash transport/build.sh macos "$(cd "$bin" && pwd)"
 "$bin/xray" version
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
-export MACOSX_DEPLOYMENT_TARGET=11.0
+export MACOSX_DEPLOYMENT_TARGET=12.0
 for cpu in aarch64 x86_64; do
   cargo build --locked --release --manifest-path windows/Cargo.toml --target "$cpu-apple-darwin"
 done
 lipo -create windows/target/{aarch64,x86_64}-apple-darwin/release/kadooberry -output "$bin/kadooberry"
-for exe in "$bin/kadooberry" "$bin/xray"; do
+for exe in "$bin/kadooberry" "$bin/xray" "$bin/kb-transport"; do
   lipo "$exe" -verify_arch x86_64 arm64
 done
 mkdir -p build/icon.iconset
@@ -48,7 +48,7 @@ cat > "$app/Contents/Info.plist" <<EOF
 <key>CFBundleIconFile</key><string>icon.icns</string>
 <key>CFBundleShortVersionString</key><string>${version%%-*}</string>
 <key>CFBundleVersion</key><string>$(sed -n 's/^ *versionCode = //p' app/build.gradle.kts)</string>
-<key>LSMinimumSystemVersion</key><string>11.0</string>
+<key>LSMinimumSystemVersion</key><string>12.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 EOF

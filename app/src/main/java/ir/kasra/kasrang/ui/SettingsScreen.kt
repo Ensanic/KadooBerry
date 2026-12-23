@@ -346,7 +346,12 @@ fun SettingsScreen(
             Text(t("port_desc"), color = p.muted, fontSize = 13.sp, lineHeight = 19.sp)
             if (s.proxyAddress(s.mode) == "0.0.0.0") LanButton(state, onMessage)
         }
-        filter.SettingsGroup(Icons.Outlined.Dns, "DNS & network", "DNS ${s.dnsServer} · IPv6 ${if (s.ipv6) "on" else "off"}") {
+        val dnsLabel = when {
+            s.vpnDoq -> "AdGuard · DoQ"
+            s.vpnDoh -> "${s.dnsServer} · DoH"
+            else -> s.dnsServer
+        }
+        filter.SettingsGroup(Icons.Outlined.Dns, "DNS & network", "DNS $dnsLabel · IPv6 ${if (s.ipv6) "on" else "off"}") {
             SettingTitle(t("dns_server"), style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
             Spacer(Modifier.height(3.dp))
             Text(t("dns_desc"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)

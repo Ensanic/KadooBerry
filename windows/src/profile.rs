@@ -493,7 +493,14 @@ impl Server {
         }
         if let Some(sni) = &edit.sni {
             let sni = sni.trim();
-            if let Some(ss) = self.outbound.get_mut("streamSettings") {
+            if self.outbound["protocol"] == "tuic" {
+                let target = if sni.is_empty() {
+                    self.host.clone()
+                } else {
+                    sni.to_owned()
+                };
+                self.outbound["settings"]["sni"] = json!(target);
+            } else if let Some(ss) = self.outbound.get_mut("streamSettings") {
                 if let Some(tls) = ss.get_mut("tlsSettings") {
                     if sni.is_empty() {
                         if let Some(obj) = tls.as_object_mut() {
@@ -975,7 +982,9 @@ fn link(line: &str) -> Result<Server, String> {
                 .unwrap_or("h3")
                 .split(',')
                 .map(str::trim)
+                .filter(|s| !s.is_empty())
                 .collect();
+            let alpn = if alpn.is_empty() { vec!["h3"] } else { alpn };
             raw = json!({"protocol":"tuic","settings":{"address":host,"port":port,"uuid":uuid.to_string(),
                 "password":pass,"sni":opt("sni").or_else(||opt("server_name")).unwrap_or(host),
                 "congestion":congestion,"relay":relay,"alpn":alpn}});

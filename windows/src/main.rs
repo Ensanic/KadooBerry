@@ -729,6 +729,17 @@ impl Desktop {
                     return Err("Server no longer exists.".into());
                 }
                 if self.profile.selected.as_ref() != Some(&id) {
+                    if cfg!(windows) && self.profile.preferences.kill_switch {
+                        let target_tuic = self
+                            .profile
+                            .servers
+                            .iter()
+                            .find(|s| s.id == id)
+                            .is_some_and(|s| s.outbound["protocol"] == "tuic");
+                        if self.lock.as_ref().is_some_and(|guard| guard.1 != target_tuic) {
+                            return Err("Disconnect before changing the protected transport.".into());
+                        }
+                    }
                     let mut next = self.profile.clone();
                     next.selected = Some(id);
                     self.commit(next)?;

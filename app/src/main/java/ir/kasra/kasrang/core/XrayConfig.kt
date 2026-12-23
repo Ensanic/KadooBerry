@@ -244,7 +244,7 @@ object XrayConfig {
                 val host = if (':' in ip) "[$ip]" else ip
                 "https://$host/dns-query"
             }))
-        } else if (ServerTools.isProxy(server) || chain.any { ServerTools.isProxy(it) }) dnsWithoutUdp(root.getJSONObject("dns"))
+        } else if ((!server.protocol.equals("TUIC", true) && ServerTools.isProxy(server)) || chain.any { ServerTools.isProxy(it) }) dnsWithoutUdp(root.getJSONObject("dns"))
         return root.toString()
     }
 
@@ -279,6 +279,8 @@ object XrayConfig {
                 "WireGuard: modern encrypted tunnel over UDP."
             server.protocol == "HYSTERIA2" -> "Looks secure" to
                 "Hysteria2: encrypted QUIC-based tunnel, fast on lossy networks."
+            server.protocol == "TUIC" -> "Looks secure" to
+                "TUIC v5: encrypted QUIC-based tunnel."
             server.protocol == "SS" -> "Encrypted" to
                 "Shadowsocks (${server.summary}): encrypted, but no TLS camouflage."
             server.protocol == "HTTP" || server.protocol == "SOCKS" -> "Not encrypted" to

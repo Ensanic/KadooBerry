@@ -376,7 +376,8 @@ impl Transport {
             .and_then(|s| s.local_addr())
             .map_err(|_| "DNS port unavailable.")?
             .port();
-        let (process, local, kind) = Self::spawn(&json!({"doqPort":port}))?;
+        let (process, local, kind) = Self::spawn(&json!({"doqPort":port}))
+            .map_err(|_| "DNS over QUIC unavailable.")?;
         if kind != "dns" {
             return Err("DNS over QUIC unavailable.".into());
         }

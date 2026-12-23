@@ -69,7 +69,11 @@ object ServerTools {
     }
 
     fun sniOf(server: ServerConfig): String {
-        val ss = runCatching { JSONObject(server.outboundJson).optJSONObject("streamSettings") }.getOrNull()
+        val ob = runCatching { JSONObject(server.outboundJson) }.getOrNull() ?: return ""
+        if (ob.optString("protocol") == "tuic") {
+            return ob.optJSONObject("settings")?.optString("sni", "").orEmpty()
+        }
+        val ss = ob.optJSONObject("streamSettings")
         return ss?.optJSONObject("tlsSettings")?.optString("serverName", "").orEmpty()
             .ifEmpty { ss?.optJSONObject("realitySettings")?.optString("serverName", "").orEmpty() }
     }
@@ -137,11 +141,17 @@ object ServerTools {
         }
         val ss = ob.optJSONObject("streamSettings")
         edit.sni?.trim()?.let { sni ->
-            ss?.optJSONObject("tlsSettings")?.let { tls ->
-                if (sni.isEmpty()) tls.remove("serverName") else tls.put("serverName", sni)
-            }
-            ss?.optJSONObject("realitySettings")?.let { reality ->
-                if (sni.isNotEmpty()) reality.put("serverName", sni)
+            if (ob.optString("protocol") == "tuic") {
+                ob.optJSONObject("settings")?.let { settings ->
+                    if (sni.isEmpty()) settings.put("sni", host) else settings.put("sni", sni)
+                }
+            } else {
+                ss?.optJSONObject("tlsSettings")?.let { tls ->
+                    if (sni.isEmpty()) tls.remove("serverName") else tls.put("serverName", sni)
+                }
+                ss?.optJSONObject("realitySettings")?.let { reality ->
+                    if (sni.isNotEmpty()) reality.put("serverName", sni)
+                }
             }
         }
         edit.fingerprint?.trim()?.let { fp ->

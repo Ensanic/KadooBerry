@@ -13,7 +13,11 @@ internal class Tuic private constructor(private val process:Process,val server:S
     val alive get() = process.isAlive
     override fun close() {
         runCatching { process.outputStream.close() }
-        if (process.isAlive) process.destroyForcibly()
+        runCatching { process.inputStream.close() }
+        if (process.isAlive) {
+            runCatching { process.waitFor(150, TimeUnit.MILLISECONDS) }
+            if (process.isAlive) process.destroyForcibly()
+        }
     }
 
     companion object {
@@ -31,8 +35,9 @@ internal class Tuic private constructor(private val process:Process,val server:S
 
         private fun launch(context:Context,server:ServerConfig,options:JSONObject,dns:Boolean):Tuic {
             val binary = File(context.applicationInfo.nativeLibraryDir,"libkbtransport.so")
-            val process = ProcessBuilder(binary.absolutePath).redirectError(File("/dev/null")).start()
+            var process: Process? = null
             try {
+                process = ProcessBuilder(binary.absolutePath).redirectError(File("/dev/null")).start()
                 val payload=(options.toString()+"\n").toByteArray()
                 check(payload.size<65536)
                 process.outputStream.apply { write(payload); flush() }
@@ -58,8 +63,8 @@ internal class Tuic private constructor(private val process:Process,val server:S
                 val local=JSONObject().put("protocol","socks").put("settings",JSONObject()
                     .put("address","127.0.0.1").put("port",port).put("user","kb").put("pass",parts[1]))
                 return Tuic(process,server.copy(outboundJson=local.toString()),port)
-            } catch(e:Exception) {
-                process.destroyForcibly()
+            } catch(_:Exception) {
+                process?.destroyForcibly()
                 throw IOException(if(dns) "DNS over QUIC unavailable." else "TUIC transport unavailable.")
             }
         }
