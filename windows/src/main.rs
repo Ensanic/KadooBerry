@@ -452,16 +452,24 @@ impl Desktop {
                     .find(|p| p.id == id)
                     .ok_or("Unknown profile.")?;
                 if let Some(sid) = &preset.server_id {
-                    if next.servers.iter().any(|s| &s.id == sid) {
+                    if next.servers.iter().any(|s| &s.id == sid)
+                        && (next.chain.is_empty() || next.chain.last() == Some(sid))
+                    {
                         next.selected = Some(sid.clone());
                     }
                 }
                 next.preferences.tun = preset.tun;
+                next.preferences.vpn_bridge = false;
+                if preset.tun {
+                    next.preferences.system_proxy = false;
+                }
                 next.preferences.ultra_low_usage = preset.ultra_low_usage;
                 next.preferences.block_quic = preset.block_quic;
                 next.preferences.udp_priority = preset.id == "preset-gaming";
                 next.preferences.ipv6 = preset.ipv6;
                 next.preferences.dns = preset.dns;
+                next.preferences.vpn_doq = false;
+                next.preferences.vpn_doh = false;
                 next.preferences.timer = preset.timer;
                 next.preferences.rules = preset.rules;
                 next.preferences.rules.block_ads = preset.block_ads;
@@ -568,11 +576,22 @@ impl Desktop {
             Request::Prepared(import) => {
                 let mut next = self.profile.clone();
                 added = import.apply(&mut next)?;
-                if self.profile.selected.is_some()
-                    && self.profile.selected != next.selected
-                    && self.in_session()
-                {
-                    return Err("Disconnect before replacing the active server.".into());
+                if self.in_session() {
+                    if self.profile.selected.is_some() && self.profile.selected != next.selected {
+                        return Err("Disconnect before replacing the active server.".into());
+                    }
+                    if !self.profile.chain.is_empty() {
+                        let old_hops = self.profile.chain_servers()?;
+                        let new_hops = next.chain_servers()?;
+                        if old_hops.len() != new_hops.len()
+                            || old_hops
+                                .iter()
+                                .zip(new_hops.iter())
+                                .any(|(a, b)| a.id != b.id || a.outbound != b.outbound)
+                        {
+                            return Err("Disconnect before replacing a chain hop.".into());
+                        }
+                    }
                 }
                 self.commit(next)?;
             }
@@ -587,7 +606,10 @@ impl Desktop {
                 self.commit(next)?;
             }
             Request::EditOutbound { id, data } => {
-                if self.in_session() && self.profile.selected.as_ref() == Some(&id) {
+                if self.in_session()
+                    && (self.profile.selected.as_ref() == Some(&id)
+                        || self.profile.chain.contains(&id))
+                {
                     return Err("Disconnect before editing this server.".into());
                 }
                 if data.len() > 131072 {
@@ -608,7 +630,8 @@ impl Desktop {
             }
             Request::EditServer { edit } => {
                 let mut next = self.profile.clone();
-                let is_active = next.selected.as_deref() == Some(edit.id.as_str());
+                let is_active = next.selected.as_deref() == Some(edit.id.as_str())
+                    || next.chain.iter().any(|id| id == &edit.id);
                 let server = next
                     .servers
                     .iter_mut()
@@ -648,6 +671,18 @@ impl Desktop {
                     {
                         return Err("Disconnect before replacing the active server.".into());
                     }
+                    if !self.profile.chain.is_empty() {
+                        let old_hops = self.profile.chain_servers()?;
+                        let new_hops = next.chain_servers()?;
+                        if old_hops.len() != new_hops.len()
+                            || old_hops
+                                .iter()
+                                .zip(new_hops.iter())
+                                .any(|(a, b)| a.id != b.id || a.outbound != b.outbound)
+                        {
+                            return Err("Disconnect before replacing a chain hop.".into());
+                        }
+                    }
                 }
                 self.commit(next)?;
             }
@@ -660,6 +695,12 @@ impl Desktop {
                 next.subscription_fetched_at.remove(&group);
                 next.subscription_history.remove(&group);
                 next.servers.retain(|s| s.group != group);
+                if self.in_session()
+                    && !next.chain.is_empty()
+                    && next.chain_servers().is_err()
+                {
+                    return Err("Disconnect before removing a chain hop.".into());
+                }
                 if next.current().is_err() {
                     if self.in_session() {
                         return Err("Disconnect before removing the active server.".into());
@@ -702,17 +743,21 @@ impl Desktop {
                 let mut next = self.profile.clone();
                 let ids: std::collections::HashSet<_> = ids.into_iter().collect();
                 let selected = next.selected.clone();
+                let chain: std::collections::HashSet<_> = next.chain.iter().cloned().collect();
                 next.servers.retain(|s| {
                     s.favorite
                         || !s.group.is_empty()
                         || selected.as_ref() == Some(&s.id)
+                        || chain.contains(&s.id)
                         || !ids.contains(&s.id)
                 });
                 self.commit(next)?;
             }
             Request::Remove { id } => {
                 let mut next = self.profile.clone();
-                if next.selected.as_ref() == Some(&id) && self.in_session() {
+                if self.in_session()
+                    && (next.selected.as_ref() == Some(&id) || next.chain.contains(&id))
+                {
                     return Err("Disconnect before deleting the active server.".into());
                 }
                 next.servers.retain(|s| s.id != id);
@@ -860,11 +905,18 @@ async fn dispatch(request: Request, state: State<'_, Shared>) -> Result<Value, S
                         return Err("Wait for the VPN to reconnect, or disconnect it first.".into());
                     }
                     if client.engine.running() && prefs.tun {
+                        let chain: Vec<profile::Server> = client
+                            .profile
+                            .chain_servers()?
+                            .into_iter()
+                            .cloned()
+                            .collect();
                         Some((
                             client.folder.clone(),
                             client.profile.current()?.clone(),
                             prefs.clone(),
                             client.find_dns(&id)?,
+                            chain,
                         ))
                     } else {
                         None
@@ -875,11 +927,11 @@ async fn dispatch(request: Request, state: State<'_, Shared>) -> Result<Value, S
                         id,
                         leave_vpn: false,
                     },
-                    Some((folder, server, prefs, dns)) => Request::VpnDns {
+                    Some((folder, server, prefs, dns, chain)) => Request::VpnDns {
                         id,
                         verdict: match dns.vpn_block(prefs.ipv6) {
                             Some(reason) => Err(reason.into()),
-                            None => engine::probe_dns(&folder, &server, &prefs, &dns),
+                            None => engine::probe_dns(&folder, &server, &prefs, &dns, &chain),
                         },
                     },
                 }

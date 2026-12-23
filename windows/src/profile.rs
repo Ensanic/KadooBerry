@@ -679,13 +679,23 @@ pub struct Profile {
 }
 
 pub fn chain_compatible(out: &Value) -> bool {
+    let network = out["streamSettings"]["network"]
+        .as_str()
+        .map(|s| s.to_ascii_lowercase());
+    let has_h3 = out["streamSettings"]["tlsSettings"]["alpn"]
+        .as_array()
+        .is_some_and(|alpn| {
+            alpn.iter()
+                .any(|v| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case("h3")))
+        });
     matches!(
         out["protocol"].as_str(),
         Some("vless" | "vmess" | "trojan" | "shadowsocks" | "http" | "socks")
     ) && !matches!(
-        out["streamSettings"]["network"].as_str(),
+        network.as_deref(),
         Some("kcp" | "mkcp" | "quic" | "hysteria")
-    ) && out["proxySettings"].is_null()
+    ) && !has_h3
+        && out["proxySettings"].is_null()
         && out["streamSettings"]["sockopt"]["dialerProxy"].is_null()
 }
 

@@ -47,8 +47,11 @@ object XrayConfig {
     fun chainCompatible(server: ServerConfig): Boolean = runCatching {
         val out=JSONObject(server.outboundJson)
         val stream=out.optJSONObject("streamSettings")
+        val network=stream?.optString("network")?.lowercase(java.util.Locale.ROOT)
+        val alpn=stream?.optJSONObject("tlsSettings")?.optJSONArray("alpn")
+        val hasH3=alpn!=null && (0 until alpn.length()).any { alpn.optString(it).equals("h3", ignoreCase = true) }
         out.optString("protocol") in setOf("vmess","vless","trojan","shadowsocks","http","socks") &&
-            stream?.optString("network") !in setOf("kcp","mkcp","quic","hysteria") &&
+            network !in setOf("kcp","mkcp","quic","hysteria") && !hasH3 &&
             !out.has("proxySettings") && stream?.optJSONObject("sockopt")?.has("dialerProxy") != true
     }.getOrDefault(false)
 

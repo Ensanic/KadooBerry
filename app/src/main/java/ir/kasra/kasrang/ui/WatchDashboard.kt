@@ -99,7 +99,12 @@ internal fun WatchDashboard(state: AppState, toggle: () -> Unit, connect: (Serve
         item { Column(horizontalAlignment = Alignment.CenterHorizontally) { PeerControls(state,message) } }
         item { ActionButton("Import", onClick=add) }
         items(state.servers,key={it.id}) { server ->
-            TextButton(onClick={ if (session.active) connect(server) else state.select(server) }, enabled=!session.busy) {
+            TextButton(onClick={
+                if (session.active) connect(server)
+                else if (state.settings.chain.isNotEmpty() && state.settings.chain.last() != server.id) {
+                    message("Turn off Chain Tunnel before switching servers.")
+                } else state.select(server)
+            }, enabled=!session.busy) {
                 Text(server.name, color=if (server.id==state.selected()?.id) p.accent else p.text, translate=false)
             }
         }

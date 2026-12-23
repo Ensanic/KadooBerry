@@ -90,7 +90,8 @@ internal fun ServerMenu(state: AppState, server: ServerConfig, onDelete: () -> U
                 require(obj.has("protocol") && obj.has("settings") && !obj.has("outbounds"))
                 Parser.parseText(obj.toString(),server.group).servers.single()
             }.getOrNull() }
-            val active = ConnectionController.session.server?.id == server.id
+            val active = ConnectionController.session.active &&
+                (ConnectionController.session.server?.id == server.id || server.id in state.settings.chain)
             ToolDialog("Xray outbound",close) {
                 Hint("Contains credentials. Edit only a trusted server. Disconnect it before saving.")
                 InputField(raw, { raw=it }, "JSON", mono=true, singleLine=false, minHeight=170.dp)
@@ -99,7 +100,9 @@ internal fun ServerMenu(state: AppState, server: ServerConfig, onDelete: () -> U
                     if (valid != null) scope.launch {
                         busy=true
                         val i=state.servers.indexOf(server)
-                        if (i>=0 && ConnectionController.session.server?.id!=server.id) {
+                        val stillActive = ConnectionController.session.active &&
+                            (ConnectionController.session.server?.id == server.id || server.id in state.settings.chain)
+                        if (i>=0 && !stillActive) {
                             val change=valid.copy(id=server.id,name=server.name,notes=server.notes,tags=server.tags)
                             state.servers[i]=change
                             try {state.persist(); close()}

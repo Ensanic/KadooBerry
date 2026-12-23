@@ -331,7 +331,7 @@ internal class SessionService(
                         val total = stats.upBytes + stats.downBytes
                         val delta = (total - prevTotal).coerceAtLeast(0L)
                         prevTotal = total
-                        if ((state.settings.autoReconnect || state.settings.autoFailover) &&
+                        if ((state.settings.autoReconnect || (state.settings.autoFailover && state.settings.chain.isEmpty())) &&
                             health.due(SystemClock.elapsedRealtime(), stats.upBytes, stats.downBytes, power.isInteractive)
                         ) checkJob = scope.launch {
                             val ok = responds(state.settings.pingUrl)

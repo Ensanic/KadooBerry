@@ -28,7 +28,7 @@ internal fun ChainDialog(state: AppState, connect: (ServerConfig) -> Unit, close
     var limit by remember(query) { mutableIntStateOf(12) }
     val all = state.servers.toList()
     val eligible = remember(all) { all.filter(XrayConfig::chainCompatible).associateBy { it.id } }
-    val ready = !active && route.size >= 2 && route.all { it in eligible }
+    val ready = !active && route.size >= 2 && route.distinct().size == route.size && route.all { it in eligible }
     fun move(from: Int, to: Int) {
         if (!active && to in route.indices) route = route.toMutableList().apply { add(to,removeAt(from)) }
     }

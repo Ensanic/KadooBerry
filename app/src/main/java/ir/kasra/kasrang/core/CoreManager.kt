@@ -203,17 +203,29 @@ object CoreManager {
     }
 
     /** Check that a DNS server answers from the VPN server's side, on a disposable core. */
-    suspend fun dnsWorksThrough(context: Context, server: ServerConfig, settings: Settings, dns: DnsServer): Boolean =
+    suspend fun dnsWorksThrough(
+        context: Context,
+        server: ServerConfig,
+        settings: Settings,
+        dns: DnsServer,
+        chain: List<ServerConfig> = emptyList(),
+    ): Boolean =
         withContext(Dispatchers.IO) {
             val usable = dns.addresses.filter { Dns.vpnBlock(it, settings.ipv6) == null }
             val ctrl = Libv2ray.newCoreController(silent)
             try {
                 ensureEnv(context)
                 val port = java.net.ServerSocket(0).use { it.localPort }
-                Tuic.open(context,server).use { adapter ->
-                    ctrl.startLoop(XrayConfig.build(adapter?.server ?: server, settings, ConnMode.LOCAL_PROXY, forPing = true,
-                        dns = usable, pingPort = port), 0)
+                if (chain.isNotEmpty()) {
+                    ctrl.startLoop(XrayConfig.build(server, settings, ConnMode.LOCAL_PROXY, forPing = true,
+                        dns = usable, pingPort = port, chain = chain), 0)
                     Dns.respondsThrough(port)
+                } else {
+                    Tuic.open(context, server).use { adapter ->
+                        ctrl.startLoop(XrayConfig.build(adapter?.server ?: server, settings, ConnMode.LOCAL_PROXY, forPing = true,
+                            dns = usable, pingPort = port), 0)
+                        Dns.respondsThrough(port)
+                    }
                 }
             } catch (e: Exception) {
                 LogBus.error("DNS check failed: ${e.message}")

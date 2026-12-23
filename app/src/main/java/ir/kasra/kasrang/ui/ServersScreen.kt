@@ -182,7 +182,8 @@ fun ServersScreen(
                 if (autoClean && !quick && !pick && done == targets.size && targets.any { it.pingMs != null }) {
                     val expired = targets.filter {
                         if (it.group.isNotBlank() || it.id == state.selected()?.id ||
-                            it.id == ConnectionController.session.server?.id || it.id in state.settings.favorites ||
+                            it.id == ConnectionController.session.server?.id || it.id in state.settings.chain ||
+                            it.id in state.settings.favorites ||
                             !it.pingError || state.servers.none { current -> current === it }) {
                             failures.remove(it.id)
                             false
@@ -215,11 +216,17 @@ fun ServersScreen(
                         now.busy -> onMessage("Wait for the connection to finish")
                         stream && (now.active || country != destination || destination.isBlank()) -> return@launch
                         stream -> onSwitch(best)
+                        state.settings.chain.isNotEmpty() && state.settings.chain.last() != best.id -> {
+                            onMessage("Turn off Chain Tunnel before switching servers.")
+                            return@launch
+                        }
                         now.phase == Phase.Paused -> ConnectionController.selectPaused(context, best)
                         now.wanted && now.server?.id != best.id -> onSwitch(best)
                         else -> state.select(best)
                     }
-                    if (best != null && !now.busy) onMessage("Fastest • ${best.name} • ${best.pingMs} ms")
+                    if (best != null && !now.busy && (state.settings.chain.isEmpty() || state.settings.chain.last() == best.id)) {
+                        onMessage("Fastest • ${best.name} • ${best.pingMs} ms")
+                    }
                 }
             } finally { testing = false; measured++ }
         }
@@ -302,7 +309,8 @@ fun ServersScreen(
                                 }
                             }
                             ToolbarButton(Icons.Outlined.Delete, "Delete subscription", p.danger) {
-                                if (session.active && session.server?.group == sub.name) {
+                                val usedInChain = session.active && state.settings.chain.any { id -> servers.any { it.id == id && it.group == sub.name } }
+                                if ((session.active && session.server?.group == sub.name) || usedInChain) {
                                     onMessage("Disconnect before removing the active subscription")
                                 } else scope.launch {
                                     runCatching { state.deleteSubscription(sub) }
@@ -356,6 +364,8 @@ fun ServersScreen(
                 onSelect = {
                     when {
                         session.wanted && !active -> onSwitch(server)
+                        state.settings.chain.isNotEmpty() && state.settings.chain.last() != server.id ->
+                            onMessage("Turn off Chain Tunnel before switching servers.")
                         session.phase == Phase.Paused && !active ->
                             ConnectionController.selectPaused(context, server)
                         else -> state.select(server)
@@ -363,7 +373,7 @@ fun ServersScreen(
                 },
                 onPing = { if (!testing) scope.launch { ping(server); if (!testing) measured++ } },
                 onDelete = {
-                    if (active) onMessage("Disconnect before removing the active server")
+                    if (active || (session.active && server.id in state.settings.chain)) onMessage("Disconnect before removing the active server")
                     else scope.launch {
                         runCatching { state.deleteServer(server) }
                             .onFailure { onMessage("Could not save server changes") }

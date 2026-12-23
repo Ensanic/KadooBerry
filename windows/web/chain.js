@@ -53,10 +53,12 @@
       if(!active){
         const start=action("Connect chain",async()=>{
           if(!await change("setChain",{ids}))return;
-          $("sheet").close();await go("home");await change("connect");
+          $("sheet").close();await go("home");if(page==="home")await change("connect");
         },"primary");
         start.disabled=ids.length<2||ids.some(id=>!pool.has(id));
-        controls.append(start,action("Reverse",()=>{ids.reverse();draw();}),action("Clear",()=>{ids=[];draw();},"plain"));
+        const rev=action("Reverse",()=>{ids.reverse();draw();});
+        rev.disabled=ids.length<2;
+        controls.append(start,rev,action("Clear",()=>{ids=[];draw();},"plain"));
         if(model.chain?.length)controls.append(action("Turn off Chain Tunnel",async()=>{
           if(await change("setChain",{ids:[]}))$("sheet").close();
         },"plain"));

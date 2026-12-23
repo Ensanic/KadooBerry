@@ -104,7 +104,11 @@ class AppState(context: Context) {
 
     fun applyConnectionProfile(id: String) {
         val p = features.findProfile(id) ?: throw IllegalArgumentException("Unknown profile.")
-        p.serverId?.let { sid -> servers.firstOrNull { it.id == sid }?.let { select(it) } }
+        p.serverId?.let { sid ->
+            if (settings.chain.isEmpty() || settings.chain.last() == sid) {
+                servers.firstOrNull { it.id == sid }?.let { select(it) }
+            }
+        }
         settings.updateMode(if (p.tun) ir.kasra.kasrang.data.ConnMode.TUN else ir.kasra.kasrang.data.ConnMode.LOCAL_PROXY)
         settings.updateUltraLowUsage(p.ultraLowUsage)
         settings.updateBlockAds(p.blockAds)
@@ -112,6 +116,8 @@ class AppState(context: Context) {
         settings.updateUdpPriority(p.id=="preset-gaming")
         settings.updateIpv6(p.ipv6)
         settings.updateDns(p.dns)
+        settings.updateVpnDoq(false)
+        settings.updateVpnDoh(false)
         settings.updateTimer(p.timerMinutes)
         settings.updateIpRulesEnabled(p.ipRulesEnabled)
         settings.updateDomainRulesEnabled(p.domainRulesEnabled)
@@ -253,7 +259,10 @@ class AppState(context: Context) {
     }
 
     private suspend fun deleteSubscriptionLocked(sub: Subscription) {
-        require(!ConnectionController.session.active || ConnectionController.session.server?.group != sub.name) {
+        require(!ConnectionController.session.active || (
+            ConnectionController.session.server?.group != sub.name &&
+            settings.chain.none { id -> servers.any { it.id == id && it.group == sub.name } }
+        )) {
             "Disconnect before removing the active subscription"
         }
         servers.removeAll { it.group == sub.name }
@@ -352,8 +361,13 @@ class AppState(context: Context) {
         restored: Boolean, returningFavorites: Set<String> = emptySet(),
     ) {
         val session = ConnectionController.session
-        require(!session.active || session.server?.group != name || updated.any {
-            it.id == session.server?.id && it.outboundJson == session.server?.outboundJson
+        val protected = buildSet {
+            session.server?.id?.let(::add)
+            if (session.active) addAll(settings.chain)
+        }
+        require(!session.active || protected.none { pid ->
+            val oldHop = old.firstOrNull { it.id == pid } ?: return@none false
+            updated.none { it.id == pid && it.outboundJson == oldHop.outboundJson }
         }) { "Disconnect before replacing the active server." }
         val before = old.associateBy { it.id }
         val after = updated.associateBy { it.id }

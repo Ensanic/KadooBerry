@@ -915,14 +915,30 @@ impl Engine {
         }
         #[cfg(target_os = "linux")]
         if regular_session && prefs.udp_priority {
-            let physical = if chain.is_empty() { 0 } else { 4 };
-            let out = &mut settings["outbounds"][physical];
-            let custom = &mut out["streamSettings"]["sockopt"]["customSockopt"];
-            if custom.is_null() {
-                *custom = json!([]);
-            }
-            if let Some(opts) = custom.as_array_mut() {
-                opts.push(json!({"network":"udp","level":"1","opt":"12","type":"int","value":"6"}));
+            let physical = if chain.len() >= 2 { 4 } else { 0 };
+            if let Some(out) = settings["outbounds"].get_mut(physical) {
+                for key in ["streamSettings", "sockopt"] {
+                    let parent = if key == "streamSettings" {
+                        &mut *out
+                    } else {
+                        &mut out["streamSettings"]
+                    };
+                    if parent[key].is_null() {
+                        parent[key] = json!({});
+                    }
+                    if !parent[key].is_object() {
+                        return Err("Invalid chain transport.".into());
+                    }
+                }
+                let custom = &mut out["streamSettings"]["sockopt"]["customSockopt"];
+                if custom.is_null() {
+                    *custom = json!([]);
+                }
+                if let Some(opts) = custom.as_array_mut() {
+                    opts.push(
+                        json!({"network":"udp","level":"1","opt":"12","type":"int","value":"6"}),
+                    );
+                }
             }
         }
         self.logs.lock().unwrap().level = prefs.log_level;
@@ -1447,6 +1463,7 @@ pub fn probe_dns(
     server: &Server,
     prefs: &Preferences,
     dns: &DnsServer,
+    chain: &[Server],
 ) -> Result<u64, String> {
     let port = probe_port()?;
     let mut engine = Engine::default();
@@ -1457,7 +1474,7 @@ pub fn probe_dns(
         ipv6: prefs.ipv6,
         ..Default::default()
     };
-    engine.start_core(folder, server, &test, false, &[])?;
+    engine.start_core(folder, server, &test, false, chain)?;
     dns::responds_through(port)
 }
 
@@ -1492,7 +1509,7 @@ mod integration {
             .remove(0);
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let dns = &dns::defaults()[0];
-        assert!(probe_dns(&dir, &server, &Preferences::default(), dns).is_err());
+        assert!(probe_dns(&dir, &server, &Preferences::default(), dns, &[]).is_err());
         let _ = fs::remove_dir_all(dir);
     }
 
