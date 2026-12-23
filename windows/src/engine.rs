@@ -1475,7 +1475,8 @@ pub fn probe_dns(
         ipv6: prefs.ipv6,
         ..Default::default()
     };
-    engine.start_core(folder, server, &test, false, chain)?;
+    let refs: Vec<&Server> = chain.iter().collect();
+    engine.start_core(folder, server, &test, false, &refs)?;
     dns::responds_through(port)
 }
 
