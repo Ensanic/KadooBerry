@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="BETA.md"><strong>3.0 Beta 2 and known limitations</strong></a> ·
+  <a href="BETA.md"><strong>3.0 Beta 5 and known limitations</strong></a> ·
   <a href="README.fa.md" lang="fa" dir="rtl"><strong>راهنمای فارسی</strong></a> ·
   <a href="https://github.com/Kasra-Borjloo/KadooBerry/releases/latest"><strong>Latest release</strong></a> ·
   <a href="https://kasra-borjloo.github.io/KadooBerry/#install">Installation guide</a> ·
@@ -26,6 +26,8 @@ Open the [latest GitHub release](https://github.com/Kasra-Borjloo/KadooBerry/rel
 | Android 8 or later | `.apk` | Install the APK and approve the VPN prompt when connecting. Allow notifications for pause and disconnect controls. |
 | Windows 10 or 11, x64 | `Setup.exe` or `Offline.exe` | Both include Xray and Wintun. Setup fetches WebView2 only if missing. Offline includes it. Select the desktop shortcut during setup if you want one. |
 | Linux, x86-64 | `.deb`, `.rpm`, `.AppImage` or `.tar.gz` | Use your package manager, make the AppImage executable, or extract the archive. The desktop UI uses GTK 3 and WebKitGTK 4.1. |
+| macOS, Intel and Apple Silicon (3.0 beta) | `.dmg` | Beta only, attached to prereleases when the macOS build finishes. System-proxy mode, no TUN. See [BETA.md](BETA.md). |
+| Wear OS (3.0 beta) | `KadooBerry-WearOS.apk` | Beta only and experimental. See [WEAR.md](WEAR.md) for pairing and installation. |
 
 Each release includes `SHA256SUMS.txt`. Compare the hash of your download with its entry using `Get-FileHash` in PowerShell or `sha256sum` on Linux.
 
@@ -46,7 +48,7 @@ Dismiss the banner to skip that version. You can still check manually in **About
 3. Choose **TUN** to route device traffic, or **Local proxy** for apps you configure to use the HTTP or SOCKS proxy.
 4. Select **Connect**. The dashboard shows the active server, your public IP address and country, session time and traffic. Pause stops the tunnel, so traffic can go directly until you resume.
 
-Supported imports include VLESS, VMess, Trojan, Shadowsocks, HTTP, SOCKS, Hysteria 2 and WireGuard links, plus supported entries in Clash YAML, Xray JSON and sing-box JSON.
+Supported imports include VLESS, VMess, Trojan, Shadowsocks, HTTP, SOCKS, Hysteria 2, WireGuard and TUIC v5 links, WireGuard configuration files, plus supported entries in Clash YAML, Xray JSON and sing-box JSON.
 
 ### Connect through an HTTP or SOCKS proxy
 
@@ -124,6 +126,10 @@ For contributors: the English text in the code is the translation key. Add its P
 - Filter the activity log by level, source or text, and choose how much Xray writes to it in **Log level**.
 - Control a session from Android’s notification, Quick Settings tile or widget, or use the desktop tray and mini dashboard.
 - Export an encrypted backup to move profiles and routing rules between devices. Keep the backup password somewhere safe.
+
+### 3.0 beta
+
+The current prerelease line is **3.0.0-beta.5**. It adds a Wear OS app with phone/watch linking, sync and a shared widget, a macOS universal DMG (system-proxy mode), ordered multi-hop chain tunnels, local VPN bridge and system proxy modes, TUIC v5, WireGuard file import, server tags and global search, encrypted WebDAV backup and session sync, a leak and IP quality tab, automation and scheduling, appearance controls and dashboard layouts. Android beta APKs are split by ABI, and beta updates can use smaller delta packages. Details and limitations are in [BETA.md](BETA.md); back up before installing a beta.
 
 ## Build from source
 
