@@ -206,7 +206,7 @@ fun SettingsScreen(
                 context.getSharedPreferences("dashboard", 0).edit().putBoolean("noHistory", enabled).apply()
                 paused = enabled
             }
-            NetworkProbe(s.ultraLowUsage)
+            NetworkProbe(s.ultraLowUsage || ir.kasra.kasrang.core.LocalDiagnostics.savingData)
             DataReport(state, onMessage)
         }
         filter.SettingsGroup(Icons.Outlined.PhoneAndroid, "Android controls",

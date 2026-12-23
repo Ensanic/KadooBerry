@@ -341,7 +341,7 @@ class MainActivity : ComponentActivity() {
                                 else -> { detail = null; tab = Tab.valueOf(target) }
                             }
                         }
-                        UpdateNotice(this@MainActivity, state.settings.ultraLowUsage, progress, ::installUpdate)
+                        UpdateNotice(this@MainActivity, state.settings.ultraLowUsage || ir.kasra.kasrang.core.LocalDiagnostics.savingData, progress, ::installUpdate)
                         if (guide >= 0 && detail == null) QuickGuide(guide, ::guideTo)
                         copiedConfig?.let {
                             CopiedNotice(it, importingCopied, ::importCopied) { copiedConfig = null }

@@ -58,6 +58,7 @@ internal fun LocalPrivacyOptions() {
             ToggleRow(title,note,enabled) { value ->
                 enabled = value
                 prefs.edit().putBoolean(key,value).apply()
+                if (key == "metered") ir.kasra.kasrang.core.LocalDiagnostics.conserve = value
                 if (!value && key == "crashes") {
                     prefs.edit().remove("lastCrash").apply()
                     report = null
@@ -65,13 +66,20 @@ internal fun LocalPrivacyOptions() {
                 if (!value && key == "dns") ir.kasra.kasrang.core.LocalDiagnostics.dnsChanged = false
             }
         }
-        PrivacyOption("metered","Save metered data","Skip scheduled subscription refresh and favorite checks on metered networks.")
+        PrivacyOption("metered","Save metered data","On metered networks, pause automatic IP, subscription and favorite checks. Check updates once daily.")
         PrivacyOption("dns","DNS change warning","Warn when the same network changes its DNS servers during a session.")
         PrivacyOption("hourly","Clear activity hourly","Clear logs and the connection timeline every hour while the app runs.")
         PrivacyOption("crashes","Keep a local crash report","Save only the latest crash type and app frames. No automatic uploads.")
         report?.let { text ->
             Hint(text,translate=false)
             ActionButton("Copy diagnostics") { clipboard.setText(AnnotatedString(text)) }
+            ActionButton("Share crash report") {
+                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_TEXT, text)
+                }
+                context.startActivity(android.content.Intent.createChooser(intent,null))
+            }
             ActionButton("Clear report") {
                 prefs.edit().remove("lastCrash").apply()
                 report = null

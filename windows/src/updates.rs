@@ -488,7 +488,7 @@ fn apply_delta(base: &Path, patch: &Path, target: &Path) -> std::io::Result<()> 
 }
 
 #[cfg(windows)]
-fn launch(path: &Path, app: &tauri::AppHandle) -> Result<String, String> {
+fn launch(path: &Path, app: &tauri::AppHandle, quiet: bool) -> Result<String, String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
@@ -498,7 +498,11 @@ fn launch(path: &Path, app: &tauri::AppHandle) -> Result<String, String> {
             std::ptr::null_mut(),
             windows_sys::w!("open"),
             wide.as_ptr(),
-            std::ptr::null(),
+            if quiet {
+                windows_sys::w!("/VERYSILENT /NORESTART")
+            } else {
+                std::ptr::null()
+            },
             std::ptr::null(),
             1,
         )
@@ -511,7 +515,7 @@ fn launch(path: &Path, app: &tauri::AppHandle) -> Result<String, String> {
 }
 
 #[cfg(not(windows))]
-fn launch(path: &Path, _app: &tauri::AppHandle) -> Result<String, String> {
+fn launch(path: &Path, _app: &tauri::AppHandle, _quiet: bool) -> Result<String, String> {
     use std::os::unix::fs::PermissionsExt;
     if package().ends_with(".AppImage") {
         let installed =
@@ -556,8 +560,15 @@ pub async fn install_update(
     state: State<'_, Shared>,
     version: String,
     stage_only: Option<bool>,
+    quiet: Option<bool>,
 ) -> Result<String, String> {
     let stage = stage_only.unwrap_or(false);
+    let quiet = cfg!(windows)
+        && quiet.unwrap_or(false)
+        && !stage
+        && !version.contains('-')
+        && crate::portable_dir().is_none();
+    let session = state.inner().clone();
     if stage
         && (version.contains('-')
             || crate::portable_dir().is_some()
@@ -611,7 +622,13 @@ pub async fn install_update(
         if stage {
             return Ok("Ready to install".into());
         }
-        launch(&path, &app)
+        if quiet {
+            let client = session.lock().map_err(|_| "Session unavailable.")?;
+            if client.in_session() || client.holding_back() || client.resolver_id.is_some() {
+                return Err("Disconnect before quiet installation.".into());
+            }
+        }
+        launch(&path, &app, quiet)
     })
     .await
     .map_err(|e| e.to_string())?

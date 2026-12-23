@@ -14,6 +14,9 @@ import kotlinx.coroutines.*
 internal object LocalDiagnostics {
     var linkMtu by mutableStateOf<Int?>(null)
         private set
+    private var costly by mutableStateOf(false)
+    var conserve by mutableStateOf(false)
+    val savingData get() = costly && conserve
     var dnsChanged by mutableStateOf(false)
     fun metered(context: Context): Boolean =
         context.getSharedPreferences("diagnostics",0).getBoolean("metered", false) &&
@@ -22,6 +25,8 @@ internal object LocalDiagnostics {
     fun start(app: KasraApp, scope: CoroutineScope) {
         val prefs = app.getSharedPreferences("diagnostics",0)
         val manager = app.getSystemService(ConnectivityManager::class.java)
+        conserve = prefs.getBoolean("metered",false)
+        costly = manager.isActiveNetworkMetered
         val watcher = object : ConnectivityManager.NetworkCallback() {
             var active: Network? = null
             var previous = emptySet<String>()
@@ -33,9 +38,13 @@ internal object LocalDiagnostics {
                     dnsChanged = false
                 }
             }
+            override fun onCapabilitiesChanged(network: Network, caps: android.net.NetworkCapabilities) {
+                if (network == active) costly = !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            }
             override fun onLost(network: Network) {
                 if (active == network) {
                     active = null
+                    costly = true
                     linkMtu = null
                     dnsChanged = false
                 }

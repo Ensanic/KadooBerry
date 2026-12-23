@@ -91,7 +91,7 @@ internal fun AddressCard(state: AppState, visible: Boolean = true) {
     val p = LocalPalette.current
     val session = ConnectionController.session
     val connected = session.phase == Phase.Connected
-    val low = state.settings.ultraLowUsage
+    val low = state.settings.ultraLowUsage || ir.kasra.kasrang.core.LocalDiagnostics.savingData
     val names = countryNames()
     var again by remember { mutableIntStateOf(0) }
     var answered by remember { mutableIntStateOf(0) }

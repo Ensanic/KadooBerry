@@ -402,6 +402,10 @@ async function importCopied(){
 }
 
 let stagedVersion="",attemptedStage="";
+const quietSetup=$("quiet-setup");
+$("quiet-setup-row").hidden=!navigator.userAgent.includes("Windows");
+quietSetup.checked=localStorage.getItem("quietSetup")==="1";
+quietSetup.onchange=()=>localStorage.setItem("quietSetup",quietSetup.checked?"1":"0");
 const backgroundDownload=$("background-download");
 backgroundDownload.checked=localStorage.getItem("autoStage")==="1";
 backgroundDownload.onchange=()=>{
@@ -477,7 +481,7 @@ async function installUpdate(release,stageOnly=false){
   let off;
   try {
     off=await window.__TAURI__.event?.listen("update-progress",e=>updateProgress(e.payload)).catch(()=>null);
-    const result=await invoke("install_update",{version:release.latestVersion,stageOnly});
+    const result=await invoke("install_update",{version:release.latestVersion,stageOnly,quiet:quietSetup.checked&&!stageOnly});
     if(stageOnly)stagedVersion=release.latestVersion;
     else {dismissedVersion=release.latestVersion;notice(result);}
   } catch(e){if(!stageOnly)notice(String(e));}

@@ -1,4 +1,8 @@
 {
+ "Skip the setup wizard after I click Update (stable only)": "پس از زدن به‌روزرسانی، مراحل نصب را رد کن (فقط نسخهٔ پایدار)",
+ "Disconnect before quiet installation.": "پیش از نصب بی‌صدا اتصال را قطع کنید.",
+ "On metered networks, pause automatic IP, subscription and favorite checks. Check updates once daily.": "در شبکه‌های حجمی، بررسی خودکار آی‌پی، اشتراک‌ها و سرورهای برگزیده متوقف می‌شود و به‌روزرسانی روزی یک‌بار بررسی می‌شود.",
+ "Share crash report": "اشتراک‌گذاری گزارش خطا",
  "Network path": "مسیر شبکه",
  "Trace route": "ردیابی مسیر",
  "ICMP packet loss": "افت بسته‌های ICMP",
