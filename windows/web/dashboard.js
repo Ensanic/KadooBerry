@@ -368,7 +368,7 @@ document.addEventListener("visibilitychange",refreshFeedClock);
 addEventListener("focus",refreshFeedClock);
 
 // Dates follow the calendar of the language.
-addEventListener("languagechanged",()=>{ if(model){renderFeeds($("group-filter").value);renderFeedWarning();} });
+addEventListener("languagechanged",()=>{ if(typeof model!=="undefined"&&model){renderFeeds($("group-filter").value);renderFeedWarning();} });
 
 let copied=null, offered="", checkingClipboard=false;
 function showCopied(text){
@@ -557,13 +557,14 @@ function drawIp(){
 }
 function maskIp(){
   if(addressVisible){addressVisible=false;drawIp();}
+  document.dispatchEvent(new Event("mask-ips"));
 }
 window.addEventListener("blur",maskIp);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)maskIp();});
 document.addEventListener("click",event=>{
   if(event.target.closest("[data-go]"))maskIp();
 });
-addEventListener("languagechanged",drawIp);
+addEventListener("languagechanged",()=>{if(typeof model!=="undefined"&&model)drawIp();});
 const countryName=code=>i18n.country(code,catalog.find(c=>c.code===code)?.name||code);
 function renderAddress(){
   const live=isLive(), down=!live&&(model.status.blocked||model.status.phase==="Reconnecting");
@@ -584,7 +585,7 @@ function showAddressCountry(){
   const code=$("ip-country").dataset.code;
   $("ip-country").textContent=code?countryName(code):"";
 }
-addEventListener("languagechanged",showAddressCountry);
+addEventListener("languagechanged",()=>{if(typeof $==="function")showAddressCountry();});
 function showAddress(text,found){
   $("ip-label").textContent=isLive()?"VPN IP address":"Your IP address";
   addressValue=found?.ip;
@@ -659,8 +660,13 @@ function leakResult(title,kind,verdict,seen){
   if(seen.length){
     const toggle=action("Show IP address",()=>{
       addresses.hidden=!addresses.hidden;
-      toggle.textContent=addresses.hidden?"Show IP address":"Hide IP address";
+      toggle.textContent=i18n.tr(addresses.hidden?"Show IP address":"Hide IP address");
     },"plain");
+    const hide=()=>{
+      if(!card.isConnected){document.removeEventListener("mask-ips",hide);return;}
+      if(!addresses.hidden){addresses.hidden=true;toggle.textContent=i18n.tr("Show IP address");}
+    };
+    document.addEventListener("mask-ips",hide);
     card.append(toggle,addresses);
   }
   for(const item of seen){
@@ -683,6 +689,7 @@ function leakTest(){
     let copy;
     try{
       const url=await invoke("start_leak_test");
+      if(!area.isConnected||!$("sheet").open)return;
       progress.textContent="Testing in your browser…";
       copy=action("Copy test link",async()=>{await navigator.clipboard.writeText(url);notice("Link copied. Open it in your browser.");},"plain");
       area.append(copy);
@@ -872,7 +879,7 @@ function renderDashboard(){
   for(const key of ["ultraLowUsage","autoFailover","systemProxy"])$(key).checked=!!prefs[key];
   $("subAutoRefreshHours").value=prefs.subAutoRefreshHours||0;
   $("autoFailover").disabled=$("subAutoRefreshHours").disabled=prefs.ultraLowUsage;
-  $("systemProxy").disabled=prefs.tun;
+  $("systemProxy").disabled=prefs.tun||!!prefs.vpnBridge;
   $("mini").hidden=$("profiles").hidden=page!=="home";
   if(page==="home"){
     const server=current();
@@ -938,15 +945,17 @@ function setupDashboard(){
     const area=panel("Speed test","Uses about 5 MB through the current tunnel. Measures a 4 MB download and a 1 MB upload to Cloudflare, including connection time.");
     const result=node("strong");
     area.append(result,action("Start test",async()=>{
-      const selected=model.selected;
+      const session=addressSession();
+      const valid=()=>Boolean($("sheet").open&&area.isConnected&&session===addressSession()&&isLive());
       result.textContent="Testing…";
       try{
         const down=await invoke("speed_sample",{upload:false});
+        if(!valid())return;
         result.textContent="↓ "+down.toFixed(1)+" Mbps";
-        if(!$("sheet").open||!area.isConnected||model.selected!==selected||!isLive())return;
         const up=await invoke("speed_sample",{upload:true});
+        if(!valid())return;
         result.textContent+="    ↑ "+up.toFixed(1)+" Mbps";
-      }catch{result.textContent="Speed test failed";}
+      }catch{if(valid())result.textContent="Speed test failed";}
     },"primary"));
   };
   $("noHistory").onchange=()=>configure({noHistory:$("noHistory").checked});

@@ -259,7 +259,7 @@ function render() {
   $("protection-summary").textContent="Kill Switch "+(prefs.killSwitch?"on":"off")+" · Auto Reconnect "+(prefs.autoReconnect?"on":"off");
   $("data-summary").textContent=prefs.ultraLowUsage ? "Ultra Low Usage · Tracking paused" :
     (prefs.autoFailover?"Failover on":"Failover off")+" · "+(prefs.subAutoRefreshHours?"Refresh every "+prefs.subAutoRefreshHours+" h":"Manual refresh");
-  $("dns-summary").textContent="DNS "+(prefs.vpnDoq?"AdGuard · DoQ":prefs.dns)+" · "+(prefs.urlTest?"HTTPS through the server":"TCP handshake");
+  $("dns-summary").textContent="DNS "+(prefs.vpnDoq?"AdGuard · DoQ":prefs.vpnDoh?prefs.dns+" · DoH":prefs.dns)+" · "+(prefs.urlTest?"HTTPS through the server":"TCP handshake");
   $("tun-lan-row").hidden=!prefs.tunProxy;
   for(const id of ["tunProxy","tunLan","localLan"]) $(id).checked=!!prefs[id];
   $("save-proxy-port").textContent=isLive() && proxyOn ? "Save port and reconnect" : "Save port";

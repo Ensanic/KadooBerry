@@ -912,7 +912,7 @@ fn hotkeys(state: Shared) {
                     PM_REMOVE,
                 ) != 0
                 {
-                    if !enabled {
+                    if !enabled || private_session() {
                         continue;
                     }
                     let request = match msg.wParam {

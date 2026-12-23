@@ -285,6 +285,7 @@ internal fun LeakResult(title: String, webrtc: Boolean, verdict: Verdict, seen: 
         if (verdict == Verdict.UNKNOWN) { Hint("Test unavailable"); return@Column }
         Hint(advice(webrtc, verdict))
         var reveal by remember(seen) { mutableStateOf(false) }
+        LifecycleResumeEffect(seen) { onPauseOrDispose { reveal = false } }
         if (seen.isNotEmpty()) ActionButton(if (reveal) "Hide IP address" else "Show IP address") { reveal = !reveal }
         if (!reveal) return@Column
         for (item in seen) Column {
