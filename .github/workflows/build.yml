@@ -238,6 +238,9 @@ jobs:
           if-no-files-found: error
 
   macos:
+    # Only build macOS for releases; branch pushes must not sit in the
+    # long macOS runner queue and fail the whole run when cancelled.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -313,7 +316,11 @@ jobs:
             KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage
             KadooBerry-Linux-x86_64.tar.gz)
           sha256sum "${files[@]}" "${deltas[@]}" > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false --generate-notes --notes "The macOS DMG and its checksum are uploaded separately after the macOS build succeeds." "${files[@]}" "${deltas[@]}" SHA256SUMS.txt
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" "${deltas[@]}" SHA256SUMS.txt --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false --generate-notes --notes "The macOS DMG and its checksum are uploaded separately after the macOS build succeeds." "${files[@]}" "${deltas[@]}" SHA256SUMS.txt
+          fi
 
   beta-macos:
     if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-beta.')
