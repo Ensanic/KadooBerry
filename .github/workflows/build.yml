@@ -238,8 +238,52 @@ jobs:
           path: build/dist/KadooBerry-macOS-Universal.dmg
           if-no-files-found: error
 
+  # A queued macOS runner must not delay signed beta downloads.
+  beta-release:
+    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-beta.')
+    needs: [core, windows, linux, sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: '{android,windows,linux}'
+          merge-multiple: true
+      - name: Publish signed Android and desktop beta packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          files=(KadooBerry-Android-Universal.apk KadooBerry-WearOS.apk
+            KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe
+            KadooBerry-Windows-x64-Portable.zip KadooBerry-Linux-amd64.deb
+            KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage
+            KadooBerry-Linux-x86_64.tar.gz)
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false --generate-notes --notes "The macOS DMG and its checksum are uploaded separately after the macOS build succeeds." "${files[@]}" SHA256SUMS.txt
+
+  beta-macos:
+    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-beta.')
+    needs: [beta-release, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: macos
+      - name: Attach verified macOS beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          dmg=KadooBerry-macOS-Universal.dmg
+          sha256sum "$dmg" > "$dmg.sha256"
+          gh release upload "$GITHUB_REF_NAME" "$dmg" "$dmg.sha256"
+
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-beta.')
     needs: [core, windows, linux, macos, sign]
     runs-on: ubuntu-latest
     permissions:
