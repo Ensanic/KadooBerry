@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# A newer push replaces the build of an older one, which also frees its place in the macOS queue.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
   core:
     runs-on: ubuntu-latest

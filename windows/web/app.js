@@ -9,7 +9,8 @@ const call = (kind, data = {}) => invoke("dispatch", {request: {kind, ...data}})
 const paths = {
   eye:["M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z","M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"],
   eyeOff:["M3 3l18 18","M10.5 6.12C11 6.04 11.5 6 12 6c6.4 0 10 6 10 6a16 16 0 0 1-3.37 3.71M6.35 7.89A16 16 0 0 0 2 12s3.6 6 10 6c1.39 0 2.65-.29 3.77-.74"],
-  more:["M4 12h.2M12 12h.2M20 12h.2"],
+  more:["M5 12h.01M12 12h.01M19 12h.01"],
+  tune:["M4 7h9M17 7h3M4 17h3M11 17h9","M15 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z","M9 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"],
   profiles:["M3 7l9-4 9 4-9 4Z","M3 12l9 4 9-4M3 17l9 4 9-4"],
   mini:["M3 4h18v16H3z","M11 11h7v6h-7z"],
   home: ["M3.5 10.8 12 3.8l8.5 7", "M5.5 9.2V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.2", "door@M10 20v-5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"],
@@ -403,7 +404,8 @@ function updateFilter(id,values,title,label){
   const keys=[...new Set(values.filter(Boolean))].sort((a,b)=>label(a).localeCompare(label(b)));
   field.replaceChildren(new Option(i18n.tr(title),""),...keys.map(k=>new Option(label(k),k)));
   if(keys.includes(prior))field.value=prior;
-  field.hidden=!keys.length;
+  // A single choice filters nothing.
+  field.hidden=keys.length<2 && !field.value;
 }
 function listServers() {
   updateFilter("tag-filter",model.servers.flatMap(serverTags),"All tags",tag=>"#"+tag);
@@ -413,6 +415,7 @@ function listServers() {
   const groups=new Set([...model.subscriptions,...model.servers.map(s=>s.group).filter(Boolean)]);
   filter.replaceChildren(new Option("All groups",""),...Array.from(groups,name=>new Option(name,name)));
   if(groups.has(prior)) filter.value=prior;
+  filter.hidden=!groups.size;
   $("feed-history").hidden=$("refresh-feed").hidden=$("remove-feed").hidden=!model.subscriptions.includes(filter.value);
   $("favorites").setAttribute("aria-pressed",String(favorites));
   $("sort-ping").setAttribute("aria-pressed",String(sortByPing));
@@ -594,6 +597,14 @@ async function testVisible(pick,quick=false,stream=false) {
 }
 $("stream-country").onclick=()=>testVisible(true,false,true);
 $("first-reply").onclick=()=>testVisible(false,true);
+const serverMenu=$("server-menu");
+document.addEventListener("click",e=>{
+  if(serverMenu.open && (!serverMenu.contains(e.target) || e.target.closest("#server-menu button")))serverMenu.open=false;
+});
+serverMenu.onkeydown=e=>{
+  if(e.key!=="Escape" || !serverMenu.open)return;
+  serverMenu.open=false;serverMenu.querySelector("summary").focus();
+};
 $("test-all").onclick=()=>testVisible(false);
 $("fastest").onclick=()=>testVisible(true);
 
@@ -668,10 +679,11 @@ $("port-form").onsubmit=async e=>{
   e.preventDefault();
   if(await configure({dns:$("dns").value.trim(),
     urlTest:$("method").value==="url",pingUrl:$("url").value.trim(),
-    ipv6:$("ipv6").checked,udpPriority:$("udpPriority").checked,vpnDoh:$("vpnDoh").checked,vpnDoq:$("vpnDoq").checked,logLevel:$("logLevel").value,blockQuic:$("blockQuic").checked})) {
+    ipv6:$("ipv6").checked,udpPriority:$("udpPriority").checked,vpnDoh:$("vpnDoh").checked,vpnDoq:$("vpnDoq").checked,blockQuic:$("blockQuic").checked})) {
     delays.clear();notice("Network settings saved");
   }
 };
+$("logLevel").onchange=()=>configure({logLevel:$("logLevel").value});
 $("dns-add").onclick=()=>dnsEditor();
 $("dns-stop").onclick=()=>change("disconnectDns");
 for (const key of ["autoConnect","login","tray","trayServers","hotkeys","killSwitch","autoReconnect"]) $(key).onchange=()=>configure({[key]:$(key).checked});

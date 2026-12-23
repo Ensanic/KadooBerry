@@ -1,7 +1,7 @@
 [Setup]
 AppId=ir.kasra.kasrang
 AppName=KadooBerry
-AppVersion=3.0.0-beta.4
+AppVersion=3.0.0-beta.5
 AppPublisher=Kasra-Borjloo
 DefaultDirName={autopf}\KadooBerry
 DisableProgramGroupPage=yes
@@ -17,7 +17,8 @@ OutputBaseFilename=KadooBerry-Windows-x64-Setup
 SetupIconFile=icons\icon.ico
 UninstallDisplayIcon={app}\kadooberry.exe
 WizardStyle=modern
-Compression=lzma2/fast
+Compression=lzma2/ultra64
+SolidCompression=yes
 PrivilegesRequired=admin
 CloseApplications=yes
 

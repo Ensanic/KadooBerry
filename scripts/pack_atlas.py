@@ -2,60 +2,37 @@
 import csv
 import gzip
 import hashlib
-import io
 import json
 import socket
-import struct
 import sys
 from collections import Counter
 from pathlib import Path
 from PIL import Image, ImageDraw
 
+import atlas_format
+
 assets = Path("app/src/main/assets")
 web = Path("windows/web")
-# First address and absolute file offset per independently compressed block.
-index = bytearray()
-keys = bytearray()
-references = bytearray()
-places = bytearray()
-offsets = {}
-
-def flush(data):
-    # Keep similar bytes together so repeated prefixes and repeated places compress well.
-    raw = struct.pack(">H", len(references)//4) + keys + references
-    data.write(gzip.compress(raw, compresslevel=6, mtime=0))
-    keys.clear()
-    references.clear()
-
 centres = {}
-previous = None
 with gzip.open(sys.argv[1]) as source:
     assert hashlib.file_digest(source, "sha1").hexdigest() == "34c215775b442c5e292d0fcf30444ba6aa3b9046"
-with gzip.open(sys.argv[1], "rt", encoding="utf8", newline="") as source, io.BytesIO() as data:
-    for n, (start, end, _, code, _, city, lat, lon) in enumerate(csv.reader(source)):
+def ranges(source):
+    """Yield each address range and check that the database has no gaps."""
+    previous = None
+    for start, end, _, code, _, city, lat, lon in csv.reader(source):
         ipv6 = ":" in start
         family = socket.AF_INET6 if ipv6 else socket.AF_INET
-        key = bytes([6 if ipv6 else 4]) + socket.inet_pton(family, start).rjust(16, b"\0")
-        if previous is not None and key[0] == previous[0]:
-            assert int.from_bytes(key) == int.from_bytes(previous) + 1
-        previous = key[:1] + socket.inet_pton(family, end).rjust(16, b"\0")
-        if n % 2048 == 0:
-            if keys:
-                flush(data)
-            index.extend(key + struct.pack(">I", data.tell()))
+        first, last = (int.from_bytes(socket.inet_pton(family, ip)) for ip in (start, end))
+        if previous is not None and previous[0] == ipv6:
+            assert first == previous[1] + 1
+        previous = ipv6, last
         x, y = round(float(lon), 2), round(float(lat), 2)
         centres.setdefault(code, Counter())[round(x), round(y)] += 1
-        place = f"{code}\t{x}\t{y}\t{city.strip()}".encode()
-        if place not in offsets:
-            offsets[place] = len(places)
-            places.extend(struct.pack(">H", len(place)) + place)
-        keys.extend(key)
-        references.extend(struct.pack(">I", offsets[place]))
-    flush(data)
-    (assets / "places.bin").write_bytes(places)
-    (assets / "cities.idx").write_bytes(index)
-    (assets / "cities.bin").write_bytes(data.getbuffer())
-    print(n+1, data.tell())
+        yield 6 if ipv6 else 4, first, (code, x, y, city.strip())
+
+
+with gzip.open(sys.argv[1], "rt", encoding="utf8", newline="") as source:
+    print(*atlas_format.write(assets, ranges(source)))
 
 # Use the most common one-degree cell as a representative country marker.
 markers = {code: counts.most_common(1)[0][0] for code, counts in centres.items() if code != "ZZ"}

@@ -3,6 +3,10 @@ package ir.kasra.kasrang.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.NetworkCheck
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -10,22 +14,31 @@ import ir.kasra.kasrang.core.*
 import kotlinx.coroutines.*
 
 @Composable
-internal fun TestsScreen(state: AppState, message: (String) -> Unit) {
+internal fun TestsScreen(state: AppState) {
     val session = ConnectionController.session
     val names = countryNames()
     val low = state.settings.ultraLowUsage || LocalDiagnostics.savingData
     val connected = session.phase == Phase.Connected
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical=16.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical=18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        ScreenTitle("Tests")
         key(session.since, session.server?.id, connected, low) {
-            var leak by remember { mutableStateOf(false) }
-            if (leak) LeakDialog(names) { leak=false }
-            Card {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("DNS & IP leaks",style=KasraTypography.titleMedium,color=LocalPalette.current.text)
-                    Hint(if (connected) "Compare browser DNS and WebRTC with your tunnel." else "Connect to a server first.")
-                    ActionButton("Leak test",enabled=connected,primary=true) { leak=true }
-                }
+            var open by remember { mutableStateOf("") }
+            val close = { open = "" }
+            when (open) {
+                "Leak test" -> LeakDialog(names, close)
+                "Connection test" -> PathDialog(close)
+                "Speed test" -> SpeedDialog(close)
+            }
+            if (!connected) Hint("Connect to a server first.", modifier = Modifier.padding(horizontal = 20.dp))
+            Card(contentPadding = 14.dp) {
+                LinkRow("Leak test", "Compare browser DNS and WebRTC with your tunnel.",
+                    Icons.Outlined.Shield, enabled = connected) { open = "Leak test" }
+                LinkRow("Connection test", "Time the tunnel, certificate check and first response.",
+                    Icons.Outlined.NetworkCheck, enabled = connected && !low) { open = "Connection test" }
+                LinkRow("Speed test", "Uses about 5 MB through the current tunnel.",
+                    Icons.Outlined.Speed, enabled = connected && !low, showDivider = false) { open = "Speed test" }
+                NetworkProbe(low)
             }
             Card {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -72,7 +85,7 @@ internal fun TestsScreen(state: AppState, message: (String) -> Unit) {
                         }
                     }
                     val enabled=connected && !low && !busy
-                    ActionButton(if (busy) "Testing…" else "Check quality",enabled=enabled) { start(null) }
+                    ActionButton(if (busy) "Testing…" else "Check quality",Modifier.fillMaxWidth(),primary=true,enabled=enabled) { start(null) }
                     for (pair in listOf(listOf("YouTube","Telegram"), listOf("X","Instagram"))) {
                       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         pair.forEach { name ->
@@ -86,7 +99,5 @@ internal fun TestsScreen(state: AppState, message: (String) -> Unit) {
                 }
             }
         }
-        NetworkProbe(low)
-        DataReport(state,message)
     }
 }

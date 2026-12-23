@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export GOTOOLCHAIN=auto
 compile() {
-  go build -mod=mod -trimpath -tags with_quic -ldflags="-s -w" "$@" .
+  go build -trimpath -tags with_quic -ldflags="-s -w" "$@" .
 }
 case "$1" in
   android)

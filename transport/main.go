@@ -18,7 +18,6 @@ import (
     "time"
 
     box "github.com/sagernet/sing-box"
-    "github.com/sagernet/sing-box/include"
     "github.com/sagernet/sing-box/option"
     sj "github.com/sagernet/sing/common/json"
 )
@@ -122,7 +121,7 @@ func serveDNS(input *bufio.Reader,forward uint16) error {
 }
 
 func serve(input *bufio.Reader,config []byte,port int,password string) error {
-    root:=include.Context(context.Background())
+    root:=registries(context.Background())
     options,err:=sj.UnmarshalExtendedContext[option.Options](root,config)
     if err!=nil{return err}
     instance,err:=box.New(box.Options{Context:root,Options:options})

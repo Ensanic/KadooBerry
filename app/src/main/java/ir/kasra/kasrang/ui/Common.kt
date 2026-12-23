@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -15,6 +16,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -128,15 +130,16 @@ fun SegmentedControl(
     modifier: Modifier = Modifier,
     icons: List<ImageVector> = emptyList(),
     enabled: Boolean = true,
+    columns: Int = options.size,
     onSelect: (Int) -> Unit,
 ) {
     val p = LocalPalette.current
-    Row(
+    Column(
         modifier.fillMaxWidth().clip(Corners.control).background(p.fieldFill)
             .padding(4.dp).selectableGroup(),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        options.forEachIndexed { index, label ->
+        options.withIndex().chunked(columns).forEach { line -> Row(verticalAlignment = Alignment.CenterVertically) {
+        line.forEach { (index, label) ->
             val selected = index == selectedIndex
             val color by animateColorAsState(if (selected) p.accent else p.muted, label = "Segment text")
             val fill by animateColorAsState(if (selected) p.raised else p.raised.copy(alpha = 0f), label = "Segment")
@@ -156,7 +159,43 @@ fun SegmentedControl(
                     textAlign = TextAlign.Center)
             }
         }
+        } }
     }
+}
+
+/** One line of a list that opens a dialog or a page. */
+@Composable
+fun LinkRow(
+    title: String,
+    desc: String? = null,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    showDivider: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .graphicsLayer { alpha = if (enabled) 1f else .5f }
+            .heightIn(min = 52.dp).padding(vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Box(Modifier.size(38.dp).background(p.tonal, Corners.control), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = p.accent, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = p.text, style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
+            if (desc != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(desc, color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = p.muted, modifier = Modifier.size(20.dp))
+    }
+    if (showDivider) Hairline()
 }
 
 @Composable
@@ -292,6 +331,8 @@ fun ActionButton(
         colors = ButtonDefaults.buttonColors(
             containerColor = if (primary) p.accent else p.card,
             contentColor = if (primary) p.onAccent else p.accent,
+            disabledContainerColor = if (primary) p.accent.copy(alpha = .35f) else p.card,
+            disabledContentColor = if (primary) p.onAccent.copy(alpha = .7f) else p.faint,
         ),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
     ) {

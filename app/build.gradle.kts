@@ -1,24 +1,52 @@
+import java.util.zip.ZipFile
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val atlasOutput = layout.buildDirectory.dir("generated/androidAtlas")
-val atlasFiles = listOf("cities.idx", "cities.bin", "places.bin")
-val packAtlas by tasks.registering(Exec::class) {
-    val source = rootProject.file("scripts/PackAndroidAtlas.java")
-    val assets = file("src/main/assets")
-    inputs.file(source)
-    inputs.files(atlasFiles.map { assets.resolve(it) })
-    outputs.dir(atlasOutput)
-    commandLine(File(System.getProperty("java.home"), "bin/java"), source, assets, atlasOutput.get().asFile)
+// The core library carries domain lists for every service. The app only uses the ad list.
+val siteOutput = layout.buildDirectory.dir("generated/geosite")
+val trimGeosite by tasks.registering {
+    val library = file("libs/libv2ray.aar")
+    val target = siteOutput.map { it.file("geosite.dat") }
+    inputs.file(library)
+    outputs.dir(siteOutput)
+    doLast {
+        val data = ZipFile(library).use { zip ->
+            zip.getInputStream(zip.getEntry("assets/geosite.dat")).use { it.readBytes() }
+        }
+        var at = 0
+        fun varint(): Int {
+            var value = 0
+            var shift = 0
+            do {
+                val byte = data[at++].toInt()
+                value = value or (byte and 127 shl shift)
+                shift += 7
+            } while (byte < 0)
+            return value
+        }
+        // GeoSiteList is a run of GeoSite messages, and each starts with its name.
+        var found: ByteArray? = null
+        while (at < data.size && found == null) {
+            val start = at
+            check(varint() == 10) { "Unexpected geosite.dat layout" }
+            val end = varint() + at
+            check(varint() == 10) { "Unexpected geosite.dat layout" }
+            val length = varint()
+            if (String(data, at, length) == "CATEGORY-ADS-ALL") found = data.copyOfRange(start, end)
+            at = end
+        }
+        target.get().asFile.writeBytes(checkNotNull(found) { "The ad list is missing from geosite.dat" })
+    }
 }
 
 val packageAbis = providers.gradleProperty("abiApks").orNull == "true"
 val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
 val bundleFlags by tasks.registering(Sync::class) {
-    from("src/main/assets") { exclude(atlasFiles) }
+    from("src/main/assets")
     from(rootProject.file("windows/web/atlas.json"))
     from(rootProject.file("windows/web/flags")) { into("flags") }
     // The desktop and Android share one set of translations and help texts.
@@ -27,11 +55,11 @@ val bundleFlags by tasks.registering(Sync::class) {
     from(rootProject.file("LICENSE"))
     into(layout.buildDirectory.dir("generated/flagAssets"))
 }
-tasks.named("preBuild").configure { dependsOn(bundleFlags, packAtlas) }
+tasks.named("preBuild").configure { dependsOn(bundleFlags, trimGeosite) }
 
 android {
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("generated/transport"))
-    sourceSets["main"].assets.setSrcDirs(listOf(layout.buildDirectory.dir("generated/flagAssets"), atlasOutput))
+    sourceSets["main"].assets.setSrcDirs(listOf(layout.buildDirectory.dir("generated/flagAssets"), siteOutput))
     androidResources { noCompress += "bin" }
     namespace = "ir.kasra.kasrang"
     compileSdk = 35
@@ -42,8 +70,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Keep 19..99 for 2.x hotfixes. Increment on every beta and again for stable.
-        versionCode = 103
-        versionName = "3.0.0-beta.4"
+        versionCode = 104
+        versionName = "3.0.0-beta.5"
         ndk {
             if (!packageAbis) abiFilters += supportedAbis
         }
@@ -95,6 +123,11 @@ android {
             useLegacyPackaging = true
         }
     }
+}
+
+androidComponents {
+    // No watch has an x86 processor, so its APK leaves the emulator build out.
+    onVariants(selector().withBuildType("watch")) { it.packaging.jniLibs.excludes.add("lib/x86_64/**") }
 }
 
 dependencies {

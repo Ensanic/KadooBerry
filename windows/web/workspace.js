@@ -6,7 +6,7 @@
     document.querySelector('[data-mode="tun"]').hidden=true;
     $("modes").style.gridTemplateColumns="repeat(3,minmax(0,1fr))";
   }
-  $("hotkey-row").hidden=!navigator.userAgent.includes("Windows");
+  $("hotkey-row").hidden=$("hotkey-note").hidden=!navigator.userAgent.includes("Windows");
   function privacyLabel(){
     invoke("tray_privacy",{hidden:privacyEnabled()}).catch(()=>{});
     privacy.setAttribute("aria-pressed",String(privacyEnabled()));

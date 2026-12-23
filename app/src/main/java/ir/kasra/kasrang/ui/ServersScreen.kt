@@ -3,6 +3,7 @@ package ir.kasra.kasrang.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,9 +18,10 @@ import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import ir.kasra.kasrang.core.AppState
 import ir.kasra.kasrang.core.ConnectionController
 import ir.kasra.kasrang.core.CoreManager
+import ir.kasra.kasrang.core.Language
 import ir.kasra.kasrang.core.LogBus
 import ir.kasra.kasrang.core.Phase
 import ir.kasra.kasrang.data.ServerConfig
@@ -233,6 +236,7 @@ fun ServersScreen(
     }
 
     val selectedId = state.settings.selectedServerId ?: servers.firstOrNull()?.id
+    var actions by remember { mutableStateOf(false) }
     var chainOpen by remember { mutableStateOf(false) }
     if (chainOpen) ChainDialog(state,onSwitch) { chainOpen=false }
     LazyColumn(
@@ -242,12 +246,41 @@ fun ServersScreen(
     ) {
         item {
             ScreenTitle(t("servers"), if (session.active) session.phase.title else null) {
+                Box {
+                    ToolbarButton(Icons.Rounded.MoreVert, "More actions") { actions = true }
+                    DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
+                        if (!state.settings.ultraLowUsage && !session.active && visible.isNotEmpty())
+                            DropdownMenuItem(text = { Text("Connect to first reply") },
+                                onClick = { actions = false; testAll(quick = true) })
+                        DropdownMenuItem(text = { Text("Chain Tunnel") }, onClick = { actions = false; chainOpen = true })
+                        DropdownMenuItem(text = { Text("Clean up failed servers") },
+                            trailingIcon = if (autoClean) ({ Icon(Icons.Rounded.Check, Language.tr("On"), tint = p.accent) }) else null,
+                            onClick = {
+                                actions = false
+                                if (!autoClean) confirmCleanup = true else {
+                                    failures.clear()
+                                    autoClean = false
+                                    cleanup.edit().putBoolean("enabled", false).apply()
+                                }
+                            })
+                    }
+                }
                 ToolbarButton(Icons.Rounded.Add, "Import servers", onClick = onImportClick)
             }
         }
-        item { ActionButton("Chain Tunnel", Modifier.fillMaxWidth()) { chainOpen=true } }
         if (servers.isNotEmpty() || groups.isNotEmpty()) {
             item { SearchField(query, { query = it }, t("search_servers")) }
+            item {
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton("Find fastest", Modifier.weight(1f), Icons.Rounded.Bolt, primary = true,
+                        enabled = !testing && !state.settings.ultraLowUsage && visible.isNotEmpty()) { testAll(true) }
+                    ActionButton(
+                        if (testing) "Stop" else t("test_all"), Modifier.weight(1f), Icons.Rounded.SignalCellularAlt,
+                        enabled = testing || (!state.settings.ultraLowUsage && visible.isNotEmpty()),
+                        onClick = { if (testing) worker?.cancel() else testAll() },
+                    )
+                }
+            }
             item {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
@@ -255,7 +288,7 @@ fun ServersScreen(
                 ) {
                     item { Chip(t("all"), filter == null && !starred && country.isEmpty() && tag.isEmpty() && protocol.isEmpty()) { group = null; starred = false; tag = ""; country = ""; protocol = ""; query = "" } }
                     item { Chip("★ Favorites", starred) { starred = !starred } }
-                    if (codes.isNotEmpty() || country.isNotBlank()) item {
+                    if (codes.size > 1 || country.isNotBlank()) item {
                         ServerFilter("All countries", codes, country, { names[it] ?: it }) { country = it }
                     }
                     if (tagChoices.isNotEmpty() || tag.isNotBlank()) item {
@@ -267,20 +300,7 @@ fun ServersScreen(
                     if (protocols.size > 1 || protocol.isNotBlank()) item {
                         ServerFilter("All protocols", protocols, protocol, { it }) { protocol = it }
                     }
-                    if (!state.settings.ultraLowUsage && !session.active && visible.isNotEmpty()) item {
-                        Chip("Connect to first reply", false) { testAll(quick = true) }
-                    }
                     item { Chip("Sort by ping", sortByPing) { state.settings.updateSortByPing(!sortByPing) } }
-                    if (!state.settings.ultraLowUsage) item { Chip("Find fastest", false) { if (visible.isNotEmpty()) testAll(true) } }
-                    item {
-                        Chip("Clean up failed servers", autoClean) {
-                            if (!autoClean) confirmCleanup = true else {
-                                failures.clear()
-                                autoClean = false
-                                cleanup.edit().putBoolean("enabled", false).apply()
-                            }
-                        }
-                    }
                     items(groups) { name -> Chip(name, name == filter, translate = false) { group = name } }
                 }
             }
@@ -321,11 +341,6 @@ fun ServersScreen(
                             }
                         }
                     }
-                    ActionButton(
-                        if (testing) "Stop" else t("test_all"), icon = Icons.Rounded.SignalCellularAlt,
-                        enabled = testing || (!state.settings.ultraLowUsage && visible.isNotEmpty()),
-                        onClick = { if (testing) worker?.cancel() else testAll() },
-                    )
                 }
             }
         }
@@ -450,39 +465,26 @@ private fun ServerRow(
                 style=KasraTypography.bodySmall, maxLines=1,translate=false)
             if (server.notes.isNotBlank()) Text(server.notes, color = p.muted, style = KasraTypography.bodySmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false)
-            val ms = server.pingMs
-            val ping = if (ms != null) "$ms ms" else if (server.pingError) "Timeout" else null
-            if (status != null || ping != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (ms != null) {
-                        val bars = when { ms < 100 -> 4; ms < 200 -> 3; ms < 500 -> 2; else -> 1 }
-                        androidx.compose.foundation.Canvas(Modifier.size(16.dp, 12.dp)) {
-                            repeat(4) { i ->
-                                val height = size.height * (i + 1) / 4
-                                drawRect(if (i < bars) p.accent else p.faint.copy(alpha = .3f),
-                                    androidx.compose.ui.geometry.Offset(i * size.width / 4, size.height - height),
-                                    androidx.compose.ui.geometry.Size(size.width / 6, height))
-                            }
-                        }
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Text(listOfNotNull(status, ping).joinToString(" · "),
-                    color = when {
-                        server.pingError -> p.danger
-                        ms == null -> p.accent
-                        ms < 200 -> p.success
-                        ms < 500 -> p.warning
-                        else -> p.danger
-                    }, style = KasraTypography.labelMedium)
-                }
-            }
+            if (status != null) Text(status, color = p.accent, style = KasraTypography.labelMedium)
         }
-        ToolbarButton(if (favorite) Icons.Rounded.Star else Icons.Outlined.StarBorder,
-            if (favorite) "Unfavorite ${server.name}" else "Favorite ${server.name}",
-            if (favorite) p.accent else p.muted, toggleFavorite)
+        if (favorite) ToolbarButton(Icons.Rounded.Star, "Unfavorite ${server.name}", p.accent, toggleFavorite)
         if (server.pinging) {
             CircularProgressIndicator(Modifier.size(48.dp).padding(14.dp), strokeWidth = 2.dp)
-        } else if (!state.settings.ultraLowUsage) ToolbarButton(Icons.Rounded.SignalCellularAlt, "Test ${server.name}", p.muted, onPing)
-        ServerMenu(state, server, onDelete, onMessage, menu) { menu = it }
+        } else if (!state.settings.ultraLowUsage) {
+            val ms = server.pingMs
+            // The last result is also the button that tests again.
+            if (ms == null && !server.pingError)
+                ToolbarButton(Icons.Rounded.SignalCellularAlt, "Test ${server.name}", p.muted, onPing)
+            else TextButton(onPing, contentPadding = PaddingValues(horizontal = 6.dp),
+                modifier = Modifier.semantics { contentDescription = Language.tr("Test ${server.name}") }) {
+                Text(if (ms != null) "$ms ms" else "Timeout", style = KasraTypography.labelLarge, maxLines = 1,
+                    color = when {
+                        ms == null || ms >= 500 -> p.danger
+                        ms < 200 -> p.success
+                        else -> p.warning
+                    })
+            }
+        }
+        ServerMenu(state, server, favorite, toggleFavorite, onDelete, onMessage, menu) { menu = it }
     }
 }

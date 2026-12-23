@@ -882,15 +882,11 @@ function renderTests(){
   qualitySession=session;
   $("test-access").textContent=!live?"Connect to a server first.":low?"Disabled while saving data":"";
   $("tests-leak").disabled=!live;
-  $("tests-speed").disabled=$("tests-path").disabled=!live||low;
-  $("tests-network").hidden=$("network-probe").hidden;
+  $("speed-test").disabled=$("path-test").disabled=!live||low;
   for(const b of document.querySelectorAll("[data-check]"))b.disabled=!live||low||qualityBusy;
 }
 function setupTests(){
 $("tests-leak").onclick=()=>leakTest();
-for(const [dest,source] of [["tests-speed","speed-test"],["tests-path","path-test"],["tests-network","network-probe"]]){
-  $(dest).onclick=()=>$(source).click();
-}
 for(const b of document.querySelectorAll("[data-check]"))b.onclick=async()=>{
   if(qualityBusy||!isLive()||privacyEnabled())return;
   const session=addressSession(),service=b.dataset.check,box=$("quality-result");
@@ -928,7 +924,6 @@ function renderDashboard(){
   showUpdateNotice();
   $("network-probe").hidden=!navigator.userAgent.includes("Windows") || isLive() || model.status.blocked || prefs.ultraLowUsage;
   renderTests();
-  $("path-test").hidden=$("speed-test").hidden=!isLive()||prefs.ultraLowUsage;
   $("noHistory").checked=!!prefs.noHistory;
   if(prefs.noHistory){logEntries=[];$("lines").replaceChildren();}
   for(const key of ["ultraLowUsage","autoFailover","systemProxy"])$(key).checked=!!prefs[key];

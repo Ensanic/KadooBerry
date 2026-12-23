@@ -59,13 +59,15 @@ internal fun Flag(code: String?, modifier: Modifier, fallback: @Composable () ->
 }
 
 @Composable
-internal fun ServerMenu(state: AppState, server: ServerConfig, onDelete: () -> Unit, onMessage: (String) -> Unit, menu: Boolean, setMenu: (Boolean) -> Unit) {
+internal fun ServerMenu(state: AppState, server: ServerConfig, favorite: Boolean, toggleFavorite: () -> Unit, onDelete: () -> Unit, onMessage: (String) -> Unit, menu: Boolean, setMenu: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf("") }
     val close = { selected = "" }
     Box {
         ToolbarButton(Icons.Rounded.MoreHoriz, "Manage ${server.name}") { setMenu(true) }
         DropdownMenu(expanded = menu, onDismissRequest = { setMenu(false) }) {
+            DropdownMenuItem(text = { Text(if (favorite) "Remove from favorites" else "Add to favorites") },
+                onClick = { setMenu(false); toggleFavorite() })
             listOf("Edit server", "Xray outbound", "Data budget", "Health", "Share", "Duplicate", "Delete").forEach { title ->
                 DropdownMenuItem(text = { Text(title, color = if (title == "Delete") LocalPalette.current.danger else LocalPalette.current.text) },
                     onClick = {

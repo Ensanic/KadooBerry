@@ -1,6 +1,10 @@
 package ir.kasra.kasrang.ui
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Route
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Modifier
 import ir.kasra.kasrang.core.ConnectionController
 import ir.kasra.kasrang.core.Language
 import ir.kasra.kasrang.core.LogBus
@@ -32,7 +36,8 @@ private suspend fun echo(ttl: Int, size: Int): Pair<Boolean,String?> = withConte
 internal fun NetworkProbe(low: Boolean) {
     if (low || ConnectionController.session.active || LogBus.privateSession) return
     var open by remember { mutableStateOf(false) }
-    ActionButton("Network path") { open = true }
+    Hairline()
+    LinkRow("Network path", "Packet loss, route and MTU without the VPN.", Icons.Outlined.Route, showDivider = false) { open = true }
     if (!open) return
     val scope = rememberCoroutineScope()
     var job by remember { mutableStateOf<Job?>(null) }
@@ -79,9 +84,9 @@ internal fun NetworkProbe(low: Boolean) {
     ToolDialog("Network path", { job?.cancel(); open=false }) {
         Hint("Uses system ICMP to Cloudflare (1.1.1.1) outside KadooBerry. Routers may ignore probes. Results stay here.")
         if (job == null) {
-            ActionButton("ICMP packet loss") { run(0) }
-            ActionButton("Trace route") { run(1) }
-            ActionButton("Check MTU") { run(2) }
+            ActionButton("ICMP packet loss", Modifier.fillMaxWidth()) { run(0) }
+            ActionButton("Trace route", Modifier.fillMaxWidth()) { run(1) }
+            ActionButton("Check MTU", Modifier.fillMaxWidth()) { run(2) }
         } else ActionButton("Cancel") { job?.cancel(); result="" }
         if (result.isNotEmpty()) Hint(result,translate=false)
     }

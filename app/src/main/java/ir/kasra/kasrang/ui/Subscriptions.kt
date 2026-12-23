@@ -91,8 +91,8 @@ internal fun SubscriptionCard(name: String, usage: SubscriptionUsage, fetchedAt:
             if (usage.expiresAtMs > 0) "Expiry · ${localDateTime(usage.expiresAtMs)}" else null,
             if (fetchedAt > 0) "Last sync · ${localDateTime(fetchedAt)}" else null,
         )
-        if (details.isNotEmpty()) Text(details.joinToString("   •   ") { ir.kasra.kasrang.core.Language.tr(it) },
-            color = p.muted, style = KasraTypography.labelSmall, translate = false)
+        if (details.isNotEmpty()) Text(details.joinToString("\n") { ir.kasra.kasrang.core.Language.tr(it) },
+            color = p.muted, style = KasraTypography.bodySmall, translate = false)
     }
 }
 

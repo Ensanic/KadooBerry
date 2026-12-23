@@ -1261,5 +1261,18 @@
  "Loss 100% · No reply": "اتلاف ۱۰۰٪ · بدون پاسخ",
  "Back up local edits first, then use Encrypted cloud backup to restore remote changes or re-upload.": "ابتدا از تغییرات محلی نسخه پشتیبان بگیرید، سپس از بکاپ ابری رمزنگاری‌شده برای بازگردانی یا آپلود مجدد استفاده کنید.",
  "Remote backup changed. Review via Encrypted cloud backup.": "بکاپ روی سرور تغییر کرده است. از بخش بکاپ ابری رمزنگاری‌شده بررسی کنید.",
- "Dismiss": "بستن"
+ "Dismiss": "بستن",
+ "More actions": "کارهای بیشتر",
+ "Time the tunnel, certificate check and first response.": "زمان برقراری تونل، تأیید گواهی و اولین پاسخ را می‌سنجد.",
+ "Uses about 5 MB through the current tunnel.": "حدود ۵ مگابایت از تونل فعلی مصرف می‌کند.",
+ "Packet loss, route and MTU outside the VPN.": "افت بسته، مسیر و MTU را بیرون از VPN می‌سنجد.",
+ "Display & accessibility": "نمایش و دسترس‌پذیری",
+ "Color, text size, contrast and motion": "رنگ، اندازهٔ متن، کنتراست و حرکت",
+ "Global shortcuts": "میان‌برهای سراسری",
+ "Ctrl + Alt + F9 connects, F10 disconnects and F11 picks the next server.": "با Ctrl + Alt + F9 وصل، با F10 قطع می‌شود و F11 سرور بعدی را انتخاب می‌کند.",
+ "Privacy & activity": "حریم خصوصی و فعالیت‌ها",
+ "History, PIN and diagnostics": "تاریخچه، رمز و عیب‌یابی",
+ "Add to favorites": "افزودن به برگزیده‌ها",
+ "Remove from favorites": "حذف از برگزیده‌ها",
+ "Packet loss, route and MTU without the VPN.": "افت بسته، مسیر و MTU بدون VPN."
 }

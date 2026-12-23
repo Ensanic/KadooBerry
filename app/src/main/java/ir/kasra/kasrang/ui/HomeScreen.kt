@@ -262,7 +262,7 @@ fun HomeScreen(
                             }
                         }
                         HomeCard.Address -> {
-                            AddressCard(state, visible)
+                            AddressCard(visible)
                             if (visible) Spacer(Modifier.height(16.dp))
                         }
                         HomeCard.Traffic -> if (visible) Dashboard(state, server, running)
@@ -281,26 +281,21 @@ fun HomeScreen(
                         }
                         HomeCard.Mode -> if (visible) {
                             Spacer(Modifier.height(16.dp))
+                            val settings = state.settings
                             SettingTitle("Connection mode")
                             Spacer(Modifier.height(10.dp))
                             SegmentedControl(
-                                options = listOf(t("tun_mode"), t("local_proxy")),
-                                selectedIndex = if (state.settings.vpnBridge || state.settings.wifiProxy) -1 else mode.ordinal,
-                                icons = listOf(Icons.Outlined.Shield, Icons.Outlined.Router),
+                                options = listOf(t("tun_mode"), t("local_proxy"), "System proxy", "VPN bridge"),
+                                selectedIndex = when {
+                                    settings.wifiProxy -> 2
+                                    settings.vpnBridge -> 3
+                                    else -> mode.ordinal
+                                },
+                                icons = listOf(Icons.Outlined.Shield, Icons.Outlined.Router, Icons.Outlined.Wifi, Icons.Outlined.SwapHoriz),
                                 enabled = !session.active,
+                                columns = 2,
                             ) {
-                                state.settings.updateMode(ConnMode.entries[it])
-                                if (state.settings.pinnedNotification) Notifications.pinned(context)
-                            }
-                            val settings = state.settings
-                            Spacer(Modifier.height(8.dp))
-                            SegmentedControl(
-                                options = listOf("System proxy", "VPN bridge"),
-                                selectedIndex = when { settings.wifiProxy -> 0; settings.vpnBridge -> 1; else -> -1 },
-                                icons = listOf(Icons.Outlined.Wifi, Icons.Outlined.SwapHoriz),
-                                enabled = !session.active,
-                            ) {
-                                settings.chooseProxy(bridge = it == 1)
+                                if (it < 2) settings.updateMode(ConnMode.entries[it]) else settings.chooseProxy(bridge = it == 3)
                                 if (settings.pinnedNotification) Notifications.pinned(context)
                             }
                             if (mode == ConnMode.LOCAL_PROXY && (settings.vpnBridge || settings.wifiProxy)) {
@@ -402,7 +397,7 @@ private fun Metric(
 private fun Reading(value: String) {
     Text(
         value, color = LocalPalette.current.text, style = KasraTypography.titleLarge,
-        fontFamily = JetBrainsMono, fontWeight = FontWeight.Medium,
+        fontFamily = Inter, fontWeight = FontWeight.SemiBold,
     )
 }
 

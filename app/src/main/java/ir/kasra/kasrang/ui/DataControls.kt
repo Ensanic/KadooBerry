@@ -49,7 +49,8 @@ internal fun DataControls(state: AppState, message: (String) -> Unit) {
         }
     }
     Spacer(Modifier.height(12.dp))
-    ActionButton("Connection profiles", Modifier.fillMaxWidth()) { profiles = true }
+    Hairline()
+    LinkRow("Connection profiles") { profiles = true }
 }
 
 @Composable
@@ -57,7 +58,8 @@ internal fun LanButton(state: AppState, message: (String) -> Unit) {
     var lan by remember { mutableStateOf(false) }
     if (lan) LanPanel(state, message) { lan = false }
     Spacer(Modifier.height(12.dp))
-    ActionButton("LAN proxy addresses", Modifier.fillMaxWidth()) { lan = true }
+    Hairline()
+    LinkRow("LAN proxy addresses", showDivider = false) { lan = true }
 }
 
 @Composable
@@ -172,7 +174,7 @@ internal fun BackupControls(state: AppState, message: (String) -> Unit) {
 internal fun ScheduleOptions() {
     val prefs=LocalContext.current.getSharedPreferences("automation",0)
     var dialog by remember { mutableStateOf(false) }
-    ActionButton("Connection schedule") { dialog=true }
+    LinkRow("Connection schedule") { dialog=true }
     if (!dialog) return
     ToolDialog("Connection schedule",{dialog=false}) {
         var probe by remember { mutableStateOf(prefs.getBoolean("probe",false)) }

@@ -92,6 +92,13 @@ class ScreenTest {
         assertEquals("CN", place("1.0.1.0")?.code)
         assertEquals(null, place("127.0.0.1"))
         org.junit.Assert.assertNotNull(place("2606:4700:4700::1111"))
+        // The last address of one range and the first of the next.
+        assertEquals("Lyss", place("83.219.114.255")?.city)
+        assertEquals("Bern", place("83.219.115.0")?.city)
+        assertEquals("Ashburn", place("2600:3aa:d2ff:ffff:ffff:ffff:ffff:ffff")?.city)
+        val newark = place("2600:3aa:d300::")
+        assertEquals("Newark", newark?.city)
+        assertEquals(androidx.compose.ui.geometry.Offset(-74.17f, 40.74f), newark?.point)
     }
 
     @Test fun home() {
@@ -366,6 +373,41 @@ class ScreenTest {
         compose.onNodeWithText("Resume").assertIsDisplayed()
         compose.runOnIdle { ConnectionController.session = Session(Phase.Failed) }
         compose.onNodeWithText("Try again").assertIsDisplayed()
+    }
+
+    @Test fun testsAreInOnePlace() {
+        compose.onNodeWithText("Skip").performClick()
+        compose.onNodeWithText("Tests").performClick()
+        compose.onNodeWithText("Leak test").assertIsNotEnabled()
+        compose.onNodeWithText("Network path").assertIsEnabled()
+        capture("tests-off")
+        compose.runOnIdle {
+            ConnectionController.session = Session(Phase.Connected, first, ConnMode.TUN, System.currentTimeMillis())
+        }
+        capture("tests")
+        for (name in listOf("Leak test", "Connection test", "Speed test")) {
+            compose.onNodeWithText(name).performClick()
+            compose.onNodeWithText("Start test").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Close").performClick()
+        }
+        compose.onNodeWithText("Home").performClick()
+        compose.onNodeWithText("VPN bridge").performScrollTo()
+        capture("mode")
+    }
+
+    @Test fun serverMenuKeepsLessCommonActions() {
+        compose.runOnIdle { state.servers.addAll(listOf(first, second)); first.pingError = true }
+        compose.onNodeWithText("Servers").performClick()
+        compose.onNodeWithText("Find fastest").assertIsEnabled()
+        compose.onNodeWithContentDescription("Manage Amsterdam").performClick()
+        compose.onNodeWithText("Add to favorites").performClick()
+        compose.onNodeWithContentDescription("Unfavorite Amsterdam").assertIsDisplayed()
+        capture("servers-favorite")
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("Connect to first reply").assertIsDisplayed()
+        compose.onNodeWithText("Clean up failed servers").assertIsDisplayed()
+        compose.onNodeWithText("Chain Tunnel").performClick()
+        compose.onNodeWithText("Choose at least two compatible servers.").assertIsDisplayed()
     }
 
     @Test fun connectionProtectionAndItsStates() {

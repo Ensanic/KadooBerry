@@ -27,76 +27,87 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.DataInputStream
+import java.math.BigInteger
 import java.nio.ByteBuffer
-import java.util.zip.GZIPInputStream
+import java.util.zip.Inflater
+import java.util.zip.InflaterInputStream
 import kotlin.math.abs
 
 internal data class Place(val code: String, val city: String = "", val point: Offset? = null)
 
-// Index entries are a family byte, a left-padded network address and a big-endian offset.
+/** Finds the city of an address offline. scripts/atlas_format.py describes the files, which the desktop reads too. */
 internal fun lookupPlace(assets: AssetManager, ip: PublicIp): Place? {
     val fallback = ip.country?.let { Place(it) }
     return runCatching {
-        val bytes = ip.address.address
-        val key = ByteArray(17)
-        key[0] = if (bytes.size == 4) 4 else 6
-        bytes.copyInto(key, 17 - bytes.size)
-        fun floor(rows: ByteArray, base: Int, stride: Int, count: Int): Int {
-            var low = 0
-            var high = count
-            while (low < high) {
-                val mid = (low + high) / 2
-                val offset = base + mid * stride
-                val diff = key.indices.firstOrNull { key[it] != rows[offset + it] }
-                if (diff == null || key[diff].toUByte() > rows[offset + diff].toUByte()) low = mid + 1
-                else high = mid
-            }
-            return low - 1
-        }
+        val address = BigInteger(1, ip.address.address)
+        val family = if (ip.address.address.size == 4) 4 else 6
         val index = assets.open("cities.idx").use { it.readBytes() }
-        val page = floor(index, 0, 21, index.size / 21)
-        if (page < 0) return fallback
-        val start = ByteBuffer.wrap(index).getInt(page * 21 + 17)
-        // Only inflate the selected IP page and one 1024-city dictionary page.
-        fun pageStream(name: String, offset: Int): java.io.DataInputStream {
+        fun start(entry: Int) = BigInteger(1, index.copyOfRange(entry * 21 + 1, entry * 21 + 17))
+        var low = 0
+        var high = index.size / 21
+        while (low < high) {
+            val mid = (low + high) / 2
+            val other = index[mid * 21].toInt()
+            if (other < family || other == family && start(mid) <= address) low = mid + 1 else high = mid
+        }
+        val entry = low - 1
+        if (entry < 0 || index[entry * 21].toInt() != family) return fallback
+        // Only inflate the page with this address and one page of city names.
+        fun page(name: String, offset: Int): DataInputStream {
             val stream = assets.open(name, AssetManager.ACCESS_RANDOM)
             try {
                 check(stream.skip(offset.toLong()) == offset.toLong())
-                return java.io.DataInputStream(GZIPInputStream(stream, 8192).buffered(16384))
+                return DataInputStream(InflaterInputStream(stream, Inflater(), 8192).buffered(16384))
             } catch (e: Exception) {
                 stream.close()
                 throw e
             }
         }
-        val id = pageStream("cities.bin", start).use { input ->
+        /** Reads one value of a table stored as all high bytes, then all low bytes. */
+        fun DataInputStream.split(count: Int, row: Int): Int {
+            val table = ByteArray(count * 2).also(::readFully)
+            return (table[row].toInt() and 255 shl 8) or (table[count + row].toInt() and 255)
+        }
+        val id = page("cities.bin", ByteBuffer.wrap(index).getInt(entry * 21 + 17)).use { input ->
             val count = input.readUnsignedShort()
-            val block = ByteArray(count * 17)
-            repeat(count) { row ->
-                val prefix = input.readUnsignedByte()
-                val length = input.readUnsignedByte()
-                val base = row * 17
-                if (prefix > 0) block.copyInto(block, base, base - 17, base - 17 + prefix)
-                input.readFully(block, base + prefix, length)
+            val zeros = ByteArray(count - 1).also(input::readFully)
+            var from = start(entry)
+            var row = 0
+            for (gap in zeros.indices) {
+                var value = BigInteger.ZERO
+                var shift = 0
+                do {
+                    val byte = input.readUnsignedByte()
+                    value = value.or(BigInteger.valueOf((byte and 127).toLong()).shiftLeft(shift))
+                    shift += 7
+                } while (byte > 127)
+                from += value.shiftLeft(zeros[gap].toInt())
+                if (from <= address) row = gap + 1
             }
-            val row = floor(block, 0, 17, count)
-            if (row < 0) return fallback
-            val refs = ByteArray(count * 3)
-            input.readFully(refs)
-            fun plane(i: Int) = refs[row + i * count].toInt() and 255
-            (plane(0) shl 16) or (plane(1) shl 8) or plane(2)
-        }
-        val offset = assets.open("places.idx").use { ByteBuffer.wrap(it.readBytes()).getInt((id / 1024) * 4) }
-        val fields = pageStream("places.bin", offset).use { source ->
-            repeat(id % 1024) {
-                val length = source.readUnsignedShort()
-                check(source.skipBytes(length) == length)
+            var last = 0
+            val ids = IntArray(input.readUnsignedShort()) {
+                var shift = 0
+                do {
+                    val byte = input.readUnsignedByte()
+                    last += (byte and 127) shl shift
+                    shift += 7
+                } while (byte > 127)
+                last
             }
-            val data = ByteArray(source.readUnsignedShort())
-            source.readFully(data)
-            data.toString(Charsets.UTF_8).split('\t')
+            ids[input.split(count, row)]
         }
-        if (fields[0] == "ZZ" || ip.country != null && fields[0] != ip.country) return fallback
-        Place(fields[0], fields[3], Offset(fields[1].toFloat(), fields[2].toFloat()))
+        val names = assets.open("places.idx").use { ByteBuffer.wrap(it.readBytes()).getInt(id / 1024 * 4) }
+        page("places.bin", names).use { input ->
+            val count = input.readUnsignedShort()
+            val row = id % 1024
+            val x = (input.split(count, row) - 18000) / 100f
+            val y = (input.split(count, row) - 9000) / 100f
+            val line = input.bufferedReader().lineSequence().elementAt(row)
+            val code = line.take(2)
+            if (code == "ZZ" || ip.country != null && code != ip.country) fallback
+            else Place(code, line.drop(2), Offset(x, y))
+        }
     }.getOrDefault(fallback)
 }
 

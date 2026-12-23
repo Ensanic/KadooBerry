@@ -155,16 +155,19 @@ fun SettingsScreen(
         } else {
             ScreenTitle("Settings", onBack = { detail = null })
         }
+        // The rows cover the background and leave one pixel of it between them as a divider.
+        Column(Modifier.padding(horizontal = 16.dp).panel(p, Corners.card).background(p.hairline),
+            verticalArrangement = Arrangement.spacedBy(1.dp)) {
         val start = if (s.connectAutomatically) "Connect on launch" else "Manual start"
         val stop = if (s.timerMinutes == 0) "No timer" else "Stop after ${s.timerMinutes} min"
         filter.SettingsGroup(Icons.Outlined.PowerSettingsNew, "Start & stop", "$start · $stop") {
-            ScheduleOptions()
             ToggleRow(t("connect_auto"), t("connect_auto_desc"), s.connectAutomatically) {
                 s.updateConnectAutomatically(it)
             }
             ToggleRow(t("start_on_boot"), t("start_on_boot_desc"), s.startOnBoot) {
                 s.updateStartOnBoot(it)
             }
+            ScheduleOptions()
             Spacer(Modifier.height(16.dp))
             SettingTitle("Disconnect timer", style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
             Spacer(Modifier.height(10.dp))
@@ -206,14 +209,13 @@ fun SettingsScreen(
                 context.getSharedPreferences("dashboard", 0).edit().putBoolean("noHistory", enabled).apply()
                 paused = enabled
             }
-            NetworkProbe(s.ultraLowUsage || ir.kasra.kasrang.core.LocalDiagnostics.savingData)
             DataReport(state, onMessage)
         }
         filter.SettingsGroup(Icons.Outlined.PhoneAndroid, "Android controls",
             "Shortcuts, notifications & permissions") {
-            ActionButton("Replay guide", onClick = onGuide)
             Hint("For Always-on VPN, open Android VPN settings, tap the gear next to KadooBerry and enable Always-on VPN. Use TUN mode.")
-            ActionButton("Open VPN settings") {
+            Spacer(Modifier.height(10.dp))
+            ActionButton("Open VPN settings", Modifier.fillMaxWidth()) {
                 runCatching { context.startActivity(Intent(AndroidSettings.ACTION_VPN_SETTINGS)) }
                     .onFailure { onMessage("Open VPN settings") }
             }
@@ -292,6 +294,8 @@ fun SettingsScreen(
                     context.startActivity(Intent(AndroidSettings.ACTION_SETTINGS))
                 }
             }
+            Hairline()
+            LinkRow("Replay guide", showDivider = false, onClick = onGuide)
         }
         val access = when (s.proxyAddress(s.mode)) {
             null -> "TUN · Proxy off"
@@ -455,6 +459,7 @@ fun SettingsScreen(
             }
             BackupControls(state, onMessage)
         }
+        }
     }
 }
 
@@ -481,7 +486,7 @@ private fun SettingsFilter.SettingsGroup(icon: ImageVector, title: String, summa
     val open = selected == title
     if (!open && (selected != null || !matches(title, summary))) return
     val angle by animateFloatAsState(if (open) 180f else 0f, label = "Group indicator")
-    Card(contentPadding = 0.dp) {
+    Column(Modifier.fillMaxWidth().background(p.card)) {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button) { select(if (open) null else title) }
                 .semantics { stateDescription = Language.tr(if (open) "Expanded" else "Collapsed") }

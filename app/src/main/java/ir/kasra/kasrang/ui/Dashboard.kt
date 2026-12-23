@@ -53,8 +53,8 @@ internal fun ToolDialog(title: String, close: () -> Unit, translate: Boolean = t
 }
 
 @Composable
-internal fun Hint(text: String, color: Color = LocalPalette.current.muted, translate: Boolean = true) {
-    Text(text, color = color, style = KasraTypography.bodyMedium, translate = translate)
+internal fun Hint(text: String, color: Color = LocalPalette.current.muted, translate: Boolean = true, modifier: Modifier = Modifier) {
+    Text(text, modifier, color = color, style = KasraTypography.bodyMedium, translate = translate)
 }
 
 internal fun formatBytes(bytes: Long): String {

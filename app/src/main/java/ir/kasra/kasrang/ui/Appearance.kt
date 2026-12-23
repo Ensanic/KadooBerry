@@ -53,8 +53,8 @@ internal val LocalAppearance = staticCompositionLocalOf<Appearance> { error("Mis
 @Composable internal fun StyleOptions() {
     val style=LocalAppearance.current
     var dialog by remember { mutableStateOf(false) }
-    Spacer(Modifier.height(12.dp))
-    ActionButton("Color & text size",Modifier.fillMaxWidth()) {dialog=true}
+    Spacer(Modifier.height(8.dp))
+    Box(Modifier.padding(horizontal = 4.dp)) { LinkRow("Color & text size", showDivider = false) {dialog=true} }
     if (dialog) ToolDialog("Color & text size", {dialog=false}) {
         val choices = style.accents.keys().asSequence().toList() + listOfNotNull("Custom",
             if (Build.VERSION.SDK_INT >= 31) "Material You" else null)

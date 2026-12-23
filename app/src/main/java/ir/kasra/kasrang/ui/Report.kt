@@ -11,7 +11,7 @@ import ir.kasra.kasrang.core.ConnectionController
 internal fun DataReport(state: AppState, message: (String) -> Unit) {
     var show by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
-    ActionButton("Data & diagnostics") { show = true }
+    LinkRow("Data & diagnostics", showDivider = false) { show = true }
     if (!show) return
     ToolDialog("Data & diagnostics", { show = false }) {
         Hint("Server settings and activity stay on this device. Updates contact GitHub. Public IP checks use Cloudflare or Amazon. Subscriptions and tests contact their configured endpoints.")
@@ -49,7 +49,7 @@ internal fun LocalPrivacyOptions() {
     val prefs = remember { context.getSharedPreferences("diagnostics",0) }
     val clipboard = LocalClipboardManager.current
     var open by remember { mutableStateOf(false) }
-    ActionButton("Privacy & data use") { open = true }
+    LinkRow("Privacy & data use") { open = true }
     if (!open) return
     ToolDialog("Privacy & data use", {open = false}) {
         var report by remember { mutableStateOf(prefs.getString("lastCrash",null)) }

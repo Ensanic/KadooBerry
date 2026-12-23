@@ -68,7 +68,7 @@ Maintainer: Kasra-Borjloo <kasraborjloo2009@gmail.com>
 Description: KadooBerry Xray-core VPN client for Linux
  Offline country routing, TUN and LAN proxy sharing, split tunneling, and encrypted portable backups.
 EOF
-dpkg-deb --build --root-owner-group "$DEB_ROOT" "build/dist/KadooBerry-Linux-amd64.deb"
+dpkg-deb -Zxz -z9 -Sextreme --build --root-owner-group "$DEB_ROOT" "build/dist/KadooBerry-Linux-amd64.deb"
 
 # 4. Package Portable Tarball (Arch / Manjaro / Fedora / openSUSE / any Linux)
 TAR_ROOT="build/pkg-tar/KadooBerry-${VERSION}-linux-x86_64"
@@ -107,7 +107,7 @@ DESK
 echo "Installed KadooBerry to /opt/kadooberry. Launch from your app menu or run: kadooberry"
 EOF
 chmod +x "$TAR_ROOT/install.sh"
-tar -C build/pkg-tar -czf "build/dist/KadooBerry-Linux-x86_64.tar.gz" "KadooBerry-${VERSION}-linux-x86_64"
+tar -C build/pkg-tar -I "gzip -9" -cf "build/dist/KadooBerry-Linux-x86_64.tar.gz" "KadooBerry-${VERSION}-linux-x86_64"
 
 # 5. Package Universal AppImage (runs directly on Arch, Ubuntu, Debian, Fedora, openSUSE, etc.)
 APPDIR="build/KadooBerry.AppDir"
@@ -141,7 +141,9 @@ if [ ! -f "$APPIMAGETOOL" ]; then
     "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
   chmod +x "$APPIMAGETOOL"
 fi
-ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" --no-appstream "$APPDIR" "build/dist/KadooBerry-Linux-x86_64.AppImage"
+ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" --no-appstream \
+  --comp zstd --mksquashfs-opt -b --mksquashfs-opt 1M \
+  --mksquashfs-opt -Xcompression-level --mksquashfs-opt 22 "$APPDIR" "build/dist/KadooBerry-Linux-x86_64.AppImage"
 chmod +x "build/dist/KadooBerry-Linux-x86_64.AppImage"
 
 # 6. Package RPM (Fedora / RHEL / openSUSE) if rpmbuild is available
@@ -159,6 +161,7 @@ License: GPL-3.0-or-later
 Requires: webkit2gtk4.1, gtk3
 Recommends: nftables
 %define _build_id_links none
+%define _binary_payload w9.xzdio
 
 %description
 KadooBerry Xray-core VPN client for Linux.
