@@ -371,6 +371,29 @@ class IpRulesTest {
         assertTrue(runCatching { tools.parseRelease(release(10), "2.1.0") }.isFailure)
     }
 
+    @Test fun updateChoosesVerifiedAbiOrUniversalAndMatchingDelta() {
+        val tools = ir.kasra.kasrang.core.ServerTools
+        val arm = tools.preferredApk(listOf("arm64-v8a", "armeabi-v7a"))
+        assertEquals("KadooBerry-Android-arm64-v8a.apk", arm)
+        assertEquals(tools.APK, tools.preferredApk(listOf("riscv64")))
+        val files = org.json.JSONArray()
+        fun add(name: String, digit: String) {
+            files.put(org.json.JSONObject().put("name", name).put("digest", "sha256:" + digit.repeat(64)))
+        }
+        val release = org.json.JSONObject().put("tag_name", "v3.0.1").put("assets", files)
+        fun checkAsset() = tools.parseRelease(release, "3.0.0", preferred = arm)
+        add(tools.APK, "a")
+        add(arm, "x")
+        assertEquals(tools.APK, checkAsset().apkName)
+        add(arm, "b")
+        add("$arm.from-v3.0.0.kdp.gz", "c")
+        val info = checkAsset()
+        assertEquals(arm, info.apkName)
+        assertEquals("b".repeat(64), info.apkDigest)
+        assertEquals("c".repeat(64), info.deltaDigest)
+        assertEquals(null, tools.parseRelease(release, "3.0.0", preferred = "KadooBerry-WearOS.apk").apkDigest)
+    }
+
     @Test fun updateOnlyUsesStableOfficialApk() {
         val digest = "a".repeat(64)
         val root = org.json.JSONObject().put("tag_name", "v1.10.0").put("html_url", "https://example.org")

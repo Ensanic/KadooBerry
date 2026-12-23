@@ -270,14 +270,32 @@ pub fn origin(route: Option<&Tunnel>) -> Result<PublicIp, String> {
 }
 
 pub fn public_ip(tunnel: Option<&Tunnel>) -> Result<PublicIp, String> {
-    [
-        "https://www.cloudflare.com/cdn-cgi/trace",
+    let (tx, rx) = std::sync::mpsc::channel();
+    let urls = [
         "https://1.1.1.1/cdn-cgi/trace",
-        "https://checkip.amazonaws.com/",
-    ]
-    .into_iter()
-    .find_map(|url| parse_ip(&get(tunnel, url).ok()?))
-    .ok_or_else(|| "Could not look up your IP address.".into())
+        "https://www.cloudflare.com/cdn-cgi/trace",
+    ];
+    for (idx, url) in urls.into_iter().enumerate() {
+        let tx = tx.clone();
+        let tunnel = tunnel.cloned();
+        std::thread::spawn(move || {
+            if idx > 0 {
+                std::thread::sleep(Duration::from_millis(750));
+            }
+            let found = get(tunnel.as_ref(), url)
+                .ok()
+                .and_then(|body| parse_ip(&body));
+            let _ = tx.send(found);
+        });
+    }
+    drop(tx);
+    for _ in 0..2 {
+        if let Ok(Some(found)) = rx.recv() {
+            return Ok(found);
+        }
+    }
+    parse_ip(&get(tunnel, "https://checkip.amazonaws.com/")?)
+        .ok_or_else(|| "Could not look up your IP address.".into())
 }
 
 /// The IPv4 and the IPv6 address, as far as the connection has them.

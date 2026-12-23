@@ -335,6 +335,7 @@ class MainActivity : ComponentActivity() {
                             WatchDashboard(state, ::toggleConnect, ::connect, ::toast, openImport)
                             return@Column
                         }
+                        WatchAddress(state, tab == Tab.Home && detail == null)
                         UpdateNotice(this@MainActivity, state.settings.ultraLowUsage || ir.kasra.kasrang.core.LocalDiagnostics.savingData, progress, ::installUpdate)
                         if (guide >= 0 && detail == null) QuickGuide(guide, ::guideTo)
                         copiedConfig?.let {

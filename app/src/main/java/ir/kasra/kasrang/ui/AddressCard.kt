@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.*
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 
 /** Kept outside the screen, so changing tabs does not ask again. */
 internal object Address {
@@ -42,6 +43,7 @@ internal object Address {
     var exit by mutableStateOf<Place?>(null)
     var revealed by mutableStateOf(false)
     var key by mutableStateOf<Any?>(null)
+    var refresh by mutableIntStateOf(0)
     var checkedAt = 0L
     var homeAt = 0L
     var homeNetwork: Network? = null
@@ -86,21 +88,21 @@ private data class AddressKey(val network: Network?, val phase: Phase, val since
                               val low: Boolean, val origin: Boolean)
 
 @Composable
-internal fun AddressCard(state: AppState, visible: Boolean = true) {
+internal fun WatchAddress(state: AppState, onHome: Boolean) {
     val assets = LocalContext.current.assets
-    val p = LocalPalette.current
+    val active by rememberUpdatedState(onHome)
     val session = ConnectionController.session
     val connected = session.phase == Phase.Connected
     val low = state.settings.ultraLowUsage || ir.kasra.kasrang.core.LocalDiagnostics.savingData
-    val names = countryNames()
-    var again by remember { mutableIntStateOf(0) }
-    var answered by remember { mutableIntStateOf(0) }
-    var testing by remember { mutableStateOf(false) }
+
+    val again = Address.refresh
+    var answered by remember { mutableIntStateOf(again) }
+
     val network = currentNetwork()
     val owner = LocalLifecycleOwner.current
     val origin = state.settings.originCheck && !state.settings.killSwitch && !low
-    val key = AddressKey(network, session.phase, session.since, session.server?.id, low, origin)
-    if (testing) LeakDialog(names) { testing = false }
+    val key = AddressKey(network, session.phase, if (connected) session.since else 0L, session.server?.id.takeIf { connected }, low, origin)
+
     LaunchedEffect(key, again, owner) {
         var manual = again != answered
         answered = again
@@ -118,9 +120,12 @@ internal fun AddressCard(state: AppState, visible: Boolean = true) {
         }
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (isActive) {
+                // Let an active lookup complete across tab changes. Never start a poll off Home.
+                snapshotFlow { active }.first { it }
                 val now = SystemClock.elapsedRealtime()
-                if (!manual && key == Address.key && now - Address.checkedAt < 300_000) {
-                    delay(300_000 - (now - Address.checkedAt))
+                val ttl = if (Address.found == null) 45_000L else 300_000L
+                if (!manual && key == Address.key && now - Address.checkedAt < ttl) {
+                    delay(ttl - (now - Address.checkedAt))
                     continue
                 }
                 val askOrigin = connected && origin &&
@@ -128,10 +133,9 @@ internal fun AddressCard(state: AppState, visible: Boolean = true) {
                 manual = false
                 Address.status = "Checking…"
                 if (askOrigin) launch {
-                    Address.home = null
                     for (attempt in 0..1) {
                         if (attempt > 0) delay(2200)
-                        val ip = Leak.mapOrigin() ?: continue
+                        val ip = Leak.quickIp(this, null, originOnly = true) ?: continue
                         val place = withContext(Dispatchers.IO) { lookupPlace(assets, ip) } ?: continue
                         Address.homeNetwork = network
                         Address.homeAt = SystemClock.elapsedRealtime()
@@ -140,7 +144,7 @@ internal fun AddressCard(state: AppState, visible: Boolean = true) {
                     }
                 }
                 val tunnel = CoreManager.tunnel
-                val result = if (connected && tunnel == null) null else Leak.publicIp(tunnel.takeIf { connected })
+                val result = if (connected && tunnel == null) null else Leak.quickIp(this, tunnel.takeIf { connected })
                 val place = result?.let { withContext(Dispatchers.IO) { lookupPlace(assets, it) } }
                 if (connected) Address.exit = place else {
                     Address.homeNetwork = network
@@ -150,16 +154,30 @@ internal fun AddressCard(state: AppState, visible: Boolean = true) {
                 if (Address.found?.text != result?.text) Address.revealed = false
                 Address.found = result?.copy(country = place?.code ?: result.country)
                 Address.status = "Unavailable"
-                Address.key = key.takeIf { result != null }
+                Address.key = key
                 Address.checkedAt = SystemClock.elapsedRealtime()
                 if (low) break
                 delay(if (result == null) 45_000 else 300_000)
             }
         }
     }
-    val found = Address.found.takeIf { key == Address.key && !session.busy }
+}
+
+@Composable
+internal fun AddressCard(state: AppState, visible: Boolean = true) {
+    val p = LocalPalette.current
+    val session = ConnectionController.session
+    val connected = session.phase == Phase.Connected
+    val low = state.settings.ultraLowUsage || ir.kasra.kasrang.core.LocalDiagnostics.savingData
+    val names = countryNames()
+    var testing by remember { mutableStateOf(false) }
+    if (testing) LeakDialog(names) { testing = false }
+    val found = Address.found.takeIf {
+        val key = Address.key as? AddressKey
+        key?.phase == session.phase && !session.busy && (!connected || key.since == session.since && key.id == session.server?.id)
+    }
     var revealed by Address::revealed
-    LifecycleResumeEffect(key) {
+    LifecycleResumeEffect(Address.key) {
         onPauseOrDispose { revealed = false }
     }
     if (!visible) return
@@ -194,7 +212,7 @@ internal fun AddressCard(state: AppState, visible: Boolean = true) {
                     tint = p.muted,
                 ) { revealed = !revealed }
             }
-            ToolbarButton(Icons.Rounded.Refresh, "Look up IP address", tint = p.muted) { again++ }
+            ToolbarButton(Icons.Rounded.Refresh, "Look up IP address", tint = p.muted) { Address.refresh++ }
         }
         if (connected) {
             Spacer(Modifier.height(10.dp))

@@ -4,7 +4,21 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val atlasOutput = layout.buildDirectory.dir("generated/androidAtlas")
+val atlasFiles = listOf("cities.idx", "cities.bin", "places.bin")
+val packAtlas by tasks.registering(Exec::class) {
+    val source = rootProject.file("scripts/PackAndroidAtlas.java")
+    val assets = file("src/main/assets")
+    inputs.file(source)
+    inputs.files(atlasFiles.map { assets.resolve(it) })
+    outputs.dir(atlasOutput)
+    commandLine(File(System.getProperty("java.home"), "bin/java"), source, assets, atlasOutput.get().asFile)
+}
+
+val packageAbis = providers.gradleProperty("abiApks").orNull == "true"
+val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
 val bundleFlags by tasks.registering(Sync::class) {
+    from("src/main/assets") { exclude(atlasFiles) }
     from(rootProject.file("windows/web/atlas.json"))
     from(rootProject.file("windows/web/flags")) { into("flags") }
     // The desktop and Android share one set of translations and help texts.
@@ -13,11 +27,11 @@ val bundleFlags by tasks.registering(Sync::class) {
     from(rootProject.file("LICENSE"))
     into(layout.buildDirectory.dir("generated/flagAssets"))
 }
-tasks.named("preBuild").configure { dependsOn(bundleFlags) }
+tasks.named("preBuild").configure { dependsOn(bundleFlags, packAtlas) }
 
 android {
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("generated/transport"))
-    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/flagAssets"))
+    sourceSets["main"].assets.setSrcDirs(listOf(layout.buildDirectory.dir("generated/flagAssets"), atlasOutput))
     androidResources { noCompress += "bin" }
     namespace = "ir.kasra.kasrang"
     compileSdk = 35
@@ -31,13 +45,23 @@ android {
         versionCode = 102
         versionName = "3.0.0-beta.3"
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            if (!packageAbis) abiFilters += supportedAbis
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = packageAbis
+            reset()
+            include(*supportedAbis.toTypedArray())
+            isUniversalApk = true
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         create("watch") {

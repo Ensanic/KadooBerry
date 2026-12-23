@@ -3,6 +3,7 @@ package ir.kasra.kasrang.core
 import android.content.res.AssetManager
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -262,8 +263,24 @@ object Leak {
 
     private fun ask(tunnel: Tunnel?, url: String): PublicIp? = runCatching { parseIp(get(tunnel, url)) }.getOrNull()
 
-    suspend fun mapOrigin(): PublicIp? = withContext(Dispatchers.IO) {
-        ask(null, "https://1.1.1.1/cdn-cgi/trace") ?: ask(null, "https://www.cloudflare.com/cdn-cgi/trace")
+    // A slow DNS/TLS path should not hold the Home card hostage. Bound all
+    // attempts to the caller's lifecycle and keep the exact same tunnel.
+    suspend fun quickIp(scope: kotlinx.coroutines.CoroutineScope, tunnel: Tunnel?, originOnly: Boolean = false): PublicIp? {
+        val answers = kotlinx.coroutines.channels.Channel<PublicIp?>(2)
+        val urls = listOf("https://1.1.1.1/cdn-cgi/trace", "https://www.cloudflare.com/cdn-cgi/trace")
+        val jobs = urls.mapIndexed { i, url ->
+            scope.launch(Dispatchers.IO) {
+                if (i > 0) kotlinx.coroutines.delay(750)
+                answers.trySend(ask(tunnel, url))
+            }
+        }
+        try {
+            repeat(jobs.size) { answers.receive()?.let { return it } }
+            return if (originOnly) null else withContext(Dispatchers.IO) { ask(tunnel, "https://checkip.amazonaws.com/") }
+        } finally {
+            jobs.forEach { it.cancel() }
+            answers.close()
+        }
     }
 
     suspend fun publicIp(tunnel: Tunnel?): PublicIp? = withContext(Dispatchers.IO) {

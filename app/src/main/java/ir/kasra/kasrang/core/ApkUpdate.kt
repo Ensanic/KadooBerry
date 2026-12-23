@@ -35,7 +35,7 @@ internal suspend fun downloadUpdate(context: Context, info: UpdateInfo, report: 
         val patched = info.deltaDigest?.let { expected ->
             val patch = File.createTempFile("delta-", ".gz", dir)
             try {
-                downloadAsset(context, info, ServerTools.APK + ".from-v" + info.currentVersion + ".kdp.gz", patch, expected, report)
+                downloadAsset(context, info, info.apkName + ".from-v" + info.currentVersion + ".kdp.gz", patch, expected, report)
                 applyDelta(File(context.applicationInfo.sourceDir), patch, temp)
                 check(fileDigest(temp).hex() == digest)
                 true
@@ -47,7 +47,7 @@ internal suspend fun downloadUpdate(context: Context, info: UpdateInfo, report: 
                 patch.delete()
             }
         } ?: false
-        if (!patched) downloadAsset(context, info, ServerTools.APK, temp, digest, report)
+        if (!patched) downloadAsset(context, info, info.apkName, temp, digest, report)
         val pm = context.packageManager
         val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
         val incoming = checkNotNull(pm.getPackageArchiveInfo(temp.path, PackageManager.GET_SIGNATURES))

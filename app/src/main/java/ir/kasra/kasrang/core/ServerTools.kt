@@ -1,6 +1,7 @@
 package ir.kasra.kasrang.core
 
 import android.util.Base64
+import ir.kasra.kasrang.BuildConfig
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -46,6 +47,7 @@ data class UpdateInfo(
     val notes: String,
     val apkDigest: String? = null,
     val deltaDigest: String? = null,
+    val apkName: String = ServerTools.APK,
 )
 
 object ServerTools {
@@ -281,8 +283,10 @@ object ServerTools {
         conn.setRequestProperty("User-Agent", "KadooBerry/$currentVersion (Android)")
         try {
             val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            if (beta) parseBetas(JSONArray(body), currentVersion)
-            else parseRelease(JSONObject(body), currentVersion)
+            val preferred = if (BuildConfig.BUILD_TYPE == "watch") "KadooBerry-WearOS.apk"
+                else preferredApk(android.os.Build.SUPPORTED_ABIS.toList())
+            if (beta) parseBetas(JSONArray(body), currentVersion, preferred)
+            else parseRelease(JSONObject(body), currentVersion, preferred = preferred)
         } finally {
             conn.disconnect()
         }
@@ -306,11 +310,15 @@ object ServerTools {
     const val RELEASES = "https://github.com/Kasra-Borjloo/KadooBerry/releases"
     const val APK = "KadooBerry-Android-Universal.apk"
 
-    internal fun parseBetas(list: JSONArray, current: String): UpdateInfo {
+    private val abis = setOf("arm64-v8a", "armeabi-v7a", "x86_64")
+    internal fun preferredApk(supported: List<String>): String =
+        supported.firstOrNull { it in abis }?.let { "KadooBerry-Android-$it.apk" } ?: APK
+
+    internal fun parseBetas(list: JSONArray, current: String, preferred: String = APK): UpdateInfo {
         var newest: UpdateInfo? = null
         for (i in 0 until list.length()) {
             val root = list.optJSONObject(i) ?: continue
-            val item = runCatching { parseRelease(root, current, beta = true) }.getOrNull() ?: continue
+            val item = runCatching { parseRelease(root, current, beta = true, preferred = preferred) }.getOrNull() ?: continue
             val previous = newest
             if (item.apkDigest != null && (previous == null || isNewer(item.latestVersion, previous.latestVersion)))
                 newest = item
@@ -318,7 +326,7 @@ object ServerTools {
         return requireNotNull(newest)
     }
 
-    internal fun parseRelease(root: JSONObject, current: String, beta: Boolean = false): UpdateInfo {
+    internal fun parseRelease(root: JSONObject, current: String, beta: Boolean = false, preferred: String = APK): UpdateInfo {
         val tag = root.getString("tag_name")
         val suffix = if (beta) "-beta[.][1-9][0-9]{0,7}" else ""
         require(tag.matches(Regex("v[0-9]{1,8}[.][0-9]{1,8}[.][0-9]{1,8}$suffix")))
@@ -330,7 +338,12 @@ object ServerTools {
             if (file.optString("name") != name) return@firstNotNullOfOrNull null
             file.optString("digest").takeIf { it.matches(Regex("sha256:[0-9a-f]{64}")) }?.removePrefix("sha256:")
         }
+        val asset = when {
+            preferred == "KadooBerry-WearOS.apk" -> preferred
+            abis.any { preferred == "KadooBerry-Android-$it.apk" } && digest(preferred) != null -> preferred
+            else -> APK
+        }
         return UpdateInfo(current, latest, isNewer(latest, current), "$RELEASES/tag/$tag",
-            root.optString("body").take(32_768), digest(APK), digest("$APK.from-v$current.kdp.gz"))
+            root.optString("body").take(32_768), digest(asset), digest("$asset.from-v$current.kdp.gz"), asset)
     }
 }

@@ -87,8 +87,22 @@ jobs:
         run: |
           bash scripts/download-core.sh
           bash transport/build.sh android
-          bash gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease :app:assembleWatch :app:lintWatch
-          cp app/build/outputs/apk/watch/app-watch-unsigned.apk app/build/outputs/apk/release/
+          bash gradlew --no-daemon -PabiApks=true :app:testDebugUnitTest :app:lintRelease :app:assembleRelease :app:assembleWatch :app:lintWatch
+          cd app/build/outputs/apk/release
+          cp ../watch/app-universal-watch-unsigned.apk app-watch-unsigned.apk
+          for variant in universal arm64-v8a armeabi-v7a x86_64; do
+            file=app-$variant-release-unsigned.apk
+            test -s "$file"
+            for abi in arm64-v8a armeabi-v7a x86_64; do
+              if [[ "$variant" = universal || "$variant" = "$abi" ]]; then
+                unzip -tq "$file" "lib/$abi/libgojni.so" "lib/$abi/libkbtransport.so"
+              elif unzip -Z1 "$file" "lib/$abi/*" >/dev/null 2>&1; then
+                echo "Unexpected architecture $abi in $file"; exit 1
+              fi
+            done
+            unzip -tq "$file" assets/places.idx assets/cities.idx
+            stat -c '%n %s bytes' "$file"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-apk
@@ -114,16 +128,21 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s' "$KS" | base64 --decode > "$key"
           unset KS
-          "$tools/zipalign" -c -P 16 4 app-release-unsigned.apk
-          "$tools/apksigner" sign --ks "$key" --ks-key-alias kasrang --ks-pass env:PASS --out KadooBerry-Android-Universal.apk app-release-unsigned.apk
-          "$tools/apksigner" verify --verbose --print-certs KadooBerry-Android-Universal.apk
-          "$tools/zipalign" -c -P 16 4 app-watch-unsigned.apk
-          "$tools/apksigner" sign --ks "$key" --ks-key-alias kasrang --ks-pass env:PASS --out KadooBerry-WearOS.apk app-watch-unsigned.apk
-          "$tools/apksigner" verify --verbose --print-certs KadooBerry-WearOS.apk
+          for variant in universal arm64-v8a armeabi-v7a x86_64 watch; do
+            input="app-$variant-release-unsigned.apk"
+            output="KadooBerry-Android-$variant.apk"
+            case "$variant" in
+              universal) output=KadooBerry-Android-Universal.apk ;;
+              watch) input=app-watch-unsigned.apk; output=KadooBerry-WearOS.apk ;;
+            esac
+            "$tools/zipalign" -c -P 16 4 "$input"
+            "$tools/apksigner" sign --ks "$key" --ks-key-alias kasrang --ks-pass env:PASS --out "$output" "$input"
+            "$tools/apksigner" verify --verbose --print-certs "$output"
+            badging=$("$tools/aapt" dump badging "$output")
+            grep -F "package: name='com.kadooberry.app' " <<< "$badging"
+          done
           watch=$("$tools/aapt" dump badging KadooBerry-WearOS.apk)
           grep -F "android.hardware.type.watch" <<< "$watch"
-          badging=$("$tools/aapt" dump badging KadooBerry-Android-Universal.apk)
-          grep -F "package: name='com.kadooberry.app' " <<< "$badging"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android
@@ -255,7 +274,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          files=(KadooBerry-Android-Universal.apk KadooBerry-WearOS.apk
+          files=(KadooBerry-Android-Universal.apk KadooBerry-Android-arm64-v8a.apk KadooBerry-Android-armeabi-v7a.apk KadooBerry-Android-x86_64.apk KadooBerry-WearOS.apk
             KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe
             KadooBerry-Windows-x64-Portable.zip KadooBerry-Linux-amd64.deb
             KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage
@@ -306,7 +325,7 @@ jobs:
           [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$GITHUB_REF_NAME" ]] || exit 0
           sudo apt-get update -qq && sudo apt-get install -y -qq bsdiff || exit 0
           mkdir -p previous deltas
-          for asset in KadooBerry-Android-Universal.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Linux-x86_64.AppImage; do
+          for asset in KadooBerry-Android-Universal.apk KadooBerry-Android-arm64-v8a.apk KadooBerry-Android-armeabi-v7a.apk KadooBerry-Android-x86_64.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Linux-x86_64.AppImage; do
             base="previous/$asset"
             delta="deltas/$asset.from-$previous.kdp.gz"
             if gh release download "$previous" --pattern "$asset" --dir previous &&
@@ -327,7 +346,7 @@ jobs:
         run: |
           shopt -s nullglob
           deltas=(*.kdp.gz)
-          sha256sum KadooBerry-Android-Universal.apk KadooBerry-WearOS.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Windows-x64-Portable.zip KadooBerry-macOS-Universal.dmg KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz "${deltas[@]}" > SHA256SUMS.txt
+          sha256sum KadooBerry-Android-Universal.apk KadooBerry-Android-arm64-v8a.apk KadooBerry-Android-armeabi-v7a.apk KadooBerry-Android-x86_64.apk KadooBerry-WearOS.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Windows-x64-Portable.zip KadooBerry-macOS-Universal.dmg KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz "${deltas[@]}" > SHA256SUMS.txt
           flags=()
           [[ "$GITHUB_REF_NAME" != *-* ]] || flags+=(--prerelease --latest=false)
-          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --generate-notes KadooBerry-Android-Universal.apk KadooBerry-WearOS.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Windows-x64-Portable.zip KadooBerry-macOS-Universal.dmg KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz SHA256SUMS.txt "${deltas[@]}"
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --generate-notes KadooBerry-Android-Universal.apk KadooBerry-Android-arm64-v8a.apk KadooBerry-Android-armeabi-v7a.apk KadooBerry-Android-x86_64.apk KadooBerry-WearOS.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Windows-x64-Portable.zip KadooBerry-macOS-Universal.dmg KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz SHA256SUMS.txt "${deltas[@]}"
