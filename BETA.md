@@ -76,17 +76,21 @@ After a confirmed upload or restore, enable session sync using the checkbox on t
 
 ## TUIC v5
 
-Import a tuic:// link with a UUID and password. Recognized parameters include sni, alpn, congestion_control and udp_relay_mode. Certificate verification stays enabled. TUIC is a single-server transport and is excluded from the chain editor. The app starts the bundled helper only for TUIC, including URL checks. Its authenticated loopback listener closes with the connection. Switching protected transports on Windows requires a disconnect first.
+Import a tuic:// link with a UUID and password. Recognized parameters include sni, alpn, congestion_control and udp_relay_mode. Certificate verification stays enabled. TUIC is a single-server transport and is excluded from the chain editor. The bundled helper runs for TUIC sessions and URL checks, or separately for DNS over QUIC. Its authenticated loopback listener closes with the connection. Switching protected transports on Windows requires a disconnect first.
 
 ## UDP priority
 
 Gaming enables UDP priority. You can also select it in network settings. Reconnect to apply. Linux and Android use SO_PRIORITY on compatible Xray UDP sockets. On Windows an elevated session requests DSCP 40 through a temporary ActiveStore policy for the active engine executable. A companion removes the policy when the app closes its pipe. If permissions or QoS support are missing, the session can continue without prioritization. Networks can ignore priority markings. TCP transports do not become UDP. macOS has no priority toggle.
 
+## Tunnel DNS over QUIC
+
+Enable this option to use AdGuard DNS for tunnel DNS questions. It replaces the resolver selection for this session and is mutually exclusive with DNS over HTTPS. A local helper wraps queries in QUIC with certificate verification for dns.adguard-dns.com. Xray sends the resulting packets to 94.140.14.14 on UDP 853 through the selected tunnel. If UDP is blocked, switch to DoH manually. Existing separate routes for update lookups and initial server resolution are unchanged.
+
 ## Remaining work
 
 This first beta covers part of the v3 roadmap. Features differ by platform.
 
-- Network tools still need per-server packet loss measurement, tunneled DNS over QUIC and end-to-end kill-switch verification. The bundled [Xray implementation](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/app/dns/nameserver.go) supports local QUIC DNS only.
+- Network tools still need per-server packet loss measurement and end-to-end kill-switch verification.
 - Profiles and filters cover some gaming and streaming needs. Streaming playback verification and separate tag metadata are pending. The JSON editor handles a single outbound.
 - Automatic merging across devices and automatic anonymous crash reporting are pending. No new crash collection service is enabled.
 - App battery usage opens Android's estimate. Comprehensive accessibility and monitor testing, guaranteed hardware-backed keys and unattended installation are unfinished. Shortcuts and startup support depend on the OS.

@@ -512,6 +512,7 @@ impl Desktop {
                 next.selected = payload.selected;
                 next.preferences = payload.preferences;
                 // Restoring another device's backup cannot grant LAN access here.
+                next.preferences.vpn_doq = false;
                 next.preferences.udp_priority = false;
                 next.preferences.tun_proxy = false;
                 next.preferences.tun_lan = false;
@@ -701,6 +702,9 @@ impl Desktop {
                 self.commit(next)?;
             }
             Request::Configure { mut preferences } => {
+                if preferences.vpn_doq {
+                    preferences.vpn_doh = false;
+                }
                 if preferences.tun {
                     preferences.vpn_bridge = false;
                 }
@@ -738,6 +742,7 @@ impl Desktop {
                 let restart = previous.tun != preferences.tun
                     || previous.ipv6 != preferences.ipv6
                     || previous.vpn_doh != preferences.vpn_doh
+                    || previous.vpn_doq != preferences.vpn_doq
                     || previous.block_quic != preferences.block_quic
                     || previous.udp_priority != preferences.udp_priority
                     || previous.log_level != preferences.log_level

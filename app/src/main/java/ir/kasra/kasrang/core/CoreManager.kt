@@ -80,8 +80,9 @@ object CoreManager {
 
     fun coreVersion(): String = runCatching { Libv2ray.checkVersionX() }.getOrDefault("unknown")
 
+    @Volatile private var doq: Tuic? = null
     @Volatile private var tuic: Tuic? = null
-    fun isRunning(): Boolean = runCatching { controller?.isRunning == true && tuic?.alive != false }.getOrDefault(false)
+    fun isRunning(): Boolean = runCatching { controller?.isRunning == true && tuic?.alive != false && doq?.alive != false }.getOrDefault(false)
 
     @Synchronized
     private fun ensureEnv(context: Context) {
@@ -131,8 +132,16 @@ object CoreManager {
             ids.map { id -> requireNotNull(all[id]) { "Missing chain server." } }
         }
         val adapter = if (chain.isEmpty()) Tuic.open(context,server) else null
+        var dnsAdapter:Tuic?=null
         try {
-            val config = entrance.addTo(XrayConfig.build(adapter?.server ?: server, settings, mode, chain = chain))
+            var raw=XrayConfig.build(adapter?.server ?: server, settings, mode, chain = chain)
+            if(settings.vpnDoq){
+                val forward=java.net.DatagramSocket(0,java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
+                val local=Tuic.dns(context,server,forward)
+                dnsAdapter=local
+                raw=XrayConfig.withDoq(raw,forward,local.port)
+            }
+            val config = entrance.addTo(raw)
             LogBus.coreLevel = settings.logLevel
             LogBus.add("Starting core (${if (mode == ConnMode.TUN) "TUN" else "local proxy"}) -> ${server.name} [${server.protocol} ${server.address}:${server.port}]")
             val ctrl = Libv2ray.newCoreController(object : CoreCallbackHandler {
@@ -145,6 +154,7 @@ object CoreManager {
             })
             controller = ctrl
             ctrl.startLoop(config, tun?.fd ?: 0)
+            doq = dnsAdapter
             tuic = adapter
             tunnel = entrance
             meter.reset(android.os.SystemClock.elapsedRealtime())
@@ -161,6 +171,7 @@ object CoreManager {
                 }
             }
         } catch (error: Throwable) {
+            dnsAdapter?.close()
             adapter?.close()
             throw error
         }
@@ -224,6 +235,8 @@ object CoreManager {
         controller = null
         tunnel = null
         runCatching { old?.stopLoop() }
+        doq?.close()
+        doq=null
         tuic?.close()
         tuic = null
     }

@@ -225,6 +225,7 @@ pub struct Preferences {
     pub dns_servers: Vec<crate::dns::DnsServer>,
     pub ipv6: bool,
     pub vpn_doh: bool,
+    pub vpn_doq: bool,
     pub block_quic: bool,
     pub udp_priority: bool,
     #[serde(alias = "verbose", deserialize_with = "crate::logs::read_level")]
@@ -285,6 +286,7 @@ impl Default for Preferences {
             dns_servers: crate::dns::defaults(),
             ipv6: true,
             vpn_doh: false,
+            vpn_doq: false,
             block_quic: true,
             udp_priority: false,
             log_level: Default::default(),

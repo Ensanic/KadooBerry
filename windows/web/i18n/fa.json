@@ -1,4 +1,8 @@
 {
+ "DNS over QUIC via AdGuard DNS": "DNS روی QUIC با AdGuard DNS",
+ "Uses AdGuard DNS through your tunnel instead of the selected resolver. Requires UDP support.": "از طریق تونل به‌جای سرویس انتخابی از AdGuard DNS استفاده می‌کند. نیازمند پشتیبانی UDP است.",
+ "DNS over QUIC unavailable.": "DNS روی QUIC در دسترس نیست.",
+ "Transport helper unavailable.": "سرویس اتصال در دسترس نیست.",
  "Prioritize UDP traffic": "اولویت ترافیک UDP",
  "Gaming enables temporary UDP priority. Windows requires administrator access. Networks may ignore priority markings.": "حالت بازی به UDP اولویت موقت می‌دهد. در ویندوز دسترسی مدیر لازم است و ممکن است شبکه اولویت را نادیده بگیرد.",
  "Gaming enables local UDP priority on compatible transports. Reconnect to apply.": "حالت بازی روی اتصال‌های سازگار به ترافیک UDP اولویت می‌دهد. برای اعمال دوباره وصل شوید.",

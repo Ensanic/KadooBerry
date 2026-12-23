@@ -366,6 +366,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(12.dp))
             ToggleRow("Refresh map origin", "Check your public IP directly with Cloudflare while connected. Disabled with Kill Switch or Ultra Low Usage.", s.originCheck) { s.updateOriginCheck(it) }
+            ToggleRow("DNS over QUIC via AdGuard DNS", "Uses AdGuard DNS through your tunnel instead of the selected resolver. Requires UDP support.", s.vpnDoq) { s.updateVpnDoq(it) }
             ToggleRow("DNS over HTTPS", "For tunnel DNS only. Each resolver must support HTTPS at its IP on /dns-query. Reconnect after changing this.", s.vpnDoh) { s.updateVpnDoh(it) }
             ToggleRow("Prioritize UDP traffic","Gaming enables local UDP priority on compatible transports. Reconnect to apply.",s.udpPriority) {
                 s.updateUdpPriority(it)

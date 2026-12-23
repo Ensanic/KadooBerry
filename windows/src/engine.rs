@@ -340,6 +340,45 @@ impl Transport {
             }
             options["address"] = json!(address);
         }
+        options["doqPort"] = json!(0);
+        let (transport, port, secret) = Self::spawn(&options)?;
+        if secret.len() != 64 || !secret.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(error.into());
+        }
+        Ok((
+            transport,
+            json!({"tag":"proxy","protocol":"socks","settings":{
+            "address":"127.0.0.1","port":port,"user":"kb","pass":secret}}),
+        ))
+    }
+    fn dns(config: &mut Value) -> Result<Self, String> {
+        let port = std::net::UdpSocket::bind("127.0.0.1:0")
+            .and_then(|s| s.local_addr())
+            .map_err(|_| "DNS port unavailable.")?
+            .port();
+        let (process, local, kind) = Self::spawn(&json!({"doqPort":port}))?;
+        if kind != "dns" {
+            return Err("DNS over QUIC unavailable.".into());
+        }
+        config["dns"]["servers"] = json!([format!("tcp+local://127.0.0.1:{local}")]);
+        config["inbounds"]
+            .as_array_mut()
+            .ok_or("Missing inbounds.")?
+            .push(json!({
+                "tag":"encrypted-dns","listen":"127.0.0.1","port":port,"protocol":"dokodemo-door",
+                "settings":{"network":"udp","address":"94.140.14.14","port":853}
+            }));
+        config["routing"]["rules"]
+            .as_array_mut()
+            .ok_or("Missing routes.")?
+            .insert(
+                0,
+                json!({"type":"field","inboundTag":["encrypted-dns"],"outboundTag":"proxy"}),
+            );
+        Ok(process)
+    }
+    fn spawn(options: &Value) -> Result<(Self, u16, String), String> {
+        let error = "Transport helper unavailable.";
         let mut cmd = Command::new(transport_exe()?);
         configure_hidden(&mut cmd, false);
         let mut transport = Self(
@@ -363,20 +402,17 @@ impl Transport {
             .map_err(|_| error)?;
         let (port, secret) = response.trim().split_once(' ').ok_or(error)?;
         let port = port.parse::<u16>().map_err(|_| error)?;
-        if port == 0 || secret.len() != 64 || !secret.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if port == 0 {
             return Err(error.into());
         }
-        Ok((
-            transport,
-            json!({"tag":"proxy","protocol":"socks","settings":{
-            "address":"127.0.0.1","port":port,"user":"kb","pass":secret}}),
-        ))
+        Ok((transport, port, secret.to_owned()))
     }
 }
 
 #[derive(Default)]
 pub struct Engine {
     transport: Option<Transport>,
+    doq: Option<Transport>,
     #[cfg(windows)]
     qos: Option<crate::qos::Session>,
     child: Option<Child>,
@@ -425,9 +461,13 @@ impl Engine {
             self.record("Disconnect timer finished".into());
         }
         if self
-            .transport
+            .doq
             .as_mut()
             .is_some_and(|t| t.0.try_wait().ok().flatten().is_some())
+            || self
+                .transport
+                .as_mut()
+                .is_some_and(|t| t.0.try_wait().ok().flatten().is_some())
         {
             if let Some(child) = self.child.as_mut() {
                 let _ = child.kill();
@@ -822,6 +862,11 @@ impl Engine {
                 dns_without_udp(&mut settings["dns"]);
             }
         }
+        let doq = if prefs.vpn_doq && regular_session {
+            Some(Transport::dns(&mut settings)?)
+        } else {
+            None
+        };
         if let Some(tunnel) = &tunnel {
             tunnel.add_to(&mut settings);
         }
@@ -866,6 +911,7 @@ impl Engine {
                 self.record("UDP priority unavailable".into());
             }
         }
+        self.doq = doq;
         self.transport = transport;
         self.child = Some(child);
         self.exe = Some(exe);
@@ -998,6 +1044,7 @@ impl Engine {
         {
             self.qos = None;
         }
+        self.doq = None;
         self.transport = None;
         self.system_proxy = None;
         if let Some(mut child) = self.child.take() {

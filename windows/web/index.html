@@ -377,6 +377,8 @@
             <div class="tools"><label for="url">Test URL</label><input id="url" type="url" required></div>
             <label class="tools switch"><input type="checkbox" id="origin-check">Refresh map origin</label>
             <p class="note">Check your public IP directly with Cloudflare while connected. Disabled with Kill Switch or Ultra Low Usage.</p>
+            <label class="tools switch"><input type="checkbox" id="vpnDoq">DNS over QUIC via AdGuard DNS</label>
+            <p class="note">Uses AdGuard DNS through your tunnel instead of the selected resolver. Requires UDP support.</p>
             <label class="tools switch"><input type="checkbox" id="vpnDoh">DNS over HTTPS</label>
             <p class="note">For tunnel DNS only. Each resolver must support HTTPS at its IP on /dns-query. Reconnect after changing this.</p>
             <label class="tools switch"><input type="checkbox" id="ipv6">Enable IPv6</label>

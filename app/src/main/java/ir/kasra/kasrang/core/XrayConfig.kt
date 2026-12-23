@@ -25,6 +25,25 @@ object XrayConfig {
         return outbound
     }
 
+    internal fun withDoq(raw:String,forward:Int,local:Int):String {
+        val config=JSONObject(raw)
+        config.getJSONObject("dns").put("servers",JSONArray().put("tcp+local://127.0.0.1:$local"))
+        config.getJSONArray("inbounds").put(JSONObject().apply {
+            put("tag","encrypted-dns")
+            put("listen","127.0.0.1")
+            put("port",forward)
+            put("protocol","dokodemo-door")
+            put("settings",JSONObject().put("network","udp").put("address","94.140.14.14").put("port",853))
+        })
+        val routing=config.getJSONObject("routing")
+        val rules=routing.getJSONArray("rules")
+        val updated=JSONArray().put(JSONObject().put("type","field")
+            .put("inboundTag",JSONArray().put("encrypted-dns")).put("outboundTag","proxy"))
+        for(i in 0 until rules.length()) updated.put(rules.get(i))
+        routing.put("rules",updated)
+        return config.toString()
+    }
+
     fun chainCompatible(server: ServerConfig): Boolean = runCatching {
         val out=JSONObject(server.outboundJson)
         val stream=out.optJSONObject("streamSettings")

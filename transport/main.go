@@ -25,7 +25,7 @@ import (
 
 type request struct {
     Address, UUID, Password, SNI, Congestion, Relay string
-    Port uint16
+    Port, DoQPort uint16
     Tun bool
     ALPN []string
 }
@@ -42,6 +42,7 @@ func run() error {
     if err != nil { return err }
     var req request
     if err=json.Unmarshal(line,&req); err!=nil { return err }
+    if req.DoQPort!=0 {return serveDNS(input,req.DoQPort)}
     if req.Address=="" || req.Port==0 || req.Password=="" || req.UUID=="" {return io.ErrUnexpectedEOF}
     if req.SNI=="" { req.SNI = req.Address }
     if req.Congestion=="" {req.Congestion="cubic"}
@@ -91,6 +92,30 @@ func run() error {
         "outbounds":[]object{outbound},"route":object{"final":"exit"},
     })
     if err!=nil{return err}
+    return serve(input,config,port,password)
+}
+
+// Only encrypted packets reach the dedicated Xray UDP inbound. The helper
+// never opens a connection to a public resolver in this mode.
+func serveDNS(input *bufio.Reader,forward uint16) error {
+    listen,err:=net.Listen("tcp4","127.0.0.1:0")
+    if err!=nil{return err}
+    port:=listen.Addr().(*net.TCPAddr).Port
+    listen.Close()
+    cfg,err:=json.Marshal(object{
+        "log":object{"disabled":true},
+        "dns":object{"servers":[]object{{"type":"quic","tag":"encrypted",
+            "server":"127.0.0.1","server_port":forward,
+            "tls":object{"enabled":true,"server_name":"dns.adguard-dns.com"}}},"final":"encrypted"},
+        "inbounds":[]object{{"type":"direct","tag":"questions","listen":"127.0.0.1",
+            "listen_port":port,"network":"tcp","override_address":"127.0.0.1","override_port":53}},
+        "route":object{"rules":[]object{{"inbound":"questions","action":"hijack-dns"}}},
+    })
+    if err!=nil{return err}
+    return serve(input,cfg,port,"dns")
+}
+
+func serve(input *bufio.Reader,config []byte,port int,password string) error {
     root:=include.Context(context.Background())
     options,err:=sj.UnmarshalExtendedContext[option.Options](root,config)
     if err!=nil{return err}

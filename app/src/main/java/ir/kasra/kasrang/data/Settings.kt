@@ -134,6 +134,13 @@ class Settings(context: Context) {
         private set
     var originCheck by mutableStateOf(prefs.getBoolean("originCheck", true))
         private set
+    var vpnDoq by mutableStateOf(prefs.getBoolean("vpnDoq",false))
+        private set
+    fun updateVpnDoq(value:Boolean) {
+        if(value) updateVpnDoh(false)
+        vpnDoq=value
+        prefs.edit().putBoolean("vpnDoq",value).apply()
+    }
     var vpnDoh by mutableStateOf(prefs.getBoolean("vpnDoh", false))
         private set
     var udpPriority by mutableStateOf(prefs.getBoolean("udpPriority",false))
@@ -236,7 +243,7 @@ class Settings(context: Context) {
     fun updatePinnedNotification(v: Boolean) { pinnedNotification = v; prefs.edit().putBoolean("pinnedNotif", v).apply() }
     fun updateEncryptServers(v: Boolean) { encryptServers = v; prefs.edit().putBoolean("encrypt", v).apply() }
     fun updateOriginCheck(v: Boolean) { originCheck = v; prefs.edit().putBoolean("originCheck", v).apply() }
-    fun updateVpnDoh(v: Boolean) { vpnDoh = v; prefs.edit().putBoolean("vpnDoh", v).apply() }
+    fun updateVpnDoh(v: Boolean) { if(v) updateVpnDoq(false); vpnDoh = v; prefs.edit().putBoolean("vpnDoh", v).apply() }
     fun updateBlockQuic(v: Boolean) { blockQuic = v; prefs.edit().putBoolean("blockQuic", v).apply() }
     fun updateIpv6(v: Boolean) { ipv6 = v; prefs.edit().putBoolean("ipv6", v).apply() }
     fun updateLogLevel(v: LogLevel) { logLevel = v; prefs.edit().putString("logLevel", v.id).apply() }

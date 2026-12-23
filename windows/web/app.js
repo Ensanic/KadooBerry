@@ -259,7 +259,7 @@ function render() {
   $("protection-summary").textContent="Kill Switch "+(prefs.killSwitch?"on":"off")+" · Auto Reconnect "+(prefs.autoReconnect?"on":"off");
   $("data-summary").textContent=prefs.ultraLowUsage ? "Ultra Low Usage · Tracking paused" :
     (prefs.autoFailover?"Failover on":"Failover off")+" · "+(prefs.subAutoRefreshHours?"Refresh every "+prefs.subAutoRefreshHours+" h":"Manual refresh");
-  $("dns-summary").textContent="DNS "+prefs.dns+" · "+(prefs.urlTest?"HTTPS through the server":"TCP handshake");
+  $("dns-summary").textContent="DNS "+(prefs.vpnDoq?"AdGuard · DoQ":prefs.dns)+" · "+(prefs.urlTest?"HTTPS through the server":"TCP handshake");
   $("tun-lan-row").hidden=!prefs.tunProxy;
   for(const id of ["tunProxy","tunLan","localLan"]) $(id).checked=!!prefs[id];
   $("save-proxy-port").textContent=isLive() && proxyOn ? "Save port and reconnect" : "Save port";
@@ -276,7 +276,7 @@ function render() {
   $("latency-label").textContent=prefs.urlTest?"URL latency":"TCP latency";
   $("url").value=prefs.pingUrl;
   if(model.status.rulesPresent===true)$("protection-summary").textContent+=" · "+i18n.tr("Firewall rules verified");
-  for(const key of ["ipv6","vpnDoh","blockQuic","udpPriority","autoConnect","login","tray","trayServers","hotkeys","killSwitch","autoReconnect"]) $(key).checked=prefs[key];
+  for(const key of ["ipv6","vpnDoh","vpnDoq","blockQuic","udpPriority","autoConnect","login","tray","trayServers","hotkeys","killSwitch","autoReconnect"]) $(key).checked=prefs[key];
   $("timer").value=prefs.timer;
   $("logLevel").value=prefs.logLevel;
   $("save-port").textContent = isLive() ? "Save and reconnect" : "Save";
@@ -642,6 +642,8 @@ for(const [id,offset] of [["bridge-http",1],["bridge-socks",0]])$(id).onclick=as
   catch{notice("Copy failed");}
 };
 document.querySelectorAll("[data-theme-choice]").forEach(b=>b.onclick=()=>configure({theme:b.dataset.themeChoice}));
+$("vpnDoq").onchange=()=>{if($("vpnDoq").checked)$("vpnDoh").checked=false;};
+$("vpnDoh").onchange=()=>{if($("vpnDoh").checked)$("vpnDoq").checked=false;};
 function updateHttpPort() {
   $("http-port").textContent=$("port").validity.valid
     ? "HTTP uses port "+(Number($("port").value)+1)+". Both modes use the same pair of ports."
@@ -664,7 +666,7 @@ $("port-form").onsubmit=async e=>{
   e.preventDefault();
   if(await configure({dns:$("dns").value.trim(),
     urlTest:$("method").value==="url",pingUrl:$("url").value.trim(),
-    ipv6:$("ipv6").checked,udpPriority:$("udpPriority").checked,vpnDoh:$("vpnDoh").checked,logLevel:$("logLevel").value,blockQuic:$("blockQuic").checked})) {
+    ipv6:$("ipv6").checked,udpPriority:$("udpPriority").checked,vpnDoh:$("vpnDoh").checked,vpnDoq:$("vpnDoq").checked,logLevel:$("logLevel").value,blockQuic:$("blockQuic").checked})) {
     delays.clear();notice("Network settings saved");
   }
 };

@@ -857,7 +857,7 @@ for(const b of document.querySelectorAll("[data-check]"))b.onclick=async()=>{
 }
 let lastConfiguredDns;
 function renderDashboard(){
-  const resolver=[model.preferences.dns,!!model.preferences.vpnDoh].join("/");
+  const resolver=[model.preferences.dns,!!model.preferences.vpnDoq,!!model.preferences.vpnDoh].join("/");
   if(lastConfiguredDns!==undefined && lastConfiguredDns!==resolver &&
      localStorage.getItem("dns-warning")==="1"&&!privacyEnabled())
     notice("Tunnel DNS changed. Review DNS settings.");

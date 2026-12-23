@@ -9,7 +9,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 // The executable is installed by PackageManager. Its stdin stays open until teardown.
-internal class Tuic private constructor(private val process:Process,val server:ServerConfig):Closeable {
+internal class Tuic private constructor(private val process:Process,val server:ServerConfig,val port:Int):Closeable {
     val alive get() = process.isAlive
     override fun close() {
         runCatching { process.outputStream.close() }
@@ -22,7 +22,14 @@ internal class Tuic private constructor(private val process:Process,val server:S
 
         fun open(context:Context, server:ServerConfig):Tuic? {
             if (!matches(server)) return null
-            val options = JSONObject(server.outboundJson).getJSONObject("settings")
+            val options = JSONObject(server.outboundJson).getJSONObject("settings").put("doqPort",0)
+            return launch(context,server,options,false)
+        }
+
+        fun dns(context:Context,server:ServerConfig,forward:Int):Tuic =
+            launch(context,server,JSONObject().put("doqPort",forward),true)
+
+        private fun launch(context:Context,server:ServerConfig,options:JSONObject,dns:Boolean):Tuic {
             val binary = File(context.applicationInfo.nativeLibraryDir,"libkbtransport.so")
             val process = ProcessBuilder(binary.absolutePath).redirectError(File("/dev/null")).start()
             try {
@@ -42,13 +49,18 @@ internal class Tuic private constructor(private val process:Process,val server:S
                 }
                 val parts=line.toString().split(' ')
                 val port=parts.first().toInt()
-                check(port in 1..65535 && parts.size==2 && parts[1].matches(Regex("[a-f0-9]{64}")))
+                check(port in 1..65535 && parts.size==2)
+                if (dns) {
+                    check(parts[1]=="dns")
+                    return Tuic(process,server,port)
+                }
+                check(parts[1].matches(Regex("[a-f0-9]{64}")))
                 val local=JSONObject().put("protocol","socks").put("settings",JSONObject()
                     .put("address","127.0.0.1").put("port",port).put("user","kb").put("pass",parts[1]))
-                return Tuic(process,server.copy(outboundJson=local.toString()))
+                return Tuic(process,server.copy(outboundJson=local.toString()),port)
             } catch(e:Exception) {
                 process.destroyForcibly()
-                throw IOException("TUIC transport unavailable.")
+                throw IOException(if(dns) "DNS over QUIC unavailable." else "TUIC transport unavailable.")
             }
         }
     }
