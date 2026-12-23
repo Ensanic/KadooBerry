@@ -74,7 +74,7 @@ object XrayConfig {
                 .put("settings", JSONObject()))
 
         val rules = JSONArray()
-        if (direct.isNotEmpty() || domains) {
+        if (direct.isNotEmpty() || domains || settings.vpnDoh) {
             // Keep resolver traffic out of recursive hostname lookups. A user
             // bypass also takes precedence over the tunnel's UDP/443 block.
             rules.put(JSONObject().apply {
@@ -157,7 +157,12 @@ object XrayConfig {
                 }
             })
         }
-        if (ServerTools.isProxy(server)) dnsWithoutUdp(root.getJSONObject("dns"))
+        if (settings.vpnDoh) {
+            root.getJSONObject("dns").put("servers", JSONArray(dns.map { ip ->
+                val host = if (':' in ip) "[$ip]" else ip
+                "https://$host/dns-query"
+            }))
+        } else if (ServerTools.isProxy(server)) dnsWithoutUdp(root.getJSONObject("dns"))
         return root.toString()
     }
 

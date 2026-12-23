@@ -13,6 +13,35 @@ internal object Automation {
     fun start(app: KasraApp, scope: CoroutineScope) {
         val prefs=app.getSharedPreferences("automation",0)
         val manager=app.getSystemService(ConnectivityManager::class.java)
+        // Keep probes independent of the daily timer and never start a second
+        // profile alongside a live, paused or protected connection.
+        scope.launch(Dispatchers.Main.immediate) {
+            var index = 0
+            while (isActive) {
+                delay(15 * 60_000L)
+                val state = app.state
+                if (!prefs.getBoolean("probe", false) || app.privacy || state.settings.appLock ||
+                    state.settings.ultraLowUsage || state.settings.favorites.isEmpty() ||
+                    ConnectionController.session.phase != Phase.Idle ||
+                    state.servers.any { it.pinging }) continue
+                val favorites = state.servers.filter { it.id in state.settings.favorites }
+                if (favorites.isEmpty()) continue
+                val server = favorites[index % favorites.size]
+                index = (index + 1) % favorites.size
+                server.pinging = true
+                try {
+                    val delayMs = try {
+                        CoreManager.ping(app, server, state.settings).takeIf { it >= 0 }
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { null }
+                    if (state.servers.any { it === server }) {
+                        server.pingMs = delayMs
+                        server.pingError = delayMs == null
+                        state.features.recordPing(server.id, delayMs)
+                    }
+                } finally { server.pinging = false }
+            }
+        }
         scope.launch(Dispatchers.Main.immediate) {
             var previous = ""
             var minute = ""

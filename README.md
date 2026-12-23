@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="BETA.md"><strong>3.0 Beta 1 and known limitations</strong></a> ·
   <a href="README.fa.md" lang="fa" dir="rtl"><strong>راهنمای فارسی</strong></a> ·
   <a href="https://github.com/Kasra-Borjloo/KadooBerry/releases/latest"><strong>Latest release</strong></a> ·
   <a href="https://kasra-borjloo.github.io/KadooBerry/#install">Installation guide</a> ·

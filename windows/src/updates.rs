@@ -100,11 +100,41 @@ fn newer_stable(next: [u32; 3], current: &str) -> Option<bool> {
 }
 
 fn parse_release(body: &Value) -> Result<Update, String> {
+    read_release(body, false)
+}
+
+fn beta_version(tag: &str) -> Option<([u32; 3], u32)> {
+    let (base, n) = tag.split_once("-beta.")?;
+    if n.starts_with('0') || n.len() > 8 || !n.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Some((version(base)?, n.parse().ok()?))
+}
+
+fn latest_beta(list: &Value) -> Result<Update, String> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|release| read_release(release, true).ok())
+        .filter(|release| release.digest.is_some())
+        .max_by_key(|r| beta_version(&r.latest_version))
+        .ok_or_else(|| "No verified beta found. Check your connection and try again.".into())
+}
+
+fn read_release(body: &Value, beta: bool) -> Result<Update, String> {
     let invalid = "Invalid GitHub release.";
     let tag = body["tag_name"].as_str().ok_or(invalid)?;
     let latest = tag.strip_prefix('v').ok_or(invalid)?;
-    let next = version(latest).ok_or(invalid)?;
-    if body["draft"] == true || body["prerelease"] == true {
+    let available = if beta {
+        let (base, n) = beta_version(latest).ok_or(invalid)?;
+        match beta_version(CURRENT) {
+            Some(installed) => (base, n) > installed,
+            None => base > version(CURRENT).ok_or(invalid)?,
+        }
+    } else {
+        newer_stable(version(latest).ok_or(invalid)?, CURRENT).ok_or(invalid)?
+    };
+    if body["draft"] == true || (body["prerelease"] == true) != beta {
         return Err(invalid.into());
     }
     let name = package();
@@ -120,7 +150,7 @@ fn parse_release(body: &Value) -> Result<Update, String> {
     Ok(Update {
         current_version: CURRENT,
         latest_version: latest.to_owned(),
-        update_available: newer_stable(next, CURRENT).ok_or(invalid)?,
+        update_available: available,
         release_url: format!("{RELEASES}/tag/{tag}"),
         notes: body["body"]
             .as_str()
@@ -175,16 +205,20 @@ fn metadata_cache() -> &'static Mutex<Option<(Instant, Update)>> {
     LAST_UPDATE.get_or_init(|| Mutex::new(None))
 }
 
-pub fn check(route: Option<&Tunnel>) -> Result<Update, String> {
-    let response = get(
-        route,
-        "https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases/latest",
-        15,
-    )?;
-    let update = parse_release(
-        &serde_json::from_reader(response.take(2_000_000))
-            .map_err(|_| "Could not read release metadata.")?,
-    )?;
+pub fn check(route: Option<&Tunnel>, beta: bool) -> Result<Update, String> {
+    let url = if beta {
+        "https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases?per_page=20"
+    } else {
+        "https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases/latest"
+    };
+    let response = get(route, url, 15)?;
+    let body = serde_json::from_reader(response.take(2_000_000))
+        .map_err(|_| "Could not read release metadata.")?;
+    let update = if beta {
+        latest_beta(&body)?
+    } else {
+        parse_release(&body)?
+    };
     if let Ok(mut entry) = metadata_cache().lock() {
         *entry = Some((Instant::now(), update.clone()));
     }
@@ -277,7 +311,7 @@ fn download(
     });
     let update = match saved {
         Some(info) => info,
-        None => check(route)?,
+        None => check(route, beta_version(&requested).is_some())?,
     };
     if !update.update_available || update.latest_version != requested {
         return Err("The release changed. Check for updates again.".into());
@@ -563,6 +597,24 @@ mod tests {
         assert_eq!(newer_stable([2, 1, 0], "3.0.0-beta.1"), Some(false));
         assert_eq!(newer_stable([3, 0, 0], "3.0.0-beta.1"), Some(true));
         assert_eq!(newer_stable([3, 0, 0], "3.0.0"), Some(false));
+    }
+
+    #[test]
+    fn manual_beta_ignores_drafts_missing_assets_and_stable() {
+        let beta = |n| {
+            json!({"tag_name":format!("v3.0.0-beta.{n}"), "prerelease":true,
+            "assets":[{"name":package(),"digest":format!("sha256:{}", "b".repeat(64))}]})
+        };
+        let mut draft = beta(11);
+        draft["draft"] = json!(true);
+        let mut empty = beta(12);
+        empty["assets"] = json!([]);
+        let mut stable = beta(13);
+        stable["prerelease"] = json!(false);
+        let list = json!([beta(2), beta(10), draft, empty, stable]);
+        assert_eq!(latest_beta(&list).unwrap().latest_version, "3.0.0-beta.10");
+        assert!(parse_release(&beta(10)).is_err());
+        assert!(beta_version("3.0.0-beta.1/../../x").is_none());
     }
 
     #[test]

@@ -36,6 +36,14 @@ class KasraApp : Application() {
         privacy = getSharedPreferences("dashboard", 0).getBoolean("privacy", false)
         ir.kasra.kasrang.core.LogBus.pause(getSharedPreferences("dashboard", 0).getBoolean("noHistory", false))
         state = AppState(this)
+        appScope.launch(Dispatchers.IO) {
+            val cutoff = System.currentTimeMillis() - 48 * 3_600_000L
+            java.io.File(cacheDir, "updates").listFiles()?.forEach { file ->
+                if (file.isFile && file.lastModified() in 1L..cutoff &&
+                    (file.name == ir.kasra.kasrang.core.ServerTools.APK ||
+                        file.name.matches(Regex("(download-[0-9]+[.]apk|delta-[0-9]+[.]gz)")))) file.delete()
+            }
+        }
         ir.kasra.kasrang.service.Peer.start(this)
         ir.kasra.kasrang.core.Automation.start(this,appScope)
         Language.load(this, state.settings.language)

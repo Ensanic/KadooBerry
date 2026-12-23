@@ -14,6 +14,8 @@ html.loading body {visibility:hidden}
 :lang(fa) :is(h1,h2,h3,.brand) {line-height:1.45}
 .logo .persian, :root:lang(fa) .logo .latin {display:none}
 :root:lang(fa) .logo .persian {display:inline}
+:root[data-logo="fa"] .logo .latin, :root[data-logo="en"] .logo .persian {display:none}
+:root[data-logo="fa"] .logo .persian, :root[data-logo="en"] .logo .latin {display:inline}
 :lang(fa) small {font-size:12.5px}
 
 /* Names, addresses and readings keep their own direction and still line up with the page. */

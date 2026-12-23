@@ -247,21 +247,27 @@ object ServerTools {
             lMaj != cMaj -> lMaj > cMaj
             lMin != cMin -> lMin > cMin
             lPat != cPat -> lPat > cPat
-            else -> "-beta." in current && "-" !in latest
+            "-beta." !in current -> false
+            "-" !in latest -> true
+            else -> (latest.substringAfter("-beta.").toIntOrNull() ?: 0) >
+                (current.substringAfter("-beta.").toIntOrNull() ?: 0)
         }
     }
 
     suspend fun checkUpdate(
         context: Context,
         currentVersion: String,
+        beta: Boolean = false,
     ): UpdateInfo = withContext(Dispatchers.IO) {
-        val conn = updateConnection(context, URL("https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases/latest"))
+        val suffix = if (beta) "?per_page=20" else "/latest"
+        val conn = updateConnection(context, URL("https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases$suffix"))
         conn.connectTimeout = 10000
         conn.readTimeout = 10000
         conn.setRequestProperty("User-Agent", "KadooBerry/$currentVersion (Android)")
         try {
             val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            parseRelease(JSONObject(body), currentVersion)
+            if (beta) parseBetas(JSONArray(body), currentVersion)
+            else parseRelease(JSONObject(body), currentVersion)
         } finally {
             conn.disconnect()
         }
@@ -285,10 +291,23 @@ object ServerTools {
     const val RELEASES = "https://github.com/Kasra-Borjloo/KadooBerry/releases"
     const val APK = "KadooBerry-Android-Universal.apk"
 
-    internal fun parseRelease(root: JSONObject, current: String): UpdateInfo {
+    internal fun parseBetas(list: JSONArray, current: String): UpdateInfo {
+        var newest: UpdateInfo? = null
+        for (i in 0 until list.length()) {
+            val root = list.optJSONObject(i) ?: continue
+            val item = runCatching { parseRelease(root, current, beta = true) }.getOrNull() ?: continue
+            val previous = newest
+            if (item.apkDigest != null && (previous == null || isNewer(item.latestVersion, previous.latestVersion)))
+                newest = item
+        }
+        return requireNotNull(newest)
+    }
+
+    internal fun parseRelease(root: JSONObject, current: String, beta: Boolean = false): UpdateInfo {
         val tag = root.getString("tag_name")
-        require(tag.matches(Regex("v[0-9]+[.][0-9]+[.][0-9]+")))
-        require(!root.optBoolean("draft") && !root.optBoolean("prerelease"))
+        val suffix = if (beta) "-beta[.][1-9][0-9]{0,7}" else ""
+        require(tag.matches(Regex("v[0-9]{1,8}[.][0-9]{1,8}[.][0-9]{1,8}$suffix")))
+        require(!root.optBoolean("draft") && root.optBoolean("prerelease") == beta)
         val latest = tag.removePrefix("v")
         val assets = root.optJSONArray("assets")
         fun digest(name: String) = (0 until (assets?.length() ?: 0)).firstNotNullOfOrNull { i ->

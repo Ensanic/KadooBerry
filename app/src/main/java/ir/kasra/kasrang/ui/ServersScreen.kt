@@ -105,7 +105,7 @@ fun ServersScreen(
         if (server.pinging || state.settings.ultraLowUsage) return
         server.pinging = true
         try {
-            server.pingMs = CoreManager.ping(context, server, state.settings)
+            server.pingMs = CoreManager.ping(context, server, state.settings).also { check(it >= 0) { "Timeout" } }
             server.pingError = false
             state.features.recordPing(server.id, server.pingMs)
         } catch (e: CancellationException) {
@@ -209,7 +209,7 @@ fun ServersScreen(
             }
             items(subscriptions.filter { it.usage != null && (filter == null || it.name == filter) },
                 key = { "usage:${it.name}" }) { sub ->
-                sub.usage?.let { SubscriptionCard(sub.name, it) { group = sub.name; starred = false } }
+                sub.usage?.let { SubscriptionCard(sub.name, it, sub.fetchedAt) { group = sub.name; starred = false } }
             }
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),

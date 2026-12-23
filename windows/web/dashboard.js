@@ -280,11 +280,22 @@ async function lanPanel(){
 }
 const DAY=86400000;
 /** What to show for a subscription: remaining traffic, expiry, and how urgent it is. */
+function remainingTime(ms) {
+  const minutes=Math.floor(ms/60000);
+  if(ms>=DAY)return Math.floor(ms/DAY)+"d "+Math.floor(minutes/60)%24+"h left";
+  if(minutes>=60)return Math.floor(minutes/60)+"h "+minutes%60+"m left";
+  if(minutes>0)return minutes+"m left";
+  return "Less than a minute left";
+}
+function feedDate(ms) {
+  return new Date(ms).toLocaleString(i18n.lang==="fa"?"fa-IR-u-ca-persian":undefined,
+    {year:"numeric",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
+}
 function feedState(name){
   const usage=model.usage?.[name];
   if(!usage)return null;
   const {usedBytes,totalBytes,expiresAtMs}=usage, left=Math.max(0,totalBytes-usedBytes);
-  const until=expiresAtMs-Date.now(), days=Math.ceil(until/DAY);
+  const until=expiresAtMs-Date.now(), synced=model.subscriptionFetchedAt?.[name];
   const spent=totalBytes>0&&!left, expired=expiresAtMs>0&&until<=0;
   const low=totalBytes>0&&usedBytes>=totalBytes*.9, soon=expiresAtMs>0&&until<=3*DAY;
   const date=expiresAtMs?new Date(expiresAtMs).toLocaleDateString(i18n.lang==="fa"?"fa-IR-u-ca-persian":undefined,{year:"numeric",month:"short",day:"numeric"}):"";
@@ -292,8 +303,8 @@ function feedState(name){
     name, urgent:spent||expired, warn:low||soon,
     percent:totalBytes?Math.min(100,Math.floor(usedBytes*100/totalBytes)):null,
     traffic:!totalBytes?bytes(usedBytes)+" used · No traffic limit":spent?"No traffic left":bytes(left)+" left of "+bytes(totalBytes),
-    expiry:!expiresAtMs?"No expiry date":expired?"Expired on "+date:
-      until<=DAY?"Expires within 24 hours":days<=30?"Expires in "+days+" days":"Expires on "+date,
+    expiry:!expiresAtMs?"No expiry date":expired?"Expired on "+date:remainingTime(until),
+    expiresAtMs, synced,
     alerts:[expired||soon?"expiry":"",spent||low?"traffic":""].filter(Boolean)
   };
 }
@@ -311,6 +322,10 @@ function feedCard(state){
     card.append(bar);
   }
   card.append(node("small","",state.traffic));
+  const details=node("small","feed-times");
+  if(state.expiresAtMs)details.append(node("span","","Expiry · "+feedDate(state.expiresAtMs)));
+  details.append(node("span","",state.synced?"Last sync · "+feedDate(state.synced):"Last sync unknown"));
+  card.append(details);
   return card;
 }
 function renderFeeds(filter){
@@ -331,6 +346,25 @@ function renderFeedWarning(){
   banner.replaceChildren(icon("clock"),label,icon("arrow"));
   banner.onclick=()=>{ go("servers");$("group-filter").value=states.length>1?"":worst.name;listServers(); };
 }
+
+// Only update visible clocks. Keep the keyboard focus and scroll position of the server list.
+function refreshFeedClock(){
+  if(!model || document.hidden || !model.subscriptions.length)return;
+  if(page==="servers"){
+    for(const card of $("feeds").children){
+      const state=feedState(card.querySelector("b").textContent);
+      if(!state)continue;
+      const label=card.querySelector(".feed-expiry");
+      if(label.textContent!==i18n.tr(state.expiry))label.textContent=state.expiry;
+      card.classList.toggle("urgent",state.urgent);
+      card.classList.toggle("warn",state.warn&&!state.urgent);
+    }
+  }
+  if(page==="home")renderFeedWarning();
+}
+setInterval(refreshFeedClock,15000);
+document.addEventListener("visibilitychange",refreshFeedClock);
+addEventListener("focus",refreshFeedClock);
 
 // Dates follow the calendar of the language.
 addEventListener("languagechanged",()=>{ if(model){renderFeeds($("group-filter").value);renderFeedWarning();} });
@@ -433,17 +467,18 @@ async function installUpdate(release){
   finally {off?.();installing=false;showUpdateNotice();}
 }
 
-async function checkUpdates(){
-  const area=panel("Check for updates","Checking GitHub Releases…");
+async function checkUpdates(beta=false){
+  const area=panel(beta?"Check beta separately":"Check for updates","Checking GitHub Releases…");
   try{
-    const r=await invoke("check_update");
+    const r=await invoke("check_update",{beta});
     area.replaceChildren(node("b","",r.updateAvailable?"Version "+r.latestVersion+" is available":"Up to date · "+r.currentVersion));
+    if(beta)area.append(node("p","note","Test release. Back up before installing. Automatic checks stay on stable."));
     if(r.updateAvailable && r.canInstall) {
       area.append(action("Update",()=>installUpdate(r),"primary"));
     }
     if(r.notes){const notes=verbatim(renderMarkdown(r.notes));notes.dir="auto";area.append(notes);};
     if(r.releaseUrl)area.append(action("Copy release URL",async()=>{await navigator.clipboard.writeText(r.releaseUrl);$("sheet").close();notice("Release URL copied");}));
-  }catch{area.replaceChildren(node("p","","Couldn’t read GitHub Releases. Check your connection and repository access."));}
+  }catch{area.replaceChildren(node("p","",beta?"No verified beta found. Check your connection and try again.":"Couldn’t read GitHub Releases. Check your connection and repository access."));}
 }
 
 // The address others see. Looked up once for each connection, never in Ultra Low Usage.
@@ -757,7 +792,7 @@ function setupDashboard(){
     try{await invoke("toggle_mini_window");}finally{$("mini").disabled=false;}
   };
   for(const [id,fn] of Object.entries({profiles,mini,"ip-refresh":lookUpAddress,"leak-test":leakTest,lan:lanPanel,
-    simulate:simulator,updates:checkUpdates,backup:()=>backupDialog(false),restore:()=>backupDialog(true)}))
+    simulate:simulator,updates:()=>checkUpdates(false),"beta-updates":()=>checkUpdates(true),backup:()=>backupDialog(false),restore:()=>backupDialog(true)}))
     $(id).onclick=()=>Promise.resolve().then(fn).catch(message);
   for(const key of ["ultraLowUsage","autoFailover","systemProxy"])$(key).onchange=()=>configure({[key]:$(key).checked});
   $("subAutoRefreshHours").onchange=()=>configure({subAutoRefreshHours:Number($("subAutoRefreshHours").value)});

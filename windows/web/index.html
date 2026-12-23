@@ -344,6 +344,8 @@
             <div class="tools"><label for="dns">DNS server inside the VPN</label><input id="dns" required></div>
             <div class="tools"><label for="method">Latency test</label><select id="method"><option value="tcp">TCP connection</option><option value="url">URL through server</option></select></div>
             <div class="tools"><label for="url">Test URL</label><input id="url" type="url" required></div>
+            <label class="tools switch"><input type="checkbox" id="vpnDoh">DNS over HTTPS</label>
+            <p class="note">For tunnel DNS only. Each resolver must support HTTPS at its IP on /dns-query. Reconnect after changing this.</p>
             <label class="tools switch"><input type="checkbox" id="ipv6">Enable IPv6</label>
             <label class="tools switch"><input type="checkbox" id="blockQuic">Block QUIC on UDP port 443</label>
             <label class="tools switch"><input type="checkbox" id="noHistory">Pause activity history</label>
@@ -418,6 +420,7 @@
             <p class="note" id="core-version" hidden></p>
             <button class="secondary" id="replay-guide">Replay guide</button>
             <button class="secondary" id="updates">Check for updates</button>
+            <button class="plain" id="beta-updates">Check beta separately</button>
           </div>
         </div>
       </section>

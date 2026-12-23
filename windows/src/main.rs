@@ -495,6 +495,7 @@ impl Desktop {
                 next.subscriptions = payload.subscriptions;
                 next.subscription_history.clear();
                 next.usage.clear();
+                next.subscription_fetched_at.clear();
                 next.servers = payload.servers;
                 next.selected = payload.selected;
                 next.preferences = payload.preferences;
@@ -622,6 +623,7 @@ impl Desktop {
                     .remove(&group)
                     .ok_or("Unknown subscription.")?;
                 next.usage.remove(&group);
+                next.subscription_fetched_at.remove(&group);
                 next.subscription_history.remove(&group);
                 next.servers.retain(|s| s.group != group);
                 if next.current().is_err() {
@@ -688,6 +690,7 @@ impl Desktop {
                 dns::clean(&mut preferences.dns_servers);
                 let restart = previous.tun != preferences.tun
                     || previous.ipv6 != preferences.ipv6
+                    || previous.vpn_doh != preferences.vpn_doh
                     || previous.block_quic != preferences.block_quic
                     || previous.log_level != preferences.log_level
                     || previous.vpn_dns() != preferences.vpn_dns()
@@ -732,6 +735,7 @@ impl Desktop {
                     .collect::<Vec<_>>())
             }).collect::<std::collections::BTreeMap<_, _>>(),
             "usage":profile.usage,
+            "subscriptionFetchedAt":profile.subscription_fetched_at,
             "servers":servers, "selected":profile.selected, "preferences":profile.preferences,
             "discord":profile.discord, "dns":dns,
             "status":status, "added":added, "revision":self.revision,
@@ -1053,10 +1057,10 @@ fn export_backup(password: String, state: State<'_, Shared>) -> Result<String, S
 }
 
 #[tauri::command]
-async fn check_update(state: State<'_, Shared>) -> Result<Value, String> {
+async fn check_update(state: State<'_, Shared>, beta: Option<bool>) -> Result<Value, String> {
     let route = updates::direct_route(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        updates::check(route.as_ref()).map(|info| json!(info))
+        updates::check(route.as_ref(), beta.unwrap_or(false)).map(|info| json!(info))
     })
     .await
     .map_err(|e| e.to_string())?

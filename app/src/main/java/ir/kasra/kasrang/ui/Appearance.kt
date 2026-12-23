@@ -22,6 +22,12 @@ internal class Appearance(context: Context) {
         private set
     var scale by mutableIntStateOf(prefs.getInt("scale",100))
         private set
+    var logo by mutableIntStateOf(prefs.getInt("logo",0).coerceIn(0,2))
+        private set
+    fun changeLogo(index: Int) {
+        logo = index
+        prefs.edit().putInt("logo", index).apply()
+    }
     var simple by mutableStateOf(prefs.getBoolean("simple",false))
         private set
     fun save(color:String = accent, angle:Int = hue, size:Int = scale, basic:Boolean = simple) {
@@ -64,7 +70,9 @@ internal val LocalAppearance = staticCompositionLocalOf<Appearance> { error("Mis
         val values=style.tokens.getJSONArray("textScale")
         val sizes=List(values.length()){values.getInt(it)}
         SegmentedControl(sizes.map{"$it%"},sizes.indexOf(style.scale).coerceAtLeast(0)) {style.save(size=sizes[it])}
+        Hint("In-app logo")
+        SegmentedControl(listOf("Automatic", "K", "ک"),style.logo) { style.changeLogo(it) }
         ToggleRow("Simple mode","Keep Home, Servers and Settings in navigation.",style.simple) { style.save(basic=it) }
-        ActionButton("Reset to default") {style.save("Berry",260,100,false)}
+        ActionButton("Reset to default") {style.changeLogo(0); style.save("Berry",260,100,false)}
     }
 }

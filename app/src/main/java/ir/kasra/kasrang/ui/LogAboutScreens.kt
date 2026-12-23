@@ -143,12 +143,27 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
     }
     val state = (context.applicationContext as ir.kasra.kasrang.KasraApp).state
     var update by remember { mutableStateOf<ir.kasra.kasrang.core.UpdateInfo?>(null) }
+    fun checkChannel(beta: Boolean) {
+        if (checking) return
+        checking = true
+        scope.launch {
+            try {
+                update = ir.kasra.kasrang.core.ServerTools.checkUpdate(
+                    context, ir.kasra.kasrang.BuildConfig.VERSION_NAME, beta)
+            } catch (_: Exception) {
+                onMessage(if (beta) "No verified beta found. Check your connection and try again."
+                    else "Could not read GitHub Releases. Check connection and repository access.")
+            } finally { checking = false }
+        }
+    }
     update?.let { info ->
         ToolDialog(if (info.updateAvailable) "Version ${info.latestVersion} available" else "Up to date", { update = null }) {
             Hint("Installed version ${info.currentVersion}")
+            if ("-beta." in info.latestVersion) Hint("Test release. Back up before installing. Automatic checks stay on stable.")
             if (info.notes.isNotBlank()) ReleaseNotes(info.notes)
             if (info.updateAvailable && info.apkDigest != null) {
                 ActionButton(if (downloading) "Downloading…" else "Update", primary = true, enabled = !downloading) {
+                    update = null
                     install(info)
                 }
             }
@@ -195,17 +210,11 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
                         if (checking) "Checking…" else t("check_update"), Modifier.fillMaxWidth(),
                         Icons.Filled.Refresh, enabled = !checking,
                     ) {
-                        if (!checking) {
-                            checking = true
-                            scope.launch {
-                                try {
-                                    update = ir.kasra.kasrang.core.ServerTools.checkUpdate(
-                                        context, ir.kasra.kasrang.BuildConfig.VERSION_NAME)
-                                } catch (_: Exception) {
-                                    onMessage("Could not read GitHub Releases. Check connection and repository access.")
-                                } finally { checking = false }
-                            }
-                        }
+                        checkChannel(false)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    ActionButton("Check beta separately", Modifier.fillMaxWidth(), enabled = !checking) {
+                        checkChannel(true)
                     }
                 }
             }

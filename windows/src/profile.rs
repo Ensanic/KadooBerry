@@ -224,6 +224,7 @@ pub struct Preferences {
     pub dns: String,
     pub dns_servers: Vec<crate::dns::DnsServer>,
     pub ipv6: bool,
+    pub vpn_doh: bool,
     pub block_quic: bool,
     #[serde(alias = "verbose", deserialize_with = "crate::logs::read_level")]
     pub log_level: crate::logs::Level,
@@ -281,6 +282,7 @@ impl Default for Preferences {
             dns: "1.1.1.1".into(),
             dns_servers: crate::dns::defaults(),
             ipv6: true,
+            vpn_doh: false,
             block_quic: true,
             log_level: Default::default(),
             auto_connect: false,
@@ -641,6 +643,7 @@ pub struct Profile {
     pub subscriptions: BTreeMap<String, String>,
     pub subscription_history: BTreeMap<String, Vec<crate::subscriptions::Revision>>,
     pub usage: BTreeMap<String, crate::subscriptions::Usage>,
+    pub subscription_fetched_at: BTreeMap<String, u64>,
     pub servers: Vec<Server>,
     pub selected: Option<String>,
     pub preferences: Preferences,

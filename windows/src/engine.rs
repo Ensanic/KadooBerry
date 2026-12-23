@@ -201,7 +201,20 @@ fn config(
             {"tag":"dns-out","protocol":"dns"},{"tag":"block","protocol":"blackhole"}],
         "routing":{"domainStrategy":if destinations.is_empty() {"IPIfNonMatch"} else {"IPOnDemand"},"rules":routes}
     });
-    if server.is_proxy() {
+    if prefs.vpn_doh {
+        let resolvers: Vec<_> = prefs
+            .vpn_dns()
+            .iter()
+            .map(|ip| {
+                if ip.contains(':') {
+                    format!("https://[{ip}]/dns-query")
+                } else {
+                    format!("https://{ip}/dns-query")
+                }
+            })
+            .collect();
+        cfg["dns"]["servers"] = json!(resolvers);
+    } else if server.is_proxy() {
         dns_without_udp(&mut cfg["dns"]);
     }
     if !addresses.is_empty() {
@@ -987,6 +1000,23 @@ mod tests {
     }
 
     #[test]
+    fn encrypted_resolvers_do_not_add_plain_fallbacks() {
+        let server = crate::profile::parse("http://example.invalid:8080")
+            .unwrap()
+            .remove(0);
+        let prefs = Preferences {
+            vpn_doh: true,
+            dns: "2001:db8::1".into(),
+            ..Default::default()
+        };
+        let settings = config(&server, &prefs, None, &["192.0.2.1".parse().unwrap()]);
+        assert_eq!(
+            settings["dns"]["servers"],
+            json!(["https://[2001:db8::1]/dns-query"])
+        );
+    }
+
+    #[test]
     fn proxies_resolve_names_without_udp() {
         let dns = |link: &str, dns: &str| {
             let server = crate::profile::parse(link).unwrap().remove(0);
@@ -1174,6 +1204,7 @@ mod integration {
         let mut full = Preferences {
             tun: true,
             tun_proxy: true,
+            vpn_doh: true,
             log_level: Level::Debug,
             ..Default::default()
         };
@@ -1191,6 +1222,7 @@ mod integration {
                 let mut child = Command::new(&exe)
                     .env("XRAY_LOCATION_ASSET", &dir)
                     .args(["run", "-test", "-format", "json", "-c", "stdin:"])
+                    .stderr(Stdio::piped())
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .spawn()
@@ -1201,8 +1233,11 @@ mod integration {
                 let output = child.wait_with_output().unwrap();
                 assert!(
                     output.status.success(),
-                    "{link}: {}",
-                    String::from_utf8_lossy(&output.stdout)
+                    "{link} (DoH={}, status={}): {} {}",
+                    prefs.vpn_doh,
+                    output.status,
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
                 );
             }
         }

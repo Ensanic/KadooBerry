@@ -174,6 +174,7 @@ internal fun ScheduleOptions() {
     ActionButton("Connection schedule") { dialog=true }
     if (!dialog) return
     ToolDialog("Connection schedule",{dialog=false}) {
+        var probe by remember { mutableStateOf(prefs.getBoolean("probe",false)) }
         var wifi by remember { mutableStateOf(prefs.getBoolean("wifi",false)) }
         var mobile by remember { mutableStateOf(prefs.getBoolean("mobile",false)) }
         var daily by remember { mutableStateOf(prefs.getBoolean("daily",false)) }
@@ -182,6 +183,7 @@ internal fun ScheduleOptions() {
         Hint("Runs while KadooBerry is open. Android may delay it in the background. Grant VPN permission first. App lock pauses automation.")
         ToggleRow("Wi-Fi","Connect when this network becomes active.",wifi){wifi=it}
         ToggleRow("Mobile data","Connect when this network becomes active.",mobile){mobile=it}
+        ToggleRow("Check favorite servers","Test one favorite every 15 minutes while disconnected. Paused in Ultra Low Usage.",probe){probe=it}
         ToggleRow("Daily schedule","Uses local time. Traffic may go directly after disconnecting.",daily){daily=it}
         if (daily) {
             Hint("Connect at")
@@ -192,7 +194,7 @@ internal fun ScheduleOptions() {
         val valid=!daily || (Automation.valid(start) && Automation.valid(end) && start!=end)
         if (!valid) Hint("Use two different times in 24-hour format.",LocalPalette.current.danger)
         ActionButton("Save",enabled=valid,primary=true){
-            prefs.edit().putBoolean("wifi",wifi).putBoolean("mobile",mobile).putBoolean("daily",daily)
+            prefs.edit().putBoolean("probe",probe).putBoolean("wifi",wifi).putBoolean("mobile",mobile).putBoolean("daily",daily)
                 .putString("start",start).putString("end",end).apply()
             dialog=false
         }

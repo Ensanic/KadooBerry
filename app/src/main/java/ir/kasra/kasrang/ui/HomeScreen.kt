@@ -312,7 +312,8 @@ internal fun BrandMark(height: Dp = 28.dp, animate: Boolean = false) {
         }
     }
     val p = LocalPalette.current
-    val mark = if (Language.persian) PersianMark else LatinMark
+    val logo = LocalAppearance.current.logo
+    val mark = if (logo == 2 || (logo == 0 && Language.persian)) PersianMark else LatinMark
     Canvas(Modifier.size(height * (mark.width / mark.height), height)) {
         withTransform({
             (size.height / mark.height).let { scale(it, it, Offset.Zero) }

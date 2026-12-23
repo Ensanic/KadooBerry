@@ -1002,7 +1002,8 @@ pub fn monitor(state: Shared, startup: bool, dns: Option<String>) {
                 }
             }
         }
-        let mut last_sub_refresh = Instant::now();
+        let mut refresh_worker: Option<std::thread::JoinHandle<()>> = None;
+        let mut last_attempt = std::collections::HashMap::<String, Instant>::new();
         let mut last_tick = SystemTime::now();
         let mut ticks: u64 = 0;
         loop {
@@ -1059,23 +1060,28 @@ pub fn monitor(state: Shared, startup: bool, dns: Option<String>) {
                 let mut subs = Vec::new();
                 if prefs.sub_auto_refresh_hours > 0
                     && !prefs.ultra_low_usage
-                    && !client.profile.subscriptions.is_empty()
-                    && last_sub_refresh.elapsed()
-                        >= Duration::from_secs(u64::from(prefs.sub_auto_refresh_hours) * 3600)
+                    && (ticks == 1 || ticks % 60 == 0 || woke_up)
+                    && refresh_worker
+                        .as_ref()
+                        .is_none_or(|worker| worker.is_finished())
                 {
-                    last_sub_refresh = Instant::now();
-                    subs = client
-                        .profile
-                        .subscriptions
-                        .iter()
-                        .map(|(k, v)| {
-                            (
-                                k.clone(),
-                                v.clone(),
-                                subscriptions::checkpoint(&client.profile, k),
-                            )
-                        })
-                        .collect();
+                    let now = crate::features::now_ms();
+                    last_attempt
+                        .retain(|group, _| client.profile.subscriptions.contains_key(group));
+                    for (group, url) in &client.profile.subscriptions {
+                        if subscriptions::refresh_due(&client.profile, group, now)
+                            && last_attempt
+                                .get(group)
+                                .is_none_or(|time| time.elapsed() >= Duration::from_secs(900))
+                        {
+                            last_attempt.insert(group.clone(), Instant::now());
+                            subs.push((
+                                group.clone(),
+                                url.clone(),
+                                subscriptions::checkpoint(&client.profile, group),
+                            ));
+                        }
+                    }
                 }
                 (check, subs)
             };
@@ -1088,23 +1094,40 @@ pub fn monitor(state: Shared, startup: bool, dns: Option<String>) {
                     }
                 });
             }
-            for (group, url, checkpoint) in due_subs {
-                if let Ok(import) = subscriptions::prepare(&url, &group) {
-                    if let Ok(mut client) = state.lock() {
-                        if client
-                            .execute(Request::Refreshed {
-                                import,
-                                url,
-                                checkpoint,
-                            })
-                            .is_ok()
-                        {
-                            client
-                                .engine
-                                .record(format!("Auto-refreshed subscription {group}"));
+            // A slow provider must not suspend connection health, budgets or timers.
+            if !due_subs.is_empty() {
+                let state = state.clone();
+                refresh_worker = Some(std::thread::spawn(move || {
+                    for (group, url, checkpoint) in due_subs {
+                        let due = state.lock().is_ok_and(|client| {
+                            client.profile.subscriptions.get(&group) == Some(&url)
+                                && subscriptions::refresh_due(
+                                    &client.profile,
+                                    &group,
+                                    crate::features::now_ms(),
+                                )
+                        });
+                        if !due {
+                            continue;
+                        }
+                        if let Ok(import) = subscriptions::prepare(&url, &group) {
+                            if let Ok(mut client) = state.lock() {
+                                if client
+                                    .execute(Request::Refreshed {
+                                        import,
+                                        url,
+                                        checkpoint,
+                                    })
+                                    .is_ok()
+                                {
+                                    client
+                                        .engine
+                                        .record(format!("Auto-refreshed subscription {group}"));
+                                }
+                            }
                         }
                     }
-                }
+                }));
             }
         }
     });

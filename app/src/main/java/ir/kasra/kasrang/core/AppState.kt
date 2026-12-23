@@ -92,15 +92,13 @@ class AppState(context: Context) {
     suspend fun refreshDueSubscriptions(): Int {
         val hours = settings.subAutoRefreshHours
         if (hours <= 0 || settings.ultraLowUsage || subscriptions.isEmpty()) return 0
-        val dueMs = hours * 3_600_000L
         val now = System.currentTimeMillis()
-        if (now - settings.lastSubAutoRefreshMs < dueMs) return 0
         var updated = 0
         for (sub in subscriptions.toList()) {
+            if (!sub.refreshDue(now, hours) || settings.ultraLowUsage || settings.subAutoRefreshHours != hours) continue
             val (count, err) = refreshSubscription(sub)
             if (err == null && count > 0) updated++
         }
-        settings.markSubAutoRefreshed(now)
         return updated
     }
 
@@ -387,6 +385,8 @@ class AppState(context: Context) {
             conn.connectTimeout = 15000
             conn.readTimeout = 20000
             conn.setRequestProperty("User-Agent", "KadooBerry/1.0 (Android)")
+            conn.useCaches = false
+            conn.setRequestProperty("Cache-Control", "no-cache")
             conn.instanceFollowRedirects = true
             try {
                 val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->

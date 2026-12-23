@@ -100,6 +100,7 @@
     root.style.setProperty("--tonal","color-mix(in srgb,var(--primary) "+(dark?"18":"11")+"%,var(--surface))");
     const zoom=Number(localStorage.getItem("scale"));
     document.body.style.zoom=tokens?.textScale.includes(zoom)?String(zoom/100):"1";
+    root.dataset.logo=localStorage.getItem("logo")||"auto";
     root.classList.toggle("simple",localStorage.getItem("simple")==="1");
   }
   window.applyStyle=applyStyle;
@@ -130,10 +131,19 @@
       check.onchange=()=>set(key,check.checked?"1":"0");
       row.append(check,node("span","",label));return row;
     }
-    area.append(accents,hue,node("strong","","Text size"),sizes,toggle("Simple mode","simple"),
+    const logos=node("div","tools");
+    for(const [value,label] of [["auto","Automatic"],["en","K"],["fa","ک"]]){
+      const button=action(label,()=>{
+        set("logo",value);
+        for(const item of logos.children)item.setAttribute("aria-pressed",String(item===button));
+      });
+      button.setAttribute("aria-pressed",String(value===root.dataset.logo));
+      logos.append(button);
+    }
+    area.append(accents,hue,node("strong","","Text size"),sizes,node("strong","","In-app logo"),logos,toggle("Simple mode","simple"),
       node("strong","","Floating dashboard"),toggle("Show traffic first","trafficFirst"),toggle("Hide route map","hideMiniMap"),
       toggle("Hide server name","hideMiniName"),action("Reset to default",()=>{
-        for(const key of ["accent","scale","hue","simple","trafficFirst","hideMiniMap","hideMiniName"])localStorage.removeItem(key);
+        for(const key of ["accent","scale","hue","logo","simple","trafficFirst","hideMiniMap","hideMiniName"])localStorage.removeItem(key);
         applyStyle();$("sheet").close();
       }));
     update();
@@ -144,15 +154,29 @@
     const row=node("label","tools switch"),check=node("input");
     check.type="checkbox";check.checked=planned("enabled")==="1";
     row.append(check,node("span","","Daily schedule"));area.append(row);
+    const health=node("label","tools switch"),probe=node("input");
+    probe.type="checkbox";probe.checked=planned("probe")==="1";
+    health.append(probe,node("span","","Check favorite servers"));
+    area.append(health,node("p","note","Test one favorite every 15 minutes while disconnected. Paused in Ultra Low Usage."));
     const start=field(area,"Connect at",planned("start")||"08:00","time");
     const end=field(area,"Disconnect at",planned("end")||"22:00","time");
     area.append(node("p","note","Keep KadooBerry running. Sleeping devices can miss scheduled changes."),
       action("Save",()=>{
         if(check.checked && (!start.value || !end.value || start.value===end.value))throw Error(i18n.tr("Use two different times in 24-hour format."));
+        localStorage.setItem("daily-probe",probe.checked?"1":"0");
         localStorage.setItem("daily-start",start.value);localStorage.setItem("daily-end",end.value);
         localStorage.setItem("daily-enabled",check.checked?"1":"0");$("sheet").close();
       },"primary"));
   };
+  let nextFavorite=0;
+  setInterval(()=>{
+    if(!model || planned("probe")!=="1" || locked || batch || pending.size ||
+      privacyEnabled() || model.preferences.ultraLowUsage || model.status.phase!=="Disconnected")return;
+    const favorites=model.servers.filter(server=>server.favorite);
+    if(!favorites.length)return;
+    ping(favorites[nextFavorite%favorites.length].id);
+    nextFavorite=(nextFavorite+1)%favorites.length;
+  },15*60000);
   let performed="";
   setInterval(()=>{
     if(!model || locked || planned("enabled")!=="1")return;

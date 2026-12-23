@@ -234,6 +234,13 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(8.dp))
             Hairline()
+            PermissionRow("App battery usage", "Open Battery in Android app info for the system estimate.", t("open")) {
+                runCatching {
+                    context.startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:${context.packageName}")))
+                }.onFailure { onMessage("Device unavailable") }
+            }
+            Hairline()
             PermissionRow(t("battery"), t("battery_desc"), t("allow")) {
                 val pm = context.getSystemService(PowerManager::class.java)
                 if (!pm.isIgnoringBatteryOptimizations(context.packageName)) {
@@ -330,6 +337,7 @@ fun SettingsScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
+            ToggleRow("DNS over HTTPS", "For tunnel DNS only. Each resolver must support HTTPS at its IP on /dns-query. Reconnect after changing this.", s.vpnDoh) { s.updateVpnDoh(it) }
             ToggleRow(t("block_quic"), t("block_quic_desc"), s.blockQuic) { s.updateBlockQuic(it) }
             ToggleRow(t("ipv6"), t("ipv6_desc"), s.ipv6) { s.updateIpv6(it) }
             Spacer(Modifier.height(13.dp))

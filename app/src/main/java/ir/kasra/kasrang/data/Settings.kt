@@ -120,6 +120,8 @@ class Settings(context: Context) {
         private set
     var encryptServers by mutableStateOf(prefs.getBoolean("encrypt", true))
         private set
+    var vpnDoh by mutableStateOf(prefs.getBoolean("vpnDoh", false))
+        private set
     var blockQuic by mutableStateOf(prefs.getBoolean("blockQuic", true))
         private set
     var ipv6 by mutableStateOf(prefs.getBoolean("ipv6", false))
@@ -144,8 +146,6 @@ class Settings(context: Context) {
     var appLock by mutableStateOf(prefs.getBoolean("appLock", false))
         private set
     var subAutoRefreshHours by mutableStateOf(prefs.getInt("subAutoRefreshHours", 0))
-        private set
-    var lastSubAutoRefreshMs by mutableStateOf(prefs.getLong("lastSubAutoRefreshMs", 0L))
         private set
     var sortByPing by mutableStateOf(prefs.getBoolean("sortByPing", false))
         private set
@@ -201,6 +201,7 @@ class Settings(context: Context) {
     fun updateStartOnBoot(v: Boolean) { startOnBoot = v; prefs.edit().putBoolean("startOnBoot", v).apply() }
     fun updatePinnedNotification(v: Boolean) { pinnedNotification = v; prefs.edit().putBoolean("pinnedNotif", v).apply() }
     fun updateEncryptServers(v: Boolean) { encryptServers = v; prefs.edit().putBoolean("encrypt", v).apply() }
+    fun updateVpnDoh(v: Boolean) { vpnDoh = v; prefs.edit().putBoolean("vpnDoh", v).apply() }
     fun updateBlockQuic(v: Boolean) { blockQuic = v; prefs.edit().putBoolean("blockQuic", v).apply() }
     fun updateIpv6(v: Boolean) { ipv6 = v; prefs.edit().putBoolean("ipv6", v).apply() }
     fun updateLogLevel(v: LogLevel) { logLevel = v; prefs.edit().putString("logLevel", v.id).apply() }
@@ -214,9 +215,5 @@ class Settings(context: Context) {
         require(hours in listOf(0, 6, 12, 24)) { "Use 0, 6, 12, or 24 hours." }
         subAutoRefreshHours = hours
         prefs.edit().putInt("subAutoRefreshHours", hours).apply()
-    }
-    fun markSubAutoRefreshed(nowMs: Long = System.currentTimeMillis()) {
-        lastSubAutoRefreshMs = nowMs
-        prefs.edit().putLong("lastSubAutoRefreshMs", nowMs).apply()
     }
 }

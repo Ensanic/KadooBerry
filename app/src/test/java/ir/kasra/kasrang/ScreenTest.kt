@@ -154,11 +154,11 @@ class ScreenTest {
             first.pingError = true
             second.pingMs = 80
             state.subscriptions.add(Subscription("Pro", "https://example.com/sub/a", now,
-                SubscriptionUsage(46 * gb, 50 * gb, now + 2 * day + 1000)))
+                SubscriptionUsage(46 * gb, 50 * gb, now + 2 * day + 120_000)))
             state.subscriptions.add(Subscription("Family", "https://example.com/sub/b", now,
                 SubscriptionUsage(12 * gb, 100 * gb, now + 23 * day + 1000)))
         }
-        compose.onNodeWithText("Expires in 3 days · 4.0 GB left of 50.0 GB").assertIsDisplayed()
+        compose.onNodeWithText("2d 0h left · 4.0 GB left of 50.0 GB").assertIsDisplayed()
         capture("subscription-warning")
         compose.onNodeWithText("Pro").performClick()
         compose.onNodeWithText("88.0 GB left of 100.0 GB").assertIsDisplayed()

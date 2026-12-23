@@ -65,6 +65,13 @@ class IpRulesTest {
         val servers = JSONObject(XrayConfig.build(testServer("Server"), s, ConnMode.TUN))
             .getJSONObject("dns").getJSONArray("servers")
         assertEquals("8.8.4.4", servers.getString(1))
+        s.updateVpnDoh(true)
+        val secure = JSONObject(XrayConfig.build(testServer("Server"), s, ConnMode.TUN))
+            .getJSONObject("dns").getJSONArray("servers")
+        assertEquals(2, secure.length())
+        assertEquals("https://8.8.8.8/dns-query", secure.getString(0))
+        assertEquals("https://8.8.4.4/dns-query", secure.getString(1))
+        s.updateVpnDoh(false)
         val only = JSONObject(Dns.config(mine))
         assertEquals("8.8.4.4", only.getJSONArray("outbounds").getJSONObject(2)
             .getJSONObject("settings").getString("rewriteAddress"))
@@ -328,6 +335,19 @@ class IpRulesTest {
         assertTrue(tools.isNewer("3.0.0", "3.0.0-beta.1"))
         assertEquals(25, ir.kasra.kasrang.core.UpdateProgress(1, 4).percent)
         assertEquals(null, ir.kasra.kasrang.core.UpdateProgress(1, 0).percent)
+    }
+
+    @Test fun manualBetaRequiresVerifiedAssetAndNeverDowngrades() {
+        val tools = ir.kasra.kasrang.core.ServerTools
+        val apk = org.json.JSONObject().put("name", tools.APK).put("digest", "sha256:" + "b".repeat(64))
+        fun release(n: Int) = org.json.JSONObject().put("tag_name","v3.0.0-beta.$n")
+            .put("prerelease",true).put("assets",org.json.JSONArray().put(apk))
+        val list = org.json.JSONArray().put(release(2)).put(release(10)).put(release(12).put("draft",true))
+            .put(release(14).put("prerelease",false)).put(release(15).put("assets",org.json.JSONArray()))
+        assertEquals("3.0.0-beta.10",tools.parseBetas(list, "3.0.0-beta.2").latestVersion)
+        assertTrue(tools.parseBetas(list, "3.0.0-beta.2").updateAvailable)
+        assertFalse(tools.parseBetas(list, "3.0.0").updateAvailable)
+        assertTrue(runCatching { tools.parseRelease(release(10), "2.1.0") }.isFailure)
     }
 
     @Test fun updateOnlyUsesStableOfficialApk() {

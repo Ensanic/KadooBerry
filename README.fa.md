@@ -5,7 +5,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kasra-Borjloo/KadooBerry/releases/latest"><strong>دانلود آخرین نسخه</strong></a> ·
+  <a href="BETA.md"><strong>نسخهٔ آزمایشی ۳ و محدودیت‌ها</strong></a> ·
+  <a href="https://github.com/Kasra-Borjloo/KadooBerry/releases/latest"><strong>دانلود آخرین نسخهٔ پایدار</strong></a> ·
   <a href="https://kasra-borjloo.github.io/KadooBerry/fa/">وب‌سایت</a> ·
   <a href="README.md" dir="ltr">English</a>
 </p>

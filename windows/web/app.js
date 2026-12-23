@@ -267,7 +267,7 @@ function render() {
   $("method").value=prefs.urlTest?"url":"tcp";
   $("latency-label").textContent=prefs.urlTest?"URL latency":"TCP latency";
   $("url").value=prefs.pingUrl;
-  for(const key of ["ipv6","blockQuic","autoConnect","login","tray","trayServers","hotkeys","killSwitch","autoReconnect"]) $(key).checked=prefs[key];
+  for(const key of ["ipv6","vpnDoh","blockQuic","autoConnect","login","tray","trayServers","hotkeys","killSwitch","autoReconnect"]) $(key).checked=prefs[key];
   $("timer").value=prefs.timer;
   $("logLevel").value=prefs.logLevel;
   $("save-port").textContent = isLive() ? "Save and reconnect" : "Save";
@@ -606,7 +606,7 @@ $("port-form").onsubmit=async e=>{
   e.preventDefault();
   if(await configure({dns:$("dns").value.trim(),
     urlTest:$("method").value==="url",pingUrl:$("url").value.trim(),
-    ipv6:$("ipv6").checked,logLevel:$("logLevel").value,blockQuic:$("blockQuic").checked})) {
+    ipv6:$("ipv6").checked,vpnDoh:$("vpnDoh").checked,logLevel:$("logLevel").value,blockQuic:$("blockQuic").checked})) {
     delays.clear();notice("Network settings saved");
   }
 };
