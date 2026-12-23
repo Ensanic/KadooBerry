@@ -23,6 +23,8 @@ class KasraApp : Application() {
         private set
 
     fun changePrivacy(enabled: Boolean) {
+        ir.kasra.kasrang.core.LogBus.privateSession = enabled
+        if (enabled) state.features.trafficHistory.clear()
         privacy = enabled
         getSharedPreferences("dashboard", 0).edit().putBoolean("privacy", enabled).apply()
         Notifications.refreshPrivacy(this)
@@ -34,6 +36,7 @@ class KasraApp : Application() {
     override fun onCreate() {
         super.onCreate()
         privacy = getSharedPreferences("dashboard", 0).getBoolean("privacy", false)
+        ir.kasra.kasrang.core.LogBus.privateSession = privacy
         ir.kasra.kasrang.core.LogBus.pause(getSharedPreferences("dashboard", 0).getBoolean("noHistory", false))
         state = AppState(this)
         ir.kasra.kasrang.core.LocalDiagnostics.start(this,appScope)

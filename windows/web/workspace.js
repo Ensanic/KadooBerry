@@ -199,17 +199,17 @@
     const logos=node("div","tools");
     for(const [value,label] of [["auto","Automatic"],["en","K"],["fa","ک"]]){
       const button=action(label,()=>{
-        set("logo",value);
+        set("logo",value);showLanguage();
         for(const item of logos.children)item.setAttribute("aria-pressed",String(item===button));
       });
       button.setAttribute("aria-pressed",String(value===root.dataset.logo));
       logos.append(button);
     }
-    area.append(accents,hue,node("strong","","Text size"),sizes,node("strong","","In-app logo"),logos,toggle("Simple mode","simple"),
+    area.append(accents,hue,node("strong","","Text size"),sizes,node("strong","","App and tray icon"),logos,toggle("Simple mode","simple"),
       node("strong","","Floating dashboard"),toggle("Show traffic first","trafficFirst"),toggle("Hide route map","hideMiniMap"),
       toggle("Hide server name","hideMiniName"),action("Reset to default",()=>{
         for(const key of ["accent","scale","hue","logo","simple","trafficFirst","hideMiniMap","hideMiniName"])localStorage.removeItem(key);
-        applyStyle();$("sheet").close();
+        applyStyle();showLanguage();$("sheet").close();
       }));
     update();
   };

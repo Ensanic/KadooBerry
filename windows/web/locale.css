@@ -54,3 +54,23 @@ html.loading body {visibility:hidden}
 :lang(fa) #tip {line-height:1.8}
 #tip:popover-open {animation:enter .18s var(--out)}
 .switch strong > .help {margin-inline-start:8px;vertical-align:-3px}
+
+:root.reduce-motion *, :root.reduce-motion *::before, :root.reduce-motion *::after {
+  transition-duration:0s!important; animation-duration:0.01ms!important;
+  animation-iteration-count:1!important; scroll-behavior:auto!important;
+}
+:root.contrast-mode {
+  --text:#110d20; --muted:#39354a; --line:#706b7a; --line-strong:#50475f;
+  --primary:#5020a4!important; --on-primary:#fff;
+}
+:root.contrast-mode[data-theme=dark] {
+  --text:#fff; --muted:#e3def3; --line:#91899f; --line-strong:#d4cce6;
+  --primary:#d7c3ff!important; --on-primary:#190b32;
+}
+:root.contrast-mode :focus-visible {outline:3px solid currentColor;outline-offset:3px}
+:root.contrast-mode .row .bare {opacity:1}
+@media (forced-colors:active) {
+  button,select,input,textarea {border:1px solid ButtonText}
+  :focus-visible {outline:3px solid Highlight}
+  [aria-current=page], [aria-pressed=true] {border-bottom:3px solid Highlight}
+}

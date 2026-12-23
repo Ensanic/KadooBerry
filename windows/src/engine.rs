@@ -225,6 +225,20 @@ fn config(
             {"tag":"dns-out","protocol":"dns"},{"tag":"block","protocol":"blackhole"}],
         "routing":{"domainStrategy":if destinations.is_empty() {"IPIfNonMatch"} else {"IPOnDemand"},"rules":routes}
     });
+    if rules.domains_enabled {
+        let mut hosts = serde_json::Map::new();
+        for name in &rules.blocked {
+            hosts.insert(format!("domain:{name}"), json!(["0.0.0.0", "::"]));
+        }
+        if ads_active {
+            for name in AD_BLOCK_DOMAINS {
+                hosts.insert(format!("domain:{name}"), json!(["0.0.0.0", "::"]));
+            }
+        }
+        if !hosts.is_empty() {
+            cfg["dns"]["hosts"] = serde_json::Value::Object(hosts);
+        }
+    }
     if prefs.vpn_doh {
         let resolvers: Vec<_> = prefs
             .vpn_dns()
@@ -449,9 +463,13 @@ impl Engine {
         self.history.query(range, self.ultra_low_usage)
     }
 
+    pub fn set_private(&self, paused: bool) {
+        self.logs.lock().unwrap().paused = paused;
+    }
+
     pub fn pause_log(&self, paused: bool) {
         let mut log = self.logs.lock().unwrap();
-        log.paused = paused;
+        log.paused = paused || crate::system::private_session();
         if paused {
             log.clear();
         }
@@ -564,13 +582,15 @@ impl Engine {
         };
         self.last_sample = Some((now, up_bytes, down_bytes));
         self.last_bps = (up_bps, down_bps);
-        self.history.push(TrafficPoint {
-            ts_ms: now_ms(),
-            up_bps,
-            down_bps,
-            up_bytes,
-            down_bytes,
-        });
+        if !crate::system::private_session() {
+            self.history.push(TrafficPoint {
+                ts_ms: now_ms(),
+                up_bps,
+                down_bps,
+                up_bytes,
+                down_bytes,
+            });
+        }
         (
             json!({
                 "enabled": true,

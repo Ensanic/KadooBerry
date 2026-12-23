@@ -147,6 +147,15 @@ object XrayConfig {
                 put("access", "none")
             })
             put("dns", JSONObject().apply {
+                if (domains) {
+                    val blocked = JSONObject()
+                    fun sink(pattern: String) {
+                        blocked.put(pattern, JSONArray(listOf("0.0.0.0", "::")))
+                    }
+                    if (ads) sink("geosite:category-ads-all")
+                    settings.blockedDomains.forEach { sink("domain:$it") }
+                    if (blocked.length() > 0) put("hosts", blocked)
+                }
                 put("servers", JSONArray(dns))
                 put("queryStrategy", if (settings.ipv6) "UseIP" else "UseIPv4")
                 put("tag", "dns-in")

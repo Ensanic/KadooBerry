@@ -22,7 +22,7 @@ impl Desktop {
         self.live = false;
         self.engine.ends_at = None;
         let res = self.open(false);
-        if !self.profile.preferences.no_history {
+        if !self.profile.preferences.no_history && !crate::system::private_session() {
             self.profile
                 .health
                 .entry(server_id)

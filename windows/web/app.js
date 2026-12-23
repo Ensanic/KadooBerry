@@ -280,6 +280,9 @@ function render() {
 async function go(next) {
   if (!model || locked || (privacyEnabled() && next!=="home")) return;
   if (page === "split" && next !== page && dirty() && !await ask("Discard unsaved routing changes?","Discard")) return;
+  if (next==="settings" && page!==next && localStorage.getItem("settings-pin")) {
+    if (!await unlockPreferences() || locked || privacyEnabled() || document.hidden) return;
+  }
   if (next === "split" && page !== next) draft = normalizeRules(model.preferences.rules);
   page = next;
   $("page-title").textContent = titles[page];
@@ -989,7 +992,7 @@ function syncThumbs() {
 addEventListener("resize", ()=>{ moveIndicator(); syncThumbs(); });
 document.fonts?.addEventListener("loadingdone", ()=>{ moveIndicator(); syncThumbs(); });
 function showLanguage() {
-  invoke("set_language",{persian:i18n.lang === "fa"}).catch(()=>{});
+  invoke("set_language",{persian:i18n.lang === "fa",logo:localStorage.getItem("logo")||"auto"}).catch(()=>{});
   if (!model) return;
   pressed("[data-language]","language",i18n.choice);
   if (page === "split") renderSplit();

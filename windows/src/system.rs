@@ -717,10 +717,47 @@ pub fn browse(url: &str) {
     }
 }
 
+// Tauri exposes physical coordinates. Keep the title bar reachable after
+// docking, display rotation or a change of scale, including negative origins.
+fn recover_position(win: &tauri::WebviewWindow) {
+    if win.is_maximized().unwrap_or(false) || win.is_minimized().unwrap_or(false) {
+        return;
+    }
+    let (Ok(pos), Ok(size), Ok(monitors)) = (
+        win.outer_position(),
+        win.outer_size(),
+        win.available_monitors(),
+    ) else {
+        return;
+    };
+    let (x, y) = (i64::from(pos.x), i64::from(pos.y));
+    if monitors.iter().any(|monitor| {
+        let area = monitor.work_area();
+        let (left, top) = (i64::from(area.position.x), i64::from(area.position.y));
+        let grip = (48.0 * monitor.scale_factor()).round() as i64;
+        y >= top
+            && y + grip <= top + i64::from(area.size.height)
+            && x + grip <= left + i64::from(area.size.width)
+            && x + i64::from(size.width) >= left + grip
+    }) {
+        return;
+    }
+    if let Ok(Some(screen)) = win.primary_monitor() {
+        let area = screen.work_area();
+        let x = area.position.x + (area.size.width.saturating_sub(size.width) / 2) as i32;
+        let y = area.position.y + (area.size.height.saturating_sub(size.height) / 2) as i32;
+        let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+}
+
 pub fn open(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
+        recover_position(&window);
+        if let Some(mini) = app.get_webview_window("mini") {
+            recover_position(&mini);
+        }
         let _ = window.set_focus();
     }
 }
@@ -748,9 +785,14 @@ pub fn language() -> &'static str {
     }
 }
 
-pub fn set_language(app: &AppHandle, use_persian: bool) {
+pub fn set_language(app: &AppHandle, use_persian: bool, choice: Option<&str>) {
     PERSIAN.store(use_persian, std::sync::atomic::Ordering::Relaxed);
-    let logo = if use_persian {
+    let persian_icon = match choice {
+        Some("fa") => true,
+        Some("en") => false,
+        _ => use_persian,
+    };
+    let logo = if persian_icon {
         Some(tauri::include_image!("icons/icon-fa.png"))
     } else {
         app.default_window_icon().cloned()
@@ -758,6 +800,9 @@ pub fn set_language(app: &AppHandle, use_persian: bool) {
     if let Some(logo) = logo {
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.set_icon(logo.clone());
+        }
+        if let Some(mini) = app.get_webview_window("mini") {
+            let _ = mini.set_icon(logo.clone());
         }
         if let Some(tray) = app.tray_by_id("main") {
             let _ = tray.set_icon(Some(logo));
@@ -783,9 +828,22 @@ pub fn set_language(app: &AppHandle, use_persian: bool) {
 struct Picks(Submenu<tauri::Wry>);
 pub(crate) static PRIVATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+pub(crate) fn private_session() -> bool {
+    PRIVATE.load(std::sync::atomic::Ordering::Acquire)
+}
+
 #[tauri::command]
-pub fn tray_privacy(hidden: bool) {
-    PRIVATE.store(hidden, std::sync::atomic::Ordering::Relaxed);
+pub fn tray_privacy(hidden: bool, state: tauri::State<'_, crate::Shared>) {
+    if let Ok(client) = state.lock() {
+        PRIVATE.store(hidden, std::sync::atomic::Ordering::Release);
+        client
+            .engine
+            .set_private(hidden || client.profile.preferences.no_history);
+        client
+            .resolver
+            .set_private(hidden || client.profile.preferences.no_history);
+        client.discord.sync(&client.profile, &client.engine);
+    }
 }
 
 fn refresh_tray(app: &AppHandle, servers: &[(String, String)]) -> tauri::Result<()> {
@@ -959,6 +1017,7 @@ pub fn toggle_mini_window(app: &AppHandle, show: Option<bool>) -> Result<bool, S
     if let Some(win) = app.get_webview_window("mini") {
         let should_show = show.unwrap_or_else(|| !win.is_visible().unwrap_or(false));
         if should_show {
+            recover_position(&win);
             let _ = win.show();
             let _ = win.set_focus();
         } else {
@@ -970,7 +1029,7 @@ pub fn toggle_mini_window(app: &AppHandle, show: Option<bool>) -> Result<bool, S
         return Ok(false);
     }
     let url = tauri::WebviewUrl::App("mini.html".into());
-    tauri::WebviewWindowBuilder::new(app, "mini", url)
+    let mini = tauri::WebviewWindowBuilder::new(app, "mini", url)
         .title("KadooBerry Mini")
         .inner_size(324.0, 238.0)
         .resizable(false)
@@ -980,6 +1039,19 @@ pub fn toggle_mini_window(app: &AppHandle, show: Option<bool>) -> Result<bool, S
         .background_color(tauri::window::Color(20, 23, 40, 255))
         .build()
         .map_err(|e| e.to_string())?;
+    if let Some(main) = app.get_webview_window("main") {
+        if let Ok(Some(screen)) = main.current_monitor() {
+            let area = screen.work_area();
+            if let Ok(size) = mini.outer_size() {
+                let inset = (16.0 * screen.scale_factor()).round() as u32;
+                let x = area.position.x + area.size.width.saturating_sub(size.width + inset) as i32;
+                let y =
+                    area.position.y + area.size.height.saturating_sub(size.height + inset) as i32;
+                let _ = mini.set_position(tauri::PhysicalPosition::new(x, y));
+            }
+        }
+    }
+    recover_position(&mini);
     Ok(true)
 }
 

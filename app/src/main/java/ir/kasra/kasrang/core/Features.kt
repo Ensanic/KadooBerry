@@ -205,6 +205,7 @@ class TrafficHistory {
 
     @Synchronized
     fun push(point: TrafficPoint) {
+        if (LogBus.privateSession) return
         if (points.size >= 3600) points.removeFirst()
         points.addLast(point)
         updates.value = point

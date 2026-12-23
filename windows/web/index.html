@@ -14,6 +14,7 @@
   <script defer src="globe.js"></script>
   <script defer src="world.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="guard.js"></script>
   <script defer src="workspace.js"></script>
   <script defer src="help.js"></script>
 </head>
@@ -356,6 +357,9 @@
             <label class="tools switch"><input type="checkbox" id="blockQuic">Block QUIC on UDP port 443</label>
             <label class="tools switch"><input type="checkbox" id="noHistory">Pause activity history</label>
             <p class="note">Clear the local log, timeline and server tests. Data budgets continue to work.</p>
+            <button type="button" class="secondary" id="settings-pin">Settings PIN</button>
+            <label class="tools switch"><input id="contrast-mode" type="checkbox">High contrast</label>
+            <label class="tools switch"><input id="reduce-motion" type="checkbox">Reduce motion</label>
             <label class="tools switch"><input id="hourly-clear" type="checkbox">Clear activity hourly</label>
             <label class="tools switch"><input id="dns-warning" type="checkbox">DNS change warning</label>
             <p class="note">Warn when the configured tunnel resolver changes, including after a restore.</p>
@@ -468,7 +472,7 @@
       <div class="dialog-head"><span class="medal"><i data-icon="import"></i></span><h2>Import servers</h2></div>
       <div class="segments tabs"><button type="button" data-import-mode="text">Links or file</button><button type="button" data-import-mode="proxy">Manual proxy</button></div>
       <fieldset id="import-text">
-        <p>Paste share links, HTTP or SOCKS proxy links, an HTTPS subscription URL, Xray or sing-box JSON, or Clash YAML.</p>
+        <p>Paste share links, HTTP or SOCKS proxy links, an HTTPS subscription URL, Xray or sing-box JSON, Clash YAML, or a single-peer WireGuard file.</p>
         <textarea id="source" class="wide" placeholder="One link per line" spellcheck="false" aria-label="Server configurations" required></textarea>
       </fieldset>
       <fieldset id="import-proxy" hidden disabled>

@@ -189,7 +189,7 @@ impl Desktop {
     }
 
     pub fn record_timeline(&mut self, kind: &str, detail: &str) {
-        if self.profile.preferences.no_history {
+        if self.profile.preferences.no_history || system::private_session() {
             return;
         }
         let (sid, sname) = self
@@ -1322,7 +1322,7 @@ async fn ping(id: String, state: State<'_, Shared>) -> Result<u64, String> {
             Err("Timeout".to_owned())
         })();
         if let Ok(mut client) = shared.lock() {
-            if client.profile.preferences.no_history {
+            if client.profile.preferences.no_history || system::private_session() {
                 return result;
             }
             client
@@ -1340,8 +1340,8 @@ async fn ping(id: String, state: State<'_, Shared>) -> Result<u64, String> {
 }
 
 #[tauri::command]
-fn set_language(app: tauri::AppHandle, persian: bool) {
-    system::set_language(&app, persian);
+fn set_language(app: tauri::AppHandle, persian: bool, logo: Option<String>) {
+    system::set_language(&app, persian, logo.as_deref());
 }
 
 fn portable_dir() -> Option<PathBuf> {

@@ -89,6 +89,10 @@ object Parser {
         val t = text.trim()
         if (t.isEmpty()) return Result(emptyList(), "empty")
 
+        if (t.lineSequence().firstOrNull { it.substringBefore('#').isNotBlank() }
+                ?.substringBefore('#')?.trim().equals("[Interface]", true)) {
+            return Result(listOfNotNull(runCatching { wireGuardFile(t, group) }.getOrNull()), "wireguard")
+        }
         // JSON (Xray or sing-box)
         if (t.startsWith("{") || t.startsWith("[")) {
             runCatching { parseJsonConfig(t, group) }.getOrNull()?.let { if (it.isNotEmpty()) return Result(it, "json") }
@@ -392,6 +396,61 @@ object Parser {
         )
     }
 
+    // Import one peer only. Never run wg-quick hooks or apply OS routing instructions.
+    private fun wireGuardFile(text: String, group: String): ServerConfig {
+        var section = 0
+        val values = mutableMapOf<String,String>()
+        for (raw in text.lineSequence()) {
+            val line = raw.substringBefore('#').trim()
+            if (line.isEmpty()) continue
+            when (line.lowercase()) {
+                "[interface]" -> { require(section == 0); section = 1 }
+                "[peer]" -> { require(section == 1); section = 2 }
+                else -> {
+                    require('=' in line)
+                    val key = line.substringBefore('=').trim().lowercase()
+                    val value = line.substringAfter('=').trim()
+                    if (key in listOf("dns","table","saveconfig","preup","postup","predown","postdown","listenport","fwmark")) continue
+                    require(if (section == 1) key in listOf("address","privatekey","mtu")
+                        else key in listOf("publickey","endpoint","allowedips","persistentkeepalive","presharedkey"))
+                    if (key in values) {
+                        require(key == "address" || key == "allowedips")
+                        values[key] = values.getValue(key) + "," + value
+                    } else values[key] = value
+                }
+            }
+        }
+        fun key(name: String) = values.getValue(name).also {
+            require(java.util.Base64.getDecoder().decode(it).size == 32)
+        }
+        fun ranges(name: String) = JSONArray(values.getValue(name).split(',').map {
+            val ip = it.trim().substringBefore('/')
+            val bits = it.trim().substringAfter('/', "").toInt()
+            require(android.util.Patterns.IP_ADDRESS.matcher(ip).matches() ||
+                (':' in ip && ip.all { c -> c in "0123456789abcdefABCDEF:." } &&
+                    java.net.InetAddress.getByName(ip) is java.net.Inet6Address))
+            require(bits in 0..(if (':' in ip) 128 else 32))
+            "$ip/$bits"
+        })
+        val endpoint = values.getValue("endpoint")
+        val uri = java.net.URI("udp://$endpoint")
+        val host = requireNotNull(uri.host).removeSurrounding("[", "]")
+        require(uri.port in 1..65535 && uri.userInfo == null && uri.path.isNullOrEmpty() &&
+            uri.query == null && uri.fragment == null)
+        val peer = JSONObject().put("endpoint", endpoint).put("publicKey", key("publickey"))
+            .put("allowedIPs", ranges("allowedips"))
+        if ("presharedkey" in values) peer.put("preSharedKey", key("presharedkey"))
+        values["persistentkeepalive"]?.let {
+            peer.put("keepAlive", if (it.equals("off", true)) 0 else it.toInt().also { n -> require(n in 0..65535) })
+        }
+        val settings = JSONObject().put("secretKey", key("privatekey")).put("address", ranges("address"))
+            .put("peers", JSONArray().put(peer))
+        values["mtu"]?.let { settings.put("mtu", it.toInt().also { n -> require(n in 576..65535) }) }
+        val config = JSONObject().put("protocol", "wireguard").put("settings", settings).toString()
+        return ServerConfig(name = host, protocol = "WIREGUARD", address = host, port = uri.port,
+            summary = "WireGuard, UDP", outboundJson = config, group = group, raw = config)
+    }
+
     private fun parseWireGuard(link: String, group: String): ServerConfig? {
         val parts = splitLink(link) ?: return null
         val p = parts.params
@@ -404,12 +463,18 @@ object Parser {
                 put("peers", JSONArray().put(JSONObject().apply {
                     put("publicKey", p["publickey"] ?: p["publicKey"] ?: "")
                     p["presharedkey"]?.let { put("preSharedKey", it) }
-                    put("endpoint", "${parts.host}:${parts.port}")
+                    val host = parts.host.removeSurrounding("[", "]")
+                    put("endpoint", if (':' in host) "[$host]:${parts.port}" else "$host:${parts.port}")
                     put("allowedIPs", JSONArray(listOf("0.0.0.0/0", "::/0")))
-                    p["reserved"]?.let { r ->
-                        put("reserved", JSONArray(r.split(",").mapNotNull { it.trim().toIntOrNull() }))
+                    (p["keepalive"] ?: p["persistentkeepalive"])?.let {
+                        put("keepAlive", it.toInt().also { n -> require(n in 0..65535) })
                     }
                 }))
+                p["reserved"]?.let { r ->
+                    val bytes = r.split(",").map { it.trim().toInt() }
+                    require(bytes.size == 3 && bytes.all { it in 0..255 })
+                    put("reserved", JSONArray(bytes))
+                }
             })
         }
         return ServerConfig(

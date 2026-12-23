@@ -24,10 +24,11 @@ data class LogEntry(val time: String, val level: LogLevel, val fromCore: Boolean
 
 /** Bounded log. Writers never shift the list or invalidate individual Compose rows. */
 object LogBus {
-    @Volatile var paused = false
-        private set
+    @Volatile private var historyOff = false
+    @Volatile var privateSession = false
+    val paused: Boolean get() = historyOff || privateSession
     @Synchronized fun pause(value: Boolean) {
-        paused = value
+        historyOff = value
         if (value) clear()
     }
     private const val MAX = 2000

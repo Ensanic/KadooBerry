@@ -904,6 +904,13 @@ fn link(line: &str) -> Result<Server, String> {
             if let Some(psk) = params.get("presharedkey") {
                 peer["preSharedKey"] = json!(psk);
             }
+            if let Some(value) = params
+                .get("keepalive")
+                .or_else(|| params.get("persistentkeepalive"))
+            {
+                peer["keepAlive"] =
+                    json!(value.parse::<u16>().map_err(|_| "Invalid keepalive.")?);
+            }
             let addresses = params
                 .get("address")
                 .map_or("172.16.0.2/32", String::as_str)
@@ -914,6 +921,9 @@ fn link(line: &str) -> Result<Server, String> {
                 raw["settings"]["mtu"] = json!(mtu);
             }
             if let Some(bytes) = params.get("reserved") {
+                if bytes.split(',').count() != 3 {
+                    return Err("Invalid reserved bytes.".into());
+                }
                 raw["settings"]["reserved"] = json!(bytes
                     .split(',')
                     .map(str::parse::<u8>)
@@ -943,10 +953,119 @@ fn link(line: &str) -> Result<Server, String> {
     outbound(raw, &unescape(u.fragment().unwrap_or("")))
 }
 
+// Read a single peer. OS commands, routes and DNS settings are never applied.
+fn wg_file(text: &str) -> Result<Server, String> {
+    let bad = "Invalid single-peer WireGuard configuration.";
+    let mut section = 0;
+    let mut fields = BTreeMap::<String, String>::new();
+    for line in text
+        .lines()
+        .map(|s| s.split('#').next().unwrap_or("").trim())
+        .filter(|s| !s.is_empty())
+    {
+        match line.to_ascii_lowercase().as_str() {
+            "[interface]" if section == 0 => {
+                section = 1;
+                continue;
+            }
+            "[peer]" if section == 1 => {
+                section = 2;
+                continue;
+            }
+            _ => {}
+        }
+        let (name, value) = line.split_once('=').ok_or(bad)?;
+        let name = name.trim().to_ascii_lowercase();
+        match (section, name.as_str()) {
+            (
+                1,
+                "dns" | "table" | "saveconfig" | "preup" | "postup" | "predown" | "postdown"
+                | "listenport" | "fwmark",
+            ) => continue,
+            (1, "address" | "privatekey" | "mtu")
+            | (
+                2,
+                "publickey" | "endpoint" | "allowedips" | "persistentkeepalive" | "presharedkey",
+            ) => {}
+            _ => return Err(bad.into()),
+        }
+        if let Some(old) = fields.get_mut(&name) {
+            if name != "address" && name != "allowedips" {
+                return Err(bad.into());
+            }
+            old.push(',');
+            old.push_str(value.trim());
+        } else {
+            fields.insert(name, value.trim().to_string());
+        }
+    }
+    let get = |name: &str| fields.get(name).map(String::as_str).ok_or(bad);
+    let key = |name: &str| -> Result<String, &str> {
+        let v = get(name)?;
+        if base64::engine::general_purpose::STANDARD
+            .decode(v)
+            .map_err(|_| bad)?
+            .len()
+            != 32
+        {
+            return Err(bad);
+        }
+        Ok(v.to_owned())
+    };
+    let ranges = |name: &str| -> Result<Vec<String>, &str> {
+        get(name)?
+            .split(',')
+            .map(|s| {
+                s.trim()
+                    .parse::<IpNet>()
+                    .map(|ip| ip.to_string())
+                    .map_err(|_| bad)
+            })
+            .collect()
+    };
+    let endpoint = get("endpoint")?;
+    let url = Url::parse(&format!("udp://{endpoint}")).map_err(|_| bad)?;
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !url.path().is_empty()
+        || url.port().unwrap_or(0) == 0
+    {
+        return Err(bad.into());
+    }
+    let host = url.host_str().ok_or(bad)?.trim_matches(['[', ']']);
+    let mut peer = json!({"publicKey":key("publickey")?,"endpoint":endpoint,"allowedIPs":ranges("allowedips")?});
+    if fields.contains_key("presharedkey") {
+        peer["preSharedKey"] = json!(key("presharedkey")?);
+    }
+    if let Ok(value) = get("persistentkeepalive") {
+        peer["keepAlive"] = json!(if value.eq_ignore_ascii_case("off") {
+            0
+        } else {
+            value.parse::<u16>().map_err(|_| bad)?
+        });
+    }
+    let mut settings =
+        json!({"secretKey":key("privatekey")?,"address":ranges("address")?,"peers":[peer]});
+    if let Ok(value) = get("mtu") {
+        settings["mtu"] = json!(value.parse::<u16>().ok().filter(|n| *n >= 576).ok_or(bad)?);
+    }
+    outbound(json!({"protocol":"wireguard","settings":settings}), host)
+}
+
 pub fn parse(input: &str) -> Result<Vec<Server>, String> {
     let text = input.trim();
     if text.is_empty() || text.len() > 4_000_000 {
         return Err("Enter a configuration under 4 MB.".into());
+    }
+    if text
+        .lines()
+        .map(|s| s.split('#').next().unwrap_or("").trim())
+        .find(|s| !s.is_empty())
+        .is_some_and(|s| s.eq_ignore_ascii_case("[Interface]"))
+    {
+        return wg_file(text).map(|s| vec![s]);
     }
     let decoded;
     let body = if text.contains("proxies:")
