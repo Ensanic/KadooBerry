@@ -428,8 +428,9 @@ object PortableBackup {
         return SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
     }
 
-    fun export(password: String, state: AppState): String {
-        require(password.length >= 4) { "Use a backup password of at least 4 characters." }
+    fun export(password: String, state: AppState): String = seal(password, snapshot(state))
+
+    internal fun snapshot(state: AppState): JSONObject {
         val s = state.settings
         val subsObj = JSONObject()
         state.subscriptions.forEach { subsObj.put(it.name, it.url) }
@@ -470,13 +471,17 @@ object PortableBackup {
         }
         val profilesArr = JSONArray().apply { state.features.customProfiles().forEach { put(it.toJson()) } }
         val budgetsObj = JSONObject().apply { state.features.budgets().forEach { (k, v) -> put(k, v.toJson()) } }
-        val payload = JSONObject().apply {
-            put("version", 1); put("exportedAtMs", System.currentTimeMillis())
+        return JSONObject().apply {
+            put("version", 1)
             put("selected", s.selectedServerId)
             put("subscriptions", subsObj); put("servers", serversArr)
             put("preferences", prefsObj); put("profiles", profilesArr); put("budgets", budgetsObj)
-        }.toString().toByteArray(Charsets.UTF_8)
+        }
+    }
 
+    internal fun seal(password: String, snapshot: JSONObject): String {
+        require(password.length >= 4) { "Use a backup password of at least 4 characters." }
+        val payload = snapshot.put("exportedAtMs",System.currentTimeMillis()).toString().toByteArray(Charsets.UTF_8)
         val rng = SecureRandom()
         val salt = ByteArray(16).also(rng::nextBytes)
         val nonce = ByteArray(12).also(rng::nextBytes)

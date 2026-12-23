@@ -27,12 +27,46 @@
     $("notice").hidden=true;
     render();
   };
+  let sync=null;
+  function setSync(next,status){
+    sync=next;
+    $("stop-sync").hidden=!next;
+    $("sync-state").textContent=status?i18n.tr(status):"";
+  }
+  $("stop-sync").onclick=()=>setSync(null,"");
+  const strongTag=tag=>typeof tag==="string" && /^"[^"]*"$/.test(tag);
+  setInterval(async()=>{
+    const current=sync;
+    if(!current||current.busy||locked||!model||document.hidden||privacyEnabled()||
+       model.preferences.ultraLowUsage||model.status.blocked||model.status.phase!=="Disconnected")return;
+    current.busy=true;
+    const upload=model.revision!==current.revision;
+    try{
+      const response=await invoke("webdav_backup",{...current.account,upload,inspect:!upload,expected:current.tag});
+      if(current!==sync)return;
+      if(!strongTag(response.etag)||(!upload&&response.etag!==current.tag)){
+        setSync(null,"Remote backup changed. Sync stopped.");return;
+      }
+      current.tag=response.etag;
+      if(upload)current.revision=response.revision;
+      setSync(current,"Session sync enabled");
+    }catch(e){
+      if(current!==sync)return;
+      if(String(e).includes("Remote backup changed"))setSync(null,"Remote backup changed. Sync stopped.");
+      else setSync(current,"Sync paused");
+    }finally{current.busy=false;}
+  },300000);
   $("webdav").onclick=()=>{
+    if(sync){notice("Stop sync before another transfer.");return;}
     const area=panel("Encrypted cloud backup","Use a trusted HTTPS WebDAV file URL. The account and backup passwords are separate and are not saved.");
     const endpoint=field(area,"WebDAV file URL","","url");
     const username=field(area,"Username"),secret=field(area,"App password","","password");
     const key=field(area,"Backup password","","password");
     const confirm=field(area,"Confirm password","","password");
+    const label=node("label","tools switch"),auto=node("input");
+    auto.type="checkbox";label.append(auto,node("span","","Sync changes this session"));area.append(label,
+      node("p","note","After transfer, keep passwords in memory. Every five minutes while open and disconnected, upload changes or stop if the remote file changed. Requires WebDAV with strong ETags."));
+    $("sheet").addEventListener("close",()=>{key.value=confirm.value=secret.value=username.value=endpoint.value="";},{once:true});
     let busy=false;
     const transfer=async upload=>{
       if(busy)return;
@@ -43,12 +77,22 @@
       if(!await ask(warning,"Replace") || !area.isConnected)return;
       busy=true;
       try{
-        const data=await invoke("webdav_backup",{endpoint:endpoint.value.trim(),username:username.value,secret:secret.value,password:upload?key.value:"",upload});
-        if(!area.isConnected)return;
-        if(upload){$("sheet").close();notice("Backup uploaded");}
+        const account={endpoint:endpoint.value.trim(),username:username.value,secret:secret.value,password:upload?key.value:""};
+        const watch=auto.checked;
+        const {data,etag,revision}=await invoke("webdav_backup",{...account,upload});
+        if(!area.isConnected||!$("sheet").open)return;
+        if(upload){
+          if(watch&&strongTag(etag))setSync({account,tag:etag,revision},"Session sync enabled");
+          $("sheet").close();
+          notice(watch&&!strongTag(etag)?"Backup uploaded. Sync needs a strong ETag.":"Backup uploaded");
+        }
         else {
           if(!["Disconnected","Connection failed"].includes(model.status.phase))throw Error("Disconnect before restoring.");
-          await submit("importBackup",{data,password:key.value},"Backup restored");
+          const password=key.value;
+          if(await submit("importBackup",{data,password},"Backup restored") && watch){
+            if(strongTag(etag)&&[...password].length>=12)setSync({account:{...account,password},tag:etag,revision:model.revision},"Session sync enabled");
+            else setSync(null,"Sync needs a strong ETag and a 12-character password.");
+          }
         }
       }finally{busy=false;}
     };

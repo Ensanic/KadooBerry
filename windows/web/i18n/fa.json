@@ -1,4 +1,13 @@
 {
+ "Stop sync": "توقف همگام‌سازی",
+ "Sync changes this session": "همگام‌سازی تغییرات در این نشست",
+ "After transfer, keep passwords in memory. Every five minutes while open and disconnected, upload changes or stop if the remote file changed. Requires WebDAV with strong ETags.": "پس از انتقال، رمزها در حافظه می‌مانند. وقتی برنامه باز و اتصال قطع است، هر پنج دقیقه تغییرات بارگذاری می‌شوند. تغییر فایل در سرور، همگام‌سازی را متوقف می‌کند. سرور WebDAV باید از ETag قوی پشتیبانی کند.",
+ "Session sync enabled": "همگام‌سازی این نشست فعال است",
+ "Sync paused": "همگام‌سازی موقتاً متوقف شد",
+ "Remote backup changed. Sync stopped.": "فایل پشتیبان روی سرور تغییر کرده و همگام‌سازی متوقف شده است.",
+ "Sync needs a strong ETag and a 12-character password.": "همگام‌سازی به ETag قوی و رمز حداقل ۱۲ کاراکتری نیاز دارد.",
+ "Backup uploaded. Sync needs a strong ETag.": "پشتیبان بارگذاری شد. همگام‌سازی به ETag قوی نیاز دارد.",
+ "Stop sync before another transfer.": "پیش از انتقال دوباره، همگام‌سازی را متوقف کنید.",
  "Chain Tunnel": "تونل زنجیره‌ای",
  "Connect chain": "اتصال زنجیره",
  "Turn off Chain Tunnel": "خاموش کردن تونل زنجیره‌ای",

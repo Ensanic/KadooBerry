@@ -265,6 +265,7 @@ class MainActivity : ComponentActivity() {
     private fun KasraRoot() {
         val app = application as KasraApp
         val state = app.state
+        WatchBackup(state)
         var searching by rememberSaveable { mutableStateOf(false) }
         var searchTarget by rememberSaveable { mutableStateOf<String?>(null) }
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
