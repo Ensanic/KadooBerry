@@ -20,7 +20,7 @@ internal object Automation {
             while (isActive) {
                 delay(15 * 60_000L)
                 val state = app.state
-                if (!prefs.getBoolean("probe", false) || app.privacy || state.settings.appLock ||
+                if (!prefs.getBoolean("probe", false) || LocalDiagnostics.metered(app) || app.privacy || state.settings.appLock ||
                     state.settings.ultraLowUsage || state.settings.favorites.isEmpty() ||
                     ConnectionController.session.phase != Phase.Idle ||
                     state.servers.any { it.pinging }) continue

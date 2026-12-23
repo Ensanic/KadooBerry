@@ -70,9 +70,45 @@ internal val LocalAppearance = staticCompositionLocalOf<Appearance> { error("Mis
         val values=style.tokens.getJSONArray("textScale")
         val sizes=List(values.length()){values.getInt(it)}
         SegmentedControl(sizes.map{"$it%"},sizes.indexOf(style.scale).coerceAtLeast(0)) {style.save(size=sizes[it])}
+        val context = LocalContext.current
+        var launcher by remember { mutableIntStateOf(currentLauncher(context)) }
+        Hint("Launcher icon")
+        SegmentedControl(listOf("Automatic", "K", "ک"), launcher) { index ->
+            runCatching { switchLauncher(context, index) }
+                .onFailure { android.widget.Toast.makeText(context, ir.kasra.kasrang.core.Language.tr("Device unavailable"), android.widget.Toast.LENGTH_SHORT).show() }
+            launcher = currentLauncher(context)
+        }
         Hint("In-app logo")
         SegmentedControl(listOf("Automatic", "K", "ک"),style.logo) { style.changeLogo(it) }
         ToggleRow("Simple mode","Keep Home, Servers and Settings in navigation.",style.simple) { style.save(basic=it) }
-        ActionButton("Reset to default") {style.changeLogo(0); style.save("Berry",260,100,false)}
+        ActionButton("Reset to default") {
+            if (launcher != 0) runCatching { switchLauncher(context, 0) }
+            launcher = currentLauncher(context)
+            style.changeLogo(0)
+            style.save("Berry",260,100,false)
+        }
+    }
+}
+
+private fun launcherComponents(context: Context) = listOf("Automatic", "Latin", "Persian").map {
+    android.content.ComponentName(context, "ir.kasra.kasrang.Launcher$it")
+}
+
+private fun currentLauncher(context: Context): Int {
+    val pm = context.packageManager
+    return launcherComponents(context).indexOfFirst {
+        pm.getComponentEnabledSetting(it) == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+    }.coerceAtLeast(0)
+}
+
+private fun switchLauncher(context: Context, index: Int) {
+    val pm = context.packageManager
+    val components = launcherComponents(context)
+    // Keep an entry point available even if a vendor launcher takes time to refresh.
+    pm.setComponentEnabledSetting(components[index], android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+        android.content.pm.PackageManager.DONT_KILL_APP)
+    components.forEachIndexed { i, component ->
+        if (index != i) pm.setComponentEnabledSetting(component, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            android.content.pm.PackageManager.DONT_KILL_APP)
     }
 }

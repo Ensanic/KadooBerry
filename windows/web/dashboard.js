@@ -793,7 +793,13 @@ async function activityView(clear=false){
     $("events").replaceChildren(out);
   }catch(e){notice(String(e));}
 }
+let lastConfiguredDns;
 function renderDashboard(){
+  const resolver=[model.preferences.dns,!!model.preferences.vpnDoh].join("/");
+  if(lastConfiguredDns!==undefined && lastConfiguredDns!==resolver &&
+     localStorage.getItem("dns-warning")==="1"&&!privacyEnabled())
+    notice("Tunnel DNS changed. Review DNS settings.");
+  lastConfiguredDns=resolver;
   const prefs=model.preferences;
   showUpdateNotice();
   $("path-test").hidden=$("speed-test").hidden=!isLive()||prefs.ultraLowUsage;

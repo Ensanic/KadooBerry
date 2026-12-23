@@ -27,6 +27,33 @@
     $("notice").hidden=true;
     render();
   };
+  $("webdav").onclick=()=>{
+    const area=panel("Encrypted cloud backup","Use a trusted HTTPS WebDAV file URL. The account and backup passwords are separate and are not saved.");
+    const endpoint=field(area,"WebDAV file URL","","url");
+    const username=field(area,"Username"),secret=field(area,"App password","","password");
+    const key=field(area,"Backup password","","password");
+    const confirm=field(area,"Confirm password","","password");
+    let busy=false;
+    const transfer=async upload=>{
+      if(busy)return;
+      if(upload && [...key.value].length<12)throw Error(i18n.tr("Use at least 12 characters."));
+      if(upload && key.value!==confirm.value)throw Error(i18n.tr("Passwords don’t match."));
+      if(!upload && !["Disconnected","Connection failed"].includes(model.status.phase))throw Error(i18n.tr("Disconnect before restoring."));
+      const warning=upload?"Replace the encrypted file on this server?":"Replace current data with this backup?";
+      if(!await ask(warning,"Replace") || !area.isConnected)return;
+      busy=true;
+      try{
+        const data=await invoke("webdav_backup",{endpoint:endpoint.value.trim(),username:username.value,secret:secret.value,password:upload?key.value:"",upload});
+        if(!area.isConnected)return;
+        if(upload){$("sheet").close();notice("Backup uploaded");}
+        else {
+          if(!["Disconnected","Connection failed"].includes(model.status.phase))throw Error("Disconnect before restoring.");
+          await submit("importBackup",{data,password:key.value},"Backup restored");
+        }
+      }finally{busy=false;}
+    };
+    area.append(action("Upload backup",()=>transfer(true),"primary"),action("Restore and replace",()=>transfer(false)));
+  };
   $("local-control").onclick=async()=>{
     const area=panel("Browser & local control","Allows connection controls on this computer for up to eight hours. Privacy mode pauses access. Keep the pairing code private.");
     const load=async(actionName)=>{
@@ -45,6 +72,19 @@
     };
     try{await load("status");}catch(e){message(e);}
   };
+  for(const name of ["hourly-clear","dns-warning"]){
+    const box=$(name);
+    box.checked=localStorage.getItem(name)==="1";
+    box.onchange=()=>localStorage.setItem(name,box.checked?"1":"0");
+  }
+  setInterval(async()=>{
+    if(!model || !$("hourly-clear").checked)return;
+    try{
+      await call("log",{clear:true});
+      await invoke("clear_timeline");
+      logEntries=[];$("lines").replaceChildren();
+    }catch{notice("Could not clear activity");}
+  },3600000);
   const originCheck=$("origin-check");
   originCheck.checked=localStorage.getItem("originCheck")!=="off";
   originCheck.onchange=()=>{

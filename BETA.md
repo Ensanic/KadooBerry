@@ -39,14 +39,18 @@ Beta 2 uses Xray 26.12.22. Saved proxy settings are converted to its new outboun
 - Desktop can pre-download stable packages and verify them in the background. The installer opens only after approval. Old cached packages are cleaned during later downloads.
 - [Browser control and local automation](browser/README.md) require desktop pairing. The extension is supplied as source for Chromium browsers. Stop the local session to revoke all paired clients.
 
+- Transfer encrypted backups between Android and desktop with an HTTPS WebDAV file URL. Each transfer requires confirmation. Use separate account and backup passwords. Credentials are not saved. Transfers may use the system network. Disconnect before restoring.
+- Android can switch launcher artwork, require the device screen lock for Settings, report hardware key protection and skip scheduled refreshes on metered networks. Diagnostics displays the default link MTU and Android VPN policy when available. It does not probe for leaks.
+- Both apps can clear activity hourly. Android can warn about a DNS server change on the same network during a session. Desktop monitors changes to the configured resolver. Neither warning establishes a leak. Optional Android crash reports stay local and exclude exception messages.
+
 ## Remaining work
 
 This first beta covers part of the v3 roadmap. Features differ by platform.
 
-- Network tools still need packet loss measurement, tunneled DNS over QUIC, DNS-level tracker filtering, automatic kill-switch verification, DNS-change alerts, traceroute and MTU diagnostics. The bundled [Xray implementation](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/app/dns/nameserver.go) supports local QUIC DNS only.
+- Network tools still need packet loss measurement, tunneled DNS over QUIC, DNS-level tracker filtering, automatic kill-switch verification, traceroute and path MTU discovery. The bundled [Xray implementation](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/app/dns/nameserver.go) supports local QUIC DNS only.
 - Profiles and filters cover some gaming and streaming needs. Dedicated UDP prioritization, streaming verification, expanded WireGuard support, TUIC and separate tag metadata are pending. The JSON editor handles a single outbound.
 - Encrypted backups transfer settings manually. Continuous cross-platform or cloud sync and anonymous crash reporting are pending. No new crash collection service is enabled.
-- App battery usage opens Android's estimate. Additional data saving, launcher icon switching, comprehensive accessibility and monitor testing, PIN protection for settings, guaranteed hardware-backed keys, full private sessions and silent installation are unfinished. Shortcuts and startup support depend on the OS.
+- App battery usage opens Android's estimate. Desktop icon switching and settings protection, comprehensive accessibility and monitor testing, guaranteed hardware-backed keys, full private sessions and silent installation are unfinished. Shortcuts and startup support depend on the OS.
 - CI builds do not verify watch pairing, TV remote input, real-world VPN routing or a notarized Mac install. Test on a secondary device before relying on this beta.
 
 ## Release maintenance

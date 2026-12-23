@@ -12,6 +12,7 @@ mod presence;
 mod profile;
 mod proxy;
 mod recovery;
+mod remote_backup;
 mod session;
 mod storage;
 mod subscriptions;
@@ -1453,6 +1454,7 @@ fn main() {
             public_ip,
             map_origin,
             network_epoch,
+            remote_backup::webdav_backup,
             automation::local_control,
             path_test,
             speed_sample,

@@ -90,11 +90,20 @@ internal class AppLock(private val activity: ComponentActivity, private val sett
         else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
+    fun confirmSettings(action: () -> Unit) {
+        if (!keyguard.isDeviceSecure) {
+            android.widget.Toast.makeText(activity, Language.tr("Set up a screen lock in Android settings first"),
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (onSuccess == null) confirm("Unlock settings", action)
+    }
+
     private fun confirm(title: String, action: () -> Unit) {
         if (Build.VERSION.SDK_INT < 30) {
             // Older versions offer the fingerprint on the screen lock itself.
             @Suppress("DEPRECATION")
-            val intent: Intent = keyguard.createConfirmDeviceCredentialIntent(Language.tr(title), null) ?: return action()
+            val intent: Intent = keyguard.createConfirmDeviceCredentialIntent(Language.tr(title), null) ?: return
             onSuccess = action
             screenLock.launch(intent)
             return

@@ -49,6 +49,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,12 +85,24 @@ fun SettingsScreen(
     onAbout: () -> Unit,
     onAppLock: (Boolean) -> Unit,
     onGuide: () -> Unit = {},
+    confirmSettings: (() -> Unit) -> Unit = {},
     searchTarget: String? = null, consumed: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val s = state.settings
     val scope = rememberCoroutineScope()
+    val protection = remember { context.getSharedPreferences("security", 0) }
+    var guard by remember { mutableStateOf(protection.getBoolean("lockSettings", false)) }
+    var verified by remember { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { verified = false }
+    if (guard && !verified) {
+        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
+            Hint("Confirm your Android screen lock to open settings.")
+            ActionButton("Unlock settings", primary = true) { confirmSettings { verified = true } }
+        }
+        return
+    }
 
     var pingUrl by remember(s.pingUrl) { mutableStateOf(s.pingUrl) }
     var port by remember(s.proxyPort) { mutableStateOf(s.proxyPort.toString()) }
@@ -184,6 +198,7 @@ fun SettingsScreen(
         filter.SettingsGroup(Icons.Outlined.Sync, "Data & automation",
             if (s.ultraLowUsage) "Ultra Low Usage · Tracking paused" else "$failover · $refresh") {
             DataControls(state, onMessage)
+            LocalPrivacyOptions()
             var paused by remember { mutableStateOf(ir.kasra.kasrang.core.LogBus.paused) }
             ToggleRow("Pause activity history", "Clear the local log, timeline and server tests. Data budgets continue to work.", paused) { enabled ->
                 ir.kasra.kasrang.core.LogBus.pause(enabled)
@@ -395,8 +410,27 @@ fun SettingsScreen(
         }
         filter.SettingsGroup(Icons.Outlined.Lock, "Backups & security",
             if (s.encryptServers) "Saved servers are encrypted" else "Saved servers are unencrypted") {
+            ToggleRow("Lock settings", "Use your device PIN, screen lock or biometrics before opening Settings.", guard) { value ->
+                confirmSettings {
+                    verified = true
+                    guard = value
+                    protection.edit().putBoolean("lockSettings", value).apply()
+                }
+            }
             ToggleRow("App lock", "Ask for your fingerprint, face or screen lock when you open KadooBerry.",
                 s.appLock, onChange = onAppLock)
+            if (s.encryptServers) {
+                val hardware by produceState<Boolean?>(null) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        ir.kasra.kasrang.data.Store(context).hardwareBacked()
+                    }
+                }
+                Hint(when (hardware) {
+                    true -> "Hardware-backed Android Keystore"
+                    false -> "Software-backed Android Keystore"
+                    null -> "Key protection level unavailable"
+                })
+            }
             ToggleRow(t("encrypt"), t("encrypt_desc"), s.encryptServers) { v ->
                 s.updateEncryptServers(v)
                 scope.launch {

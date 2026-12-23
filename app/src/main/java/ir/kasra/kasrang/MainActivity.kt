@@ -367,6 +367,7 @@ class MainActivity : ComponentActivity() {
                                             onAbout = { detail = Detail.About },
                                             onGuide = { replay = true; guideTo(0) },
                                             onAppLock = { appLock.change(it, ::toast) },
+                                            confirmSettings = appLock::confirmSettings,
                                             searchTarget = searchTarget, consumed = { searchTarget = null },
                                         )
                                     }

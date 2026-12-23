@@ -17,6 +17,21 @@ import ir.kasra.kasrang.data.ServerConfig
 import ir.kasra.kasrang.data.SplitMode
 
 class KasraVpnService : VpnService() {
+    companion object {
+        @Volatile private var running: KasraVpnService? = null
+
+        internal fun systemProtection(): Pair<Boolean, Boolean>? {
+            if (Build.VERSION.SDK_INT < 29) return null
+            val vpn = running?.takeIf { it.vpnInterface != null } ?: return null
+            return runCatching { vpn.isAlwaysOn to vpn.isLockdownEnabled }.getOrNull()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        running = this
+    }
+
     @Volatile private var vpnInterface: ParcelFileDescriptor? = null
     private val session = SessionService(this, ConnMode.TUN, ::startTunnel, ::stopTunnel)
 
@@ -124,6 +139,7 @@ class KasraVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        if (running === this) running = null
         dns.release()
         session.destroy()
         super.onDestroy()

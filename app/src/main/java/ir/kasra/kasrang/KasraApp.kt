@@ -36,6 +36,7 @@ class KasraApp : Application() {
         privacy = getSharedPreferences("dashboard", 0).getBoolean("privacy", false)
         ir.kasra.kasrang.core.LogBus.pause(getSharedPreferences("dashboard", 0).getBoolean("noHistory", false))
         state = AppState(this)
+        ir.kasra.kasrang.core.LocalDiagnostics.start(this,appScope)
         appScope.launch(Dispatchers.IO) {
             val cutoff = System.currentTimeMillis() - 48 * 3_600_000L
             java.io.File(cacheDir, "updates").listFiles()?.forEach { file ->
@@ -60,7 +61,7 @@ class KasraApp : Application() {
         }
         appScope.launch {
             while (true) {
-                runCatching { state.refreshDueSubscriptions() }
+                runCatching { if (!ir.kasra.kasrang.core.LocalDiagnostics.metered(this@KasraApp)) state.refreshDueSubscriptions() }
                 runCatching { Notifications.subscriptionWarnings(this@KasraApp) }
                 delay(3_600_000L)
             }

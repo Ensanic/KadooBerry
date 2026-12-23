@@ -208,6 +208,12 @@ fun HomeScreen(
 
             }
             session.resumeAtMs?.takeIf { paused }?.let { Countdown(it) }
+            if (ir.kasra.kasrang.core.LocalDiagnostics.dnsChanged) {
+                Card {
+                    Hint("Network DNS changed during this session. This can happen when the network is reconfigured.")
+                    ActionButton("Dismiss") { ir.kasra.kasrang.core.LocalDiagnostics.dnsChanged = false }
+                }
+            }
             SubscriptionWarning(state.subscriptions.toList(), onServers)
             if (phase == Phase.Failed) {
                 ActionButton("Open log", Modifier.fillMaxWidth().padding(top = 8.dp), onClick = onLog)
