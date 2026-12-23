@@ -248,6 +248,7 @@ function render() {
   $("lan").hidden=!lan;
   $("proxy-summary").textContent=proxySummary;
   $("session-summary").textContent=(prefs.autoConnect?"Connect on launch":"Manual start")+" · "+(prefs.timer?"Stop after "+prefs.timer+" min":"No timer");
+  $("firewall-warning").hidden=model.status.rulesPresent!==false;
   $("protection-summary").textContent="Kill Switch "+(prefs.killSwitch?"on":"off")+" · Auto Reconnect "+(prefs.autoReconnect?"on":"off");
   $("data-summary").textContent=prefs.ultraLowUsage ? "Ultra Low Usage · Tracking paused" :
     (prefs.autoFailover?"Failover on":"Failover off")+" · "+(prefs.subAutoRefreshHours?"Refresh every "+prefs.subAutoRefreshHours+" h":"Manual refresh");
@@ -267,6 +268,7 @@ function render() {
   $("method").value=prefs.urlTest?"url":"tcp";
   $("latency-label").textContent=prefs.urlTest?"URL latency":"TCP latency";
   $("url").value=prefs.pingUrl;
+  if(model.status.rulesPresent===true)$("protection-summary").textContent+=" · "+i18n.tr("Firewall rules verified");
   for(const key of ["ipv6","vpnDoh","blockQuic","autoConnect","login","tray","trayServers","hotkeys","killSwitch","autoReconnect"]) $(key).checked=prefs[key];
   $("timer").value=prefs.timer;
   $("logLevel").value=prefs.logLevel;
@@ -917,7 +919,7 @@ async function watch() {
     try {
       const status=await call("status");
       if(prior===model && !locked) {
-        const changed=status.connectionId!==model.status.connectionId || status.phase!==model.status.phase || status.blocked!==model.status.blocked || JSON.stringify(status.dns)!==JSON.stringify(model.dns);
+        const changed=status.rulesPresent!==model.status.rulesPresent || status.connectionId!==model.status.connectionId || status.phase!==model.status.phase || status.blocked!==model.status.blocked || JSON.stringify(status.dns)!==JSON.stringify(model.dns);
         model.dns=status.dns;
         model.status=status;
         model.budget=status.budget;

@@ -9,6 +9,7 @@ mod killswitch;
 mod leak;
 mod logs;
 mod presence;
+mod probe;
 mod profile;
 mod proxy;
 mod recovery;
@@ -1455,6 +1456,7 @@ fn main() {
             map_origin,
             network_epoch,
             remote_backup::webdav_backup,
+            probe::network_echo,
             automation::local_control,
             path_test,
             speed_sample,

@@ -48,11 +48,14 @@ Beta 2 uses Xray 26.12.22. Saved proxy settings are converted to its new outboun
 - Privacy mode suspends new app logs, server health records, timeline events, graph samples and desktop Discord updates. Existing history, data budgets and OS records are separate.
 - Desktop Settings can use a local PIN to discourage casual access. This only gates the Settings screen. The PIN does not encrypt profile files. Choosing K or ک also changes the running window and tray icons. High contrast and reduced motion are optional. The floating window opens on the main window's display and can recover after a monitor disconnect.
 
+- On Windows and Android, open Network path while disconnected to run five ICMP echo requests, a numeric trace capped at 16 hops, or an IPv4 packet size check. The OS sends these to 1.1.1.1 over the system route. Some Android builds lack the required ping flags. A missing reply can indicate rate limiting. The largest acknowledged size is a lower bound, not an exact path MTU. These checks do not measure each VPN server.
+- Windows checks installed Kill Switch filter IDs, actions and sublayer on status refresh, at most every 30 seconds. An alert appears if verification fails. This does not intentionally break a tunnel or prove that traffic cannot leak.
+
 ## Remaining work
 
 This first beta covers part of the v3 roadmap. Features differ by platform.
 
-- Network tools still need packet loss measurement, tunneled DNS over QUIC, automatic kill-switch verification, traceroute and path MTU discovery. The bundled [Xray implementation](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/app/dns/nameserver.go) supports local QUIC DNS only.
+- Network tools still need per-server packet loss measurement, tunneled DNS over QUIC and end-to-end kill-switch verification. The bundled [Xray implementation](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/app/dns/nameserver.go) supports local QUIC DNS only.
 - Profiles and filters cover some gaming and streaming needs. Dedicated UDP prioritization, streaming verification, multi-peer WireGuard support, TUIC and separate tag metadata are pending. The JSON editor handles a single outbound.
 - Encrypted backups transfer settings manually. Continuous cross-platform or cloud sync and anonymous crash reporting are pending. No new crash collection service is enabled.
 - App battery usage opens Android's estimate. Comprehensive accessibility and monitor testing, guaranteed hardware-backed keys, and silent installation are unfinished. Shortcuts and startup support depend on the OS.

@@ -11,6 +11,10 @@ pub const MARK: u32 = 0x4b42;
 pub struct Lock(#[allow(dead_code)] os::Guard);
 
 impl Lock {
+    #[cfg(target_os = "windows")]
+    pub fn rules_present(&self) -> bool {
+        self.0.rules_present()
+    }
     pub fn engage(core: &std::path::Path) -> Result<Self, String> {
         os::engage(core).map(Self)
     }
@@ -48,8 +52,12 @@ mod os {
     const LOCAL: u8 = 4;
     const EVERYTHING: u8 = 0;
 
-    pub struct Guard(HANDLE);
-    // The handle is only ever closed, which any thread may do.
+    pub struct Guard(
+        HANDLE,
+        std::cell::RefCell<Vec<(u64, u32)>>,
+        std::cell::Cell<Option<(std::time::Instant, bool)>>,
+    );
+    // The desktop mutex serializes access to the filter engine and its dynamic session.
     unsafe impl Send for Guard {}
 
     impl Drop for Guard {
@@ -84,6 +92,35 @@ mod os {
     }
 
     impl Guard {
+        pub fn rules_present(&self) -> bool {
+            if let Some((at, ok)) = self.2.get() {
+                if at.elapsed() < std::time::Duration::from_secs(30) {
+                    return ok;
+                }
+            }
+            let rules = self.1.borrow();
+            let ok = !rules.is_empty()
+                && rules.iter().all(|&(id, action)| {
+                    let mut filter = null_mut();
+                    // WFP owns the returned allocation. Only inspect the fixed header.
+                    unsafe {
+                        if FwpmFilterGetById0(self.0, id, &mut filter) != 0 || filter.is_null() {
+                            return false;
+                        }
+                        let matched = (*filter).filterId == id
+                            && (*filter).action.r#type == action
+                            && (*filter).subLayerKey.data1 == SUBLAYER.data1
+                            && (*filter).subLayerKey.data2 == SUBLAYER.data2
+                            && (*filter).subLayerKey.data3 == SUBLAYER.data3
+                            && (*filter).subLayerKey.data4 == SUBLAYER.data4;
+                        FwpmFreeMemory0(&mut filter.cast());
+                        matched
+                    }
+                });
+            self.2.set(Some((std::time::Instant::now(), ok)));
+            ok
+        }
+
         fn add(
             &self,
             layer: GUID,
@@ -165,7 +202,10 @@ mod os {
             } else {
                 FWP_ACTION_BLOCK
             };
-            check(unsafe { FwpmFilterAdd0(self.0, &filter, null_mut(), null_mut()) })
+            let mut id = 0;
+            check(unsafe { FwpmFilterAdd0(self.0, &filter, null_mut(), &mut id) })?;
+            self.1.borrow_mut().push((id, filter.action.r#type));
+            Ok(())
         }
 
         fn fill(&self, core: *mut FWP_BYTE_BLOB, own: *mut FWP_BYTE_BLOB) -> Result<(), String> {
@@ -242,7 +282,7 @@ mod os {
                 &mut handle,
             )
         })?;
-        let guard = Guard(handle);
+        let guard = Guard(handle, Default::default(), Default::default());
         let mut name: Vec<u16> = "KadooBerry Kill Switch\0".encode_utf16().collect();
         let mut sublayer = FWPM_SUBLAYER0 {
             subLayerKey: SUBLAYER,

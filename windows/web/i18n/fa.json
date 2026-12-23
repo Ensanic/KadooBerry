@@ -1,4 +1,13 @@
 {
+ "Network path": "مسیر شبکه",
+ "Trace route": "ردیابی مسیر",
+ "ICMP packet loss": "افت بسته‌های ICMP",
+ "Check MTU": "بررسی MTU",
+ "Largest acknowledged IPv4 packet": "بزرگ‌ترین بستهٔ IPv4 پاسخ‌گرفته",
+ "Test unavailable": "آزمایش در دسترس نیست",
+ "Uses system ICMP to Cloudflare (1.1.1.1) outside KadooBerry. Routers may ignore probes. Results stay here.": "آزمایش از طریق ICMP سیستم و خارج از کدوبری با کلادفلر (1.1.1.1) انجام می‌شود. بعضی روترها پاسخ نمی‌دهند. نتایج فقط همین‌جا نمایش داده می‌شوند.",
+ "Could not verify Kill Switch rules. Traffic may be exposed.": "قوانین قطع اضطراری تأیید نشد. ممکن است ترافیک محافظت نشود.",
+ "Firewall rules verified": "قوانین فایروال تأیید شدند",
  "Settings PIN": "رمز تنظیمات",
  "App and tray icon": "آیکون برنامه و سینی سیستم",
  "High contrast": "کنتراست بالا",

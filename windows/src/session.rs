@@ -134,6 +134,10 @@ impl Desktop {
 
     pub fn session_status(&mut self) -> Value {
         let mut value = self.engine.status();
+        #[cfg(target_os = "windows")]
+        if let Some(lock) = &self.lock {
+            value["rulesPresent"] = json!(lock.rules_present());
+        }
         value["blocked"] = json!(value["phase"] != "Connected" && self.holding_back());
         value
     }

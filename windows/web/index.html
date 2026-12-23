@@ -62,6 +62,7 @@
           <button data-import class="secondary"><i data-icon="plus"></i>Import</button>
         </div>
       </header>
+      <p role="alert" id="firewall-warning" hidden>Could not verify Kill Switch rules. Traffic may be exposed.</p>
       <div id="guide" class="between" hidden></div>
       <div id="layout-preview" class="tools" hidden></div>
       <div id="update-notice" class="between" hidden>
@@ -363,6 +364,7 @@
             <label class="tools switch"><input id="hourly-clear" type="checkbox">Clear activity hourly</label>
             <label class="tools switch"><input id="dns-warning" type="checkbox">DNS change warning</label>
             <p class="note">Warn when the configured tunnel resolver changes, including after a restore.</p>
+            <button class="secondary" id="network-probe" hidden>Network path</button>
             <button class="secondary" id="report">Data & diagnostics</button>
             <div class="tools"><label for="logLevel">Log level</label><select id="logLevel"><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option><option value="debug">Debug</option></select></div>
             <p class="note">How much Xray writes to the activity log. Info and Debug can include the addresses you visit.</p>

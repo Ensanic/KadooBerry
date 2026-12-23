@@ -802,6 +802,7 @@ function renderDashboard(){
   lastConfiguredDns=resolver;
   const prefs=model.preferences;
   showUpdateNotice();
+  $("network-probe").hidden=!navigator.userAgent.includes("Windows") || isLive() || model.status.blocked || prefs.ultraLowUsage;
   $("path-test").hidden=$("speed-test").hidden=!isLive()||prefs.ultraLowUsage;
   $("noHistory").checked=!!prefs.noHistory;
   if(prefs.noHistory){logEntries=[];$("lines").replaceChildren();}
@@ -840,6 +841,34 @@ function setupDashboard(){
       finally{start.disabled=false;}
     },"primary");
     area.append(results,start);
+  };
+  $("network-probe").onclick=()=>{
+    const area=panel("Network path","Uses system ICMP to Cloudflare (1.1.1.1) outside KadooBerry. Routers may ignore probes. Results stay here.");
+    const result=verbatim(node("pre","",""));
+    let stopped=false;
+    $("sheet").addEventListener("close",()=>{stopped=true;},{once:true});
+    const buttons=["ICMP packet loss","Trace route","Check MTU"].map((label,mode)=>action(label,async()=>{
+      buttons.forEach(b=>b.disabled=true);
+      const sizes=mode===2?[1280,1360,1400,1420,1450,1492,1500]:Array(mode===1?16:5).fill(0);
+      let received=0,max=0;
+      result.textContent="";
+      try{
+        for(let i=0;i<sizes.length;i++){
+          if(stopped||!area.isConnected||!$("sheet").open||document.hidden||privacyEnabled())return;
+          const [reply,hop]=await invoke("network_echo",{ttl:mode===1?i+1:64,size:sizes[i]});
+          if(reply){received++;max=sizes[i];}
+          if(mode===1){
+            result.textContent+=(i+1)+"   "+(hop||"*")+"\n";
+            if(reply)break;
+          }else result.textContent=(i+1)+"/"+sizes.length;
+          if(i+1<sizes.length)await new Promise(r=>setTimeout(r,250));
+        }
+        if(mode===0)result.textContent=i18n.tr(label)+" · "+(100-received*20)+"%";
+        if(mode===2)result.textContent=i18n.tr("Largest acknowledged IPv4 packet")+" · "+(max||"—");
+      }catch{result.textContent=i18n.tr("Test unavailable");}
+      finally{buttons.forEach(b=>b.disabled=false);}
+    }));
+    area.append(...buttons,result);
   };
   $("speed-test").onclick=()=>{
     const area=panel("Speed test","Uses about 5 MB through the current tunnel. Measures a 4 MB download and a 1 MB upload to Cloudflare, including connection time.");
