@@ -125,9 +125,9 @@ function editor(s){
   const fields={};
   const proxy=s.protocol==="http"||s.protocol==="socks";
   const account=proxy?{username:"Username",password:"Password"}:{};
-  for(const [key,title] of Object.entries({name:"Name",host:"Host",port:"Port",...account,sni:"Server name (SNI)",fingerprint:"TLS fingerprint",notes:"Notes"}))
+  for(const [key,title] of Object.entries({name:"Name",host:"Host",port:"Port",...account,sni:"Server name (SNI)",fingerprint:"TLS fingerprint",notes:"Notes",tags:"Tags"}))
     fields[key]=field(area,title,s[key],{port:"number",password:"password"}[key]||"text");
-  area.append(node("p","note","Add tags to Notes with #work or #video. Separate them with spaces."));
+  area.append(node("p","note","Separate tags with spaces"));
   const validate=()=>{
     const ok=!!fields.name.value.trim()&&!!fields.host.value.trim()&&!/\s/.test(fields.host.value.trim())&&
       Number.isInteger(fields.port.valueAsNumber)&&fields.port.valueAsNumber>=1&&fields.port.valueAsNumber<=65535;

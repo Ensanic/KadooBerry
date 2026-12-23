@@ -170,7 +170,7 @@ class AppState(context: Context) {
                     summary = "",
                     outboundJson = ob.toString(),
                     group = o.optString("group"),
-                    notes = o.optString("notes"),
+                    notes = o.optString("notes"), tags = o.optString("tags"),
                 )
             }
         }
@@ -305,7 +305,7 @@ class AppState(context: Context) {
             val old = servers.filter { it.group == name }
             val byConfig = old.associateBy { it.outboundJson }
             val updated = fresh.distinctBy { it.outboundJson }.map { server ->
-                byConfig[server.outboundJson]?.let { server.copy(id = it.id, notes = it.notes) } ?: server
+                byConfig[server.outboundJson]?.let { server.copy(id = it.id, notes = it.notes, tags = it.tags) } ?: server
             }
             applySubscription(name, Subscription(name, url, System.currentTimeMillis(), usage, current?.history.orEmpty()),
                 old, updated, restored = false)

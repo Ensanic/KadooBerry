@@ -1,4 +1,7 @@
 {
+ "Tags": "برچسب‌ها",
+ "Separate tags with spaces": "برچسب‌ها را با فاصله جدا کنید",
+ "Tags must fit in 256 characters.": "مجموع برچسب‌ها نباید بیشتر از ۲۵۶ نویسه باشد.",
  "DNS over QUIC via AdGuard DNS": "DNS روی QUIC با AdGuard DNS",
  "Uses AdGuard DNS through your tunnel instead of the selected resolver. Requires UDP support.": "از طریق تونل به‌جای سرویس انتخابی از AdGuard DNS استفاده می‌کند. نیازمند پشتیبانی UDP است.",
  "DNS over QUIC unavailable.": "DNS روی QUIC در دسترس نیست.",

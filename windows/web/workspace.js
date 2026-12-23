@@ -179,7 +179,7 @@
         });
       }
       if(input.value.trim())for(const server of model.servers.filter(s=>
-        matchesText([s.name,s.group,s.protocol,s.notes].join(" "),input.value)).slice(0,12)){
+        matchesText([s.name,s.group,s.protocol,s.notes,s.tags].join(" "),input.value)).slice(0,12)){
         option(list,server.name,server.protocol,async()=>{
           $("sheet").close();$("server-search").value=server.name;
           for(const key of ["country-filter","protocol-filter","group-filter"])$(key).value="";

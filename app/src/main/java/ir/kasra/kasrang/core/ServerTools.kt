@@ -35,6 +35,7 @@ data class ServerEdit(
     val fingerprint: String? = null,
     val username: String? = null,
     val password: String? = null,
+    val tags:String = "",
 )
 
 data class UpdateInfo(
@@ -157,6 +158,10 @@ object ServerTools {
             outboundJson = ob.toString(),
             raw = "",
             notes = edit.notes.trim(),
+            tags = edit.tags.split(Regex("""[\s,،]+""")).map { it.removePrefix("#").lowercase() }
+                .filter(String::isNotBlank).distinct().joinToString(" ").also {
+                    require(it.length<=256){ "Tags must fit in 256 characters." }
+                },
         )
     }
 

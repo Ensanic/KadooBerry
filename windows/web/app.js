@@ -378,7 +378,8 @@ function byPing(a,b) {
   return x===y?0:x<y?-1:1;
 }
 function serverTags(s){
-  return Array.from(String(s.notes||"").matchAll(/(?:^|\s)#([\p{L}\p{N}_\u200c-]{1,32})(?=\s|$)/gu),m=>m[1].toLowerCase());
+  const legacy=Array.from(String(s.notes||"").matchAll(/(?:^|\s)#([\p{L}\p{N}_\u200c-]{1,32})(?=\s|$)/gu),m=>m[1].toLowerCase());
+  return [...new Set([...legacy,...(s.tags||"").split(" ").filter(Boolean)])];
 }
 function matches() {
   const q = $("server-search").value.toLowerCase().trim();
@@ -391,7 +392,7 @@ function matches() {
     const code=serverCountry(s.name);
     if(country && code!==country)return false;
     if(!words.length)return true;
-    const text=[s.name,detail(s),s.group,s.notes,code,catalog.find(c=>c.code===code)?.name].join(" ").toLowerCase();
+    const text=[s.name,detail(s),s.group,s.notes,s.tags,code,catalog.find(c=>c.code===code)?.name].join(" ").toLowerCase();
     return words.every(word=>text.includes(word));
   });
   return sortByPing?found.sort(byPing):found;
@@ -441,7 +442,7 @@ function listServers() {
     if(flag) badge.append(flag);
     else if (active) badge.append(icon("check"));
     else badge.textContent = protocolMark(server.protocol);
-    select.append(badge,verbatim(info(cleanLabel(name),detail(server)+(server.notes?" · "+server.notes:""))));
+    select.append(badge,verbatim(info(cleanLabel(name),detail(server)+(server.tags?" · #"+server.tags.split(" ").join(" #"):"")+(server.notes?" · "+server.notes:""))));
     const ms = node("span","pill");
     ms.id = "ping-"+id;
     showLatency(ms, pending.has(id)?"Testing…":delays.get(id)||"");

@@ -328,7 +328,7 @@ impl Import {
                 before.push(s.clone());
                 old.insert(
                     s.outbound.to_string(),
-                    (s.id.clone(), s.favorite, s.notes.clone()),
+                    (s.id.clone(), s.favorite, s.notes.clone(), s.tags.clone()),
                 );
                 false
             });
@@ -347,10 +347,11 @@ impl Import {
             if !seen.insert(key.clone()) {
                 continue;
             }
-            if let Some((id, favorite, notes)) = old.remove(&key) {
+            if let Some((id, favorite, notes, tags)) = old.remove(&key) {
                 server.id = id;
                 server.favorite = favorite;
                 server.notes = notes;
+                server.tags = tags;
             }
             server.group = self.group.clone();
             target.servers.push(server);

@@ -440,7 +440,7 @@ object PortableBackup {
                 put("id", srv.id); put("name", srv.name); put("host", srv.address)
                 put("port", srv.port); put("outbound", JSONObject(srv.outboundJson))
                 put("group", srv.group); put("favorite", srv.id in s.favorites)
-                put("notes", srv.notes)
+                put("notes", srv.notes); put("tags",srv.tags)
             })
         }
         val rulesObj = JSONObject().apply {

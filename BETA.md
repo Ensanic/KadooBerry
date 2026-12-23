@@ -86,12 +86,14 @@ Gaming enables UDP priority. You can also select it in network settings. Reconne
 
 Enable this option to use AdGuard DNS for tunnel DNS questions. It replaces the resolver selection for this session and is mutually exclusive with DNS over HTTPS. A local helper wraps queries in QUIC with certificate verification for dns.adguard-dns.com. Xray sends the resulting packets to 94.140.14.14 on UDP 853 through the selected tunnel. If UDP is blocked, switch to DoH manually. Existing separate routes for update lookups and initial server resolution are unchanged.
 
+Server tags have a separate field in Edit server and travel with encrypted backups. Existing hashtags in notes still work.
+
 ## Remaining work
 
 This first beta covers part of the v3 roadmap. Features differ by platform.
 
 - Network tools still need per-server packet loss measurement and end-to-end kill-switch verification.
-- Profiles and filters cover some gaming and streaming needs. Streaming playback verification and separate tag metadata are pending. The JSON editor handles a single outbound.
+- Profiles and filters cover some gaming and streaming needs. Streaming playback verification is pending. The JSON editor handles a single outbound.
 - Automatic merging across devices and automatic anonymous crash reporting are pending. No new crash collection service is enabled.
 - App battery usage opens Android's estimate. Comprehensive accessibility and monitor testing, guaranteed hardware-backed keys and unattended installation are unfinished. Shortcuts and startup support depend on the OS.
 - CI builds do not verify watch pairing, TV remote input, real-world VPN routing or a notarized Mac install. Test on a secondary device before relying on this beta.

@@ -330,6 +330,8 @@ pub struct Server {
     pub favorite: bool,
     #[serde(default)]
     pub notes: String,
+    #[serde(default)]
+    pub tags: String,
 }
 
 #[derive(Deserialize)]
@@ -339,6 +341,8 @@ pub struct ServerEdit {
     pub name: String,
     #[serde(default)]
     pub notes: String,
+    #[serde(default)]
+    pub tags: String,
     pub host: String,
     pub port: u16,
     #[serde(default)]
@@ -430,6 +434,21 @@ impl Server {
             return Err("Notes must be under 500 characters.".into());
         }
         self.name = name.to_owned();
+        let mut tags = Vec::new();
+        for raw in edit
+            .tags
+            .split(|c: char| c.is_whitespace() || c == ',' || c == '،')
+        {
+            let tag = raw.trim_start_matches('#').to_lowercase();
+            if !tag.is_empty() && !tags.contains(&tag) {
+                tags.push(tag);
+            }
+        }
+        let tags = tags.join(" ");
+        if tags.chars().count() > 256 {
+            return Err("Tags must fit in 256 characters.".into());
+        }
+        self.tags = tags;
         self.notes = edit.notes.trim().to_owned();
         self.host = host.to_owned();
         self.port = edit.port;
@@ -764,6 +783,7 @@ pub(crate) fn outbound(mut raw: Value, label: &str) -> Result<Server, String> {
         group: String::new(),
         favorite: false,
         notes: String::new(),
+        tags: String::new(),
     })
 }
 
@@ -1265,6 +1285,7 @@ mod tests {
             id: String::new(),
             name: "Renamed".into(),
             notes: String::new(),
+            tags: String::new(),
             host: "192.0.2.9".into(),
             port: 3128,
             sni: None,

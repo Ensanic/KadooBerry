@@ -105,7 +105,7 @@ fun ServersScreen(
     val protocols = remember(servers) { servers.map { it.protocol }.distinct().sorted() }
     val tags = remember(servers) {
         val pattern = Regex("""(?:^|\s)#([\p{L}\p{N}_\u200c-]{1,32})(?=\s|$)""")
-        servers.associate { server -> server.id to pattern.findAll(server.notes).map { it.groupValues[1].lowercase() }.toSet() }
+        servers.associate { server -> server.id to (pattern.findAll(server.notes).map { it.groupValues[1].lowercase() }.toSet() + server.tags.split(" ").filter { it.isNotBlank() }) }
     }
     val tagChoices = remember(tags) { tags.values.flatten().distinct().sorted() }
     val matching = remember(servers, filter, query, favorites, starred, country, protocol, names, tag) {
@@ -118,7 +118,7 @@ fun ServersScreen(
             (country.isEmpty() || flagCode(it.name) == country) &&
             words.all { word ->
                 val code = flagCode(it.name).orEmpty()
-                listOf(it.name, it.address, it.protocol, it.group, it.notes, code, names[code].orEmpty())
+                listOf(it.name, it.address, it.protocol, it.group, it.notes, it.tags, code, names[code].orEmpty())
                     .any { field -> field.contains(word, true) }
             }
         }
@@ -434,6 +434,8 @@ private fun ServerRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false)
             Text("${server.protocol} · ${server.address}:${server.port}", color = p.muted,
                 style = KasraTypography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false)
+            if (server.tags.isNotBlank()) Text(server.tags.split(" ").joinToString(" ") { "#$it" }, color=p.accent,
+                style=KasraTypography.bodySmall, maxLines=1,translate=false)
             if (server.notes.isNotBlank()) Text(server.notes, color = p.muted, style = KasraTypography.bodySmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false)
             val ms = server.pingMs

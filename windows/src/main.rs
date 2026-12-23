@@ -775,7 +775,7 @@ impl Desktop {
             .map(|s| {
                 let (username, password) = s.account();
                 json!({
-                    "chainCompatible":profile::chain_compatible(&s.outbound),"username":username,"password":password,"id":s.id,"name":s.name,"notes":s.notes,"favorite":s.favorite,"group":s.group,
+                    "chainCompatible":profile::chain_compatible(&s.outbound),"username":username,"password":password,"id":s.id,"name":s.name,"notes":s.notes,"tags":s.tags,"favorite":s.favorite,"group":s.group,
                     "host":s.host,"port":s.port,"sni":s.sni(),"fingerprint":s.fingerprint(),
                     "protocol":s.outbound["protocol"]
                 })

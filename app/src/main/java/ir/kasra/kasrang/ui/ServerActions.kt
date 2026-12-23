@@ -100,7 +100,7 @@ internal fun ServerMenu(state: AppState, server: ServerConfig, onDelete: () -> U
                         busy=true
                         val i=state.servers.indexOf(server)
                         if (i>=0 && ConnectionController.session.server?.id!=server.id) {
-                            val change=valid.copy(id=server.id,name=server.name,notes=server.notes)
+                            val change=valid.copy(id=server.id,name=server.name,notes=server.notes,tags=server.tags)
                             state.servers[i]=change
                             try {state.persist(); close()}
                             catch (error: Exception) {
@@ -132,7 +132,7 @@ private fun EditDialog(state: AppState, server: ServerConfig, close: () -> Unit)
     val scope = rememberCoroutineScope()
     val values = remember { mutableStateListOf(server.name, server.address, server.port.toString(),
         ServerTools.sniOf(server), ServerTools.fingerprintOf(server), server.notes,
-        ServerTools.accountOf(server).first, ServerTools.accountOf(server).second) }
+        ServerTools.accountOf(server).first, ServerTools.accountOf(server).second,server.tags) }
     val proxy = remember(server) { ServerTools.isProxy(server) }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -144,10 +144,12 @@ private fun EditDialog(state: AppState, server: ServerConfig, close: () -> Unit)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Hint(text)
                     InputField(values[index], { values[index] = it }, text, singleLine = index != 5)
-                    if (index == 5) Hint("Add tags to Notes with #work or #video. Separate them with spaces.")
+
                 }
             }
         }
+        Hint("Tags")
+        InputField(values[8],{values[8]=it.take(256)},"Separate tags with spaces")
         if (proxy) listOf("Username", "Password").forEachIndexed { index, text ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Hint(text)
@@ -169,7 +171,7 @@ private fun EditDialog(state: AppState, server: ServerConfig, close: () -> Unit)
                 try {
                     state.updateServer(ServerEdit(server.id, values[0], values[5], values[1],
                         values[2].toIntOrNull() ?: 0, values[3], values[4],
-                        values[6].takeIf { proxy }, values[7].takeIf { proxy }))
+                        values[6].takeIf { proxy }, values[7].takeIf { proxy },values[8]))
                     val updated = state.servers.first { it.id == server.id }
                     val current = ConnectionController.session
                     if (current.server?.id == server.id) {

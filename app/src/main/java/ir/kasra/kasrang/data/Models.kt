@@ -19,6 +19,7 @@ data class ServerConfig(
     var group: String = "", // subscription/group name, "" = manual
     val raw: String = "",
     var notes: String = "",
+    val tags: String = "",
 ) {
     // Measurements are transient. Updating one row must not replace the server list.
     var pingMs by mutableStateOf<Long?>(null)
@@ -29,7 +30,7 @@ data class ServerConfig(
         put("id", id); put("name", name); put("protocol", protocol)
         put("address", address); put("port", port); put("summary", summary)
         put("outbound", outboundJson); put("group", group); put("raw", raw)
-        put("notes", notes)
+        put("notes", notes); put("tags",tags)
     }
 
     companion object {
@@ -43,7 +44,7 @@ data class ServerConfig(
             outboundJson = o.optString("outbound"),
             group = o.optString("group"),
             raw = o.optString("raw"),
-            notes = o.optString("notes"),
+            notes = o.optString("notes"), tags = o.optString("tags"),
         )
     }
 }
