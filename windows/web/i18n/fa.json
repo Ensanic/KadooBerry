@@ -1251,5 +1251,15 @@
  "Invalid WireGuard configuration.": "پیکربندی WireGuard نامعتبر است.",
  "Disconnect before replacing a chain hop.": "قبل از جایگزینی یکی از سرورهای زنجیره، اتصال را قطع کنید.",
  "Disconnect before removing a chain hop.": "قبل از حذف یکی از سرورهای زنجیره، اتصال را قطع کنید.",
- "Use at least 12 characters.": "حداقل ۱۲ نویسه وارد کنید."
+ "Use at least 12 characters.": "حداقل ۱۲ نویسه وارد کنید.",
+ "Run 5 probes": "اجرای ۵ پروب",
+ "Application probe loss (not ICMP). Avoids background polling.": "درصد خطای پروب اپلیکیشن (نه ICMP). بدون تست پس‌زمینه.",
+ "Format JSON": "مرتب‌سازی JSON",
+ "Reset": "بازنشانی",
+ "Copy JSON": "کپی JSON",
+ "Edit a single outbound object only.": "فقط یک شیء outbound قابل ویرایش است.",
+ "Loss 100% · No reply": "اتلاف ۱۰۰٪ · بدون پاسخ",
+ "Back up local edits first, then use Encrypted cloud backup to restore remote changes or re-upload.": "ابتدا از تغییرات محلی نسخه پشتیبان بگیرید، سپس از بکاپ ابری رمزنگاری‌شده برای بازگردانی یا آپلود مجدد استفاده کنید.",
+ "Remote backup changed. Review via Encrypted cloud backup.": "بکاپ روی سرور تغییر کرده است. از بخش بکاپ ابری رمزنگاری‌شده بررسی کنید.",
+ "Dismiss": "بستن"
 }

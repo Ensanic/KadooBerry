@@ -85,23 +85,78 @@ function serverActions(s){
   option(area,"Edit server","Address, TLS settings and notes",()=>editor(s));
   option(area,"Xray outbound","JSON",async()=>{
     const data=await invoke("export_server",{id:s.id});
+    const original=JSON.stringify(data.outbound,null,2);
     const el=panel("Xray outbound","Contains credentials. Edit only a trusted server. Disconnect it before saving.");
     const code=node("textarea","wide");code.rows=12;code.dir="ltr";code.spellcheck=false;
-    code.maxLength=131072;code.value=JSON.stringify(data.outbound,null,2);
+    code.maxLength=131072;code.value=original;
+    const forbidden=["outbounds","inbounds","routing","api","dns","policy","stats"];
+    const validate=()=>{
+      let valid=false;
+      try {
+        const x=JSON.parse(code.value);
+        valid=!!x&&typeof x==="object"&&!Array.isArray(x)&&!!x.protocol&&!!x.settings&&!forbidden.some(k=>k in x);
+      }catch{}
+      $("sheet-error").textContent=valid?"":"Invalid outbound";
+      save.disabled=!valid;
+      return valid;
+    };
     const save=action("Save changes",async()=>{
+      if(!validate())return;
       if(await submit("editOutbound",{id:s.id,data:code.value},"Changes saved"))delays.delete(s.id);
     },"primary");
-    code.oninput=()=>{
-      let valid=false;
-      try {const x=JSON.parse(code.value);valid=!!x.protocol&&!!x.settings&&!x.outbounds;}catch{}
-      $("sheet-error").textContent=valid?"":"Invalid outbound";save.disabled=!valid;
-    };
-    el.append(code,save);
+    const tools=node("div","tools");
+    tools.append(
+      action("Format JSON",()=>{
+        try{code.value=JSON.stringify(JSON.parse(code.value),null,2);validate();}
+        catch{$("sheet-error").textContent=i18n.tr("Invalid outbound");}
+      },"plain"),
+      action("Reset",()=>{code.value=original;validate();},"plain"),
+      action("Copy JSON",async()=>{
+        try{await navigator.clipboard.writeText(code.value);notice("Copied");}
+        catch{notice("Copy failed");}
+      },"plain")
+    );
+    code.oninput=validate;
+    el.append(code,tools,save);
   });
   option(area,"Data budget","Set a limit or reset usage",()=>budgetDialog(s));
   option(area,"Server health","Latency, jitter and reliability",async()=>{
     const el=panel(s.name,"Server health");
-    el.append(healthRow(await invoke("server_health",{id:s.id})));
+    const summaryBox=node("div","stack");
+    summaryBox.append(healthRow(await invoke("server_health",{id:s.id})));
+    const probeOut=node("p","note","");
+    const note=node("p","note","Application probe loss (not ICMP). Avoids background polling.");
+    const probeBtn=action("Run 5 probes",async()=>{
+      if(model.preferences.ultraLowUsage||privacyEnabled()){
+        probeOut.textContent=i18n.tr("Test unavailable");return;
+      }
+      probeBtn.disabled=true;
+      const samples=[];let missed=0;
+      try{
+        for(let i=0;i<5;i++){
+          if(!el.isConnected||!$("sheet").open||privacyEnabled())return;
+          probeOut.textContent=(i+1)+"/5…";
+          const ms=await invoke("ping",{id:s.id});
+          if(typeof ms==="number"&&ms>=0)samples.push(ms);
+          else missed++;
+          if(i<4)await new Promise(r=>setTimeout(r,200));
+        }
+        const loss=Math.round((missed/5)*100);
+        if(samples.length){
+          const avg=Math.round(samples.reduce((a,b)=>a+b,0)/samples.length);
+          let jitter=0;
+          if(samples.length>1){
+            let sum=0;for(let i=1;i<samples.length;i++)sum+=Math.abs(samples[i]-samples[i-1]);
+            jitter=Math.round(sum/(samples.length-1));
+          }
+          probeOut.textContent=avg+" ms · Jitter "+jitter+" ms · Loss "+loss+"%";
+        }else probeOut.textContent="Loss 100% · No reply";
+        summaryBox.replaceChildren(healthRow(await invoke("server_health",{id:s.id})));
+      }catch{if(el.isConnected)probeOut.textContent=i18n.tr("Test unavailable");}
+      finally{probeBtn.disabled=false;}
+    },"primary");
+    probeBtn.disabled=!!model.preferences.ultraLowUsage||privacyEnabled();
+    el.append(summaryBox,probeOut,note,probeBtn);
     el.append(action("Clear history",async()=>{
       if(await ask("Clear this server’s measurements?","Clear")){
         await invoke("clear_server_health",{id:s.id});$("sheet").close();

@@ -46,7 +46,9 @@
       const response=await invoke("webdav_backup",{...current.account,upload,inspect:!upload,expected:current.tag});
       if(current!==sync)return;
       if(!strongTag(response.etag)||(!upload&&response.etag!==current.tag)){
-        setSync(null,"Remote backup changed. Sync stopped.");return;
+        setSync(null,"Remote backup changed. Sync stopped.");
+        notice("Remote backup changed. Review via Encrypted cloud backup.");
+        return;
       }
       current.tag=response.etag;
       if(upload)current.revision=response.revision;

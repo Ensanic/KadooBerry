@@ -82,12 +82,15 @@ internal fun ServerMenu(state: AppState, server: ServerConfig, onDelete: () -> U
     when (selected) {
         "Edit server" -> EditDialog(state, server, close)
         "Xray outbound" -> {
-            var raw by remember { mutableStateOf(org.json.JSONObject(server.outboundJson).toString(2)) }
+            val original = remember(server.outboundJson) { org.json.JSONObject(server.outboundJson).toString(2) }
+            val clipboard = LocalClipboardManager.current
+            var raw by remember { mutableStateOf(original) }
             var busy by remember { mutableStateOf(false) }
+            val forbidden = remember { listOf("outbounds", "inbounds", "routing", "api", "dns", "policy", "stats") }
             val valid = remember(raw) { runCatching {
                 require(raw.length <= 131072)
                 val obj = org.json.JSONObject(raw)
-                require(obj.has("protocol") && obj.has("settings") && !obj.has("outbounds"))
+                require(obj.has("protocol") && obj.has("settings") && forbidden.none { obj.has(it) })
                 Parser.parseText(obj.toString(),server.group).servers.single()
             }.getOrNull() }
             val active = ConnectionController.session.active &&
@@ -96,7 +99,19 @@ internal fun ServerMenu(state: AppState, server: ServerConfig, onDelete: () -> U
                 Hint("Contains credentials. Edit only a trusted server. Disconnect it before saving.")
                 InputField(raw, { raw=it }, "JSON", mono=true, singleLine=false, minHeight=170.dp)
                 if (valid == null) Hint("Invalid outbound",LocalPalette.current.danger)
-                ActionButton("Save changes", enabled=valid!=null && !active && !busy) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton("Format JSON", Modifier.weight(1f)) {
+                        runCatching { org.json.JSONObject(raw).toString(2) }
+                            .onSuccess { raw = it }
+                            .onFailure { onMessage("Invalid outbound") }
+                    }
+                    ActionButton("Reset", Modifier.weight(1f)) { raw = original }
+                    ActionButton("Copy", Modifier.weight(1f)) {
+                        clipboard.setText(AnnotatedString(raw))
+                        onMessage("Copied")
+                    }
+                }
+                ActionButton("Save changes", Modifier.fillMaxWidth(), primary = true, enabled=valid!=null && !active && !busy) {
                     if (valid != null) scope.launch {
                         busy=true
                         val i=state.servers.indexOf(server)
@@ -117,9 +132,50 @@ internal fun ServerMenu(state: AppState, server: ServerConfig, onDelete: () -> U
             }
         }
         "Data budget" -> BudgetDialog(state, server, close)
-        "Health" -> ToolDialog("Server health", close) {
-            HealthDetails(state.features.serverHealth(listOf(server)).first())
-            ActionButton("Clear history") { state.features.clearHealth(server.id); close() }
+        "Health" -> {
+            val ctx = LocalContext.current
+            var health by remember { mutableStateOf(state.features.serverHealth(listOf(server)).first()) }
+            var probing by remember { mutableStateOf(false) }
+            var probeText by remember { mutableStateOf("") }
+            ToolDialog("Server health", close) {
+                HealthDetails(health)
+                if (probeText.isNotEmpty()) Hint(probeText)
+                Hint("Application probe loss (not ICMP). Avoids background polling.")
+                ActionButton(
+                    if (probing) "Testing…" else "Run 5 probes",
+                    Modifier.fillMaxWidth(),
+                    primary = true,
+                    enabled = !probing && !state.settings.ultraLowUsage && !ir.kasra.kasrang.core.LogBus.privateSession,
+                ) {
+                    probing = true
+                    scope.launch {
+                        val samples = mutableListOf<Long>()
+                        var missed = 0
+                        try {
+                            repeat(5) { idx ->
+                                probeText = "${idx + 1}/5…"
+                                val ms = runCatching { ir.kasra.kasrang.core.CoreManager.ping(ctx, server, state.settings) }.getOrNull()
+                                if (ms != null && ms >= 0L) {
+                                    samples += ms
+                                    state.features.recordPing(server.id, ms)
+                                } else {
+                                    missed++
+                                    state.features.recordPing(server.id, null)
+                                }
+                                if (idx < 4) kotlinx.coroutines.delay(200)
+                            }
+                            val loss = (missed * 100) / 5
+                            probeText = if (samples.isNotEmpty()) {
+                                val avg = samples.average().toLong()
+                                val jitter = if (samples.size > 1) samples.zipWithNext { a, b -> kotlin.math.abs(b - a) }.average().toLong() else 0L
+                                "$avg ms · Jitter $jitter ms · Loss $loss%"
+                            } else "Loss 100% · No reply"
+                            health = state.features.serverHealth(listOf(server)).first()
+                        } finally { probing = false }
+                    }
+                }
+                ActionButton("Clear history") { state.features.clearHealth(server.id); close() }
+            }
         }
         "Share" -> ShareDialog(server, close)
         "Delete" -> ToolDialog("Delete server?", close) {

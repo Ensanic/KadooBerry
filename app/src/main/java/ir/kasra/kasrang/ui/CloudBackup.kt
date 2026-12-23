@@ -106,7 +106,13 @@ internal fun WatchBackup(state:AppState) {
 @Composable
 internal fun CloudBackup(state: AppState, message: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    if(syncStatus.isNotEmpty()) Hint(syncStatus)
+    if(syncStatus.isNotEmpty()) {
+        Hint(syncStatus)
+        if (syncStatus == "Remote backup changed. Sync stopped.") {
+            Hint("Back up local edits first, then use Encrypted cloud backup to restore remote changes or re-upload.")
+            ActionButton("Dismiss") { syncStatus = "" }
+        }
+    }
     if(mirror!=null) {
         ActionButton("Stop sync"){mirror=null;syncStatus=""}
         return

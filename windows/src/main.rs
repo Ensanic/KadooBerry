@@ -621,7 +621,13 @@ impl Desktop {
                     .iter_mut()
                     .find(|s| s.id == id)
                     .ok_or("Unknown server.")?;
-                let raw = serde_json::from_str(&data).map_err(|_| "Invalid outbound")?;
+                let raw: Value = serde_json::from_str(&data).map_err(|_| "Invalid outbound")?;
+                if ["outbounds", "inbounds", "routing", "api", "dns", "policy", "stats"]
+                    .iter()
+                    .any(|key| raw.get(*key).is_some())
+                {
+                    return Err("Edit a single outbound object only.".into());
+                }
                 let parsed = profile::outbound(raw, &old.name)?;
                 old.outbound = parsed.outbound;
                 old.host = parsed.host;
