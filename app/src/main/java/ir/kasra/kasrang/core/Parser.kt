@@ -396,16 +396,23 @@ object Parser {
         )
     }
 
-    // Import one peer only. Never run wg-quick hooks or apply OS routing instructions.
+    // Preserve each peer and its allowed routes. Never run wg-quick hooks or apply OS routing instructions.
     private fun wireGuardFile(text: String, group: String): ServerConfig {
         var section = 0
-        val values = mutableMapOf<String,String>()
+        val iface = mutableMapOf<String,String>()
+        val peerFields = mutableListOf<MutableMap<String,String>>()
+        var values = iface
         for (raw in text.lineSequence()) {
             val line = raw.substringBefore('#').trim()
             if (line.isEmpty()) continue
             when (line.lowercase()) {
                 "[interface]" -> { require(section == 0); section = 1 }
-                "[peer]" -> { require(section == 1); section = 2 }
+                "[peer]" -> {
+                    require(section >= 1 && peerFields.size < 128)
+                    section = 2
+                    values = mutableMapOf()
+                    peerFields.add(values)
+                }
                 else -> {
                     require('=' in line)
                     val key = line.substringBefore('=').trim().lowercase()
@@ -432,22 +439,34 @@ object Parser {
             require(bits in 0..(if (':' in ip) 128 else 32))
             "$ip/$bits"
         })
-        val endpoint = values.getValue("endpoint")
-        val uri = java.net.URI("udp://$endpoint")
-        val host = requireNotNull(uri.host).removeSurrounding("[", "]")
-        require(uri.port in 1..65535 && uri.userInfo == null && uri.path.isNullOrEmpty() &&
-            uri.query == null && uri.fragment == null)
-        val peer = JSONObject().put("endpoint", endpoint).put("publicKey", key("publickey"))
-            .put("allowedIPs", ranges("allowedips"))
-        if ("presharedkey" in values) peer.put("preSharedKey", key("presharedkey"))
-        values["persistentkeepalive"]?.let {
-            peer.put("keepAlive", if (it.equals("off", true)) 0 else it.toInt().also { n -> require(n in 0..65535) })
+        val peers = JSONArray()
+        val keys = mutableSetOf<String>()
+        var firstHost = ""
+        var firstPort = 0
+        require(peerFields.isNotEmpty())
+        for (fields in peerFields) {
+            values = fields
+            val endpoint = values.getValue("endpoint")
+            val uri = java.net.URI("udp://$endpoint")
+            val host = requireNotNull(uri.host).removeSurrounding("[", "]")
+            require(uri.port in 1..65535 && uri.userInfo == null && uri.path.isNullOrEmpty() &&
+                uri.query == null && uri.fragment == null)
+            val peer = JSONObject().put("endpoint", endpoint).put("publicKey", key("publickey"))
+                .put("allowedIPs", ranges("allowedips"))
+            if ("presharedkey" in values) peer.put("preSharedKey", key("presharedkey"))
+            values["persistentkeepalive"]?.let {
+                peer.put("keepAlive", if (it.equals("off", true)) 0 else it.toInt().also { n -> require(n in 0..65535) })
+            }
+            require(keys.add(peer.getString("publicKey")))
+            if (peers.length() == 0) { firstHost = host; firstPort = uri.port }
+            peers.put(peer)
         }
+        values = iface
         val settings = JSONObject().put("secretKey", key("privatekey")).put("address", ranges("address"))
-            .put("peers", JSONArray().put(peer))
-        values["mtu"]?.let { settings.put("mtu", it.toInt().also { n -> require(n in 576..65535) }) }
+            .put("peers", peers)
+        iface["mtu"]?.let { settings.put("mtu", it.toInt().also { n -> require(n in 576..65535) }) }
         val config = JSONObject().put("protocol", "wireguard").put("settings", settings).toString()
-        return ServerConfig(name = host, protocol = "WIREGUARD", address = host, port = uri.port,
+        return ServerConfig(name = firstHost, protocol = "WIREGUARD", address = firstHost, port = firstPort,
             summary = "WireGuard, UDP", outboundJson = config, group = group, raw = config)
     }
 

@@ -955,11 +955,12 @@ fn link(line: &str) -> Result<Server, String> {
     outbound(raw, &unescape(u.fragment().unwrap_or("")))
 }
 
-// Read a single peer. OS commands, routes and DNS settings are never applied.
+// Keep the interface and all peers together. OS commands, routes and DNS settings are never applied.
 fn wg_file(text: &str) -> Result<Server, String> {
-    let bad = "Invalid single-peer WireGuard configuration.";
+    let bad = "Invalid WireGuard configuration.";
     let mut section = 0;
-    let mut fields = BTreeMap::<String, String>::new();
+    let mut interface = BTreeMap::<String, String>::new();
+    let mut peer_fields = Vec::new();
     for line in text
         .lines()
         .map(|s| s.split('#').next().unwrap_or("").trim())
@@ -970,7 +971,8 @@ fn wg_file(text: &str) -> Result<Server, String> {
                 section = 1;
                 continue;
             }
-            "[peer]" if section == 1 => {
+            "[peer]" if section >= 1 && peer_fields.len() < 128 => {
+                peer_fields.push(BTreeMap::new());
                 section = 2;
                 continue;
             }
@@ -991,6 +993,7 @@ fn wg_file(text: &str) -> Result<Server, String> {
             ) => {}
             _ => return Err(bad.into()),
         }
+        let fields = peer_fields.last_mut().unwrap_or(&mut interface);
         if let Some(old) = fields.get_mut(&name) {
             if name != "address" && name != "allowedips" {
                 return Err(bad.into());
@@ -1001,9 +1004,8 @@ fn wg_file(text: &str) -> Result<Server, String> {
             fields.insert(name, value.trim().to_string());
         }
     }
-    let get = |name: &str| fields.get(name).map(String::as_str).ok_or(bad);
-    let key = |name: &str| -> Result<String, &str> {
-        let v = get(name)?;
+    let get = |name: &str| interface.get(name).map(String::as_str).ok_or(bad);
+    let checked_key = |v: &str| -> Result<String, &'static str> {
         if base64::engine::general_purpose::STANDARD
             .decode(v)
             .map_err(|_| bad)?
@@ -1014,9 +1016,8 @@ fn wg_file(text: &str) -> Result<Server, String> {
         }
         Ok(v.to_owned())
     };
-    let ranges = |name: &str| -> Result<Vec<String>, &str> {
-        get(name)?
-            .split(',')
+    let ranges = |list: &str| -> Result<Vec<String>, &'static str> {
+        list.split(',')
             .map(|s| {
                 s.trim()
                     .parse::<IpNet>()
@@ -1025,35 +1026,57 @@ fn wg_file(text: &str) -> Result<Server, String> {
             })
             .collect()
     };
-    let endpoint = get("endpoint")?;
-    let url = Url::parse(&format!("udp://{endpoint}")).map_err(|_| bad)?;
-    if !url.username().is_empty()
-        || url.password().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-        || !url.path().is_empty()
-        || url.port().unwrap_or(0) == 0
-    {
-        return Err(bad.into());
-    }
-    let host = url.host_str().ok_or(bad)?.trim_matches(['[', ']']);
-    let mut peer = json!({"publicKey":key("publickey")?,"endpoint":endpoint,"allowedIPs":ranges("allowedips")?});
-    if fields.contains_key("presharedkey") {
-        peer["preSharedKey"] = json!(key("presharedkey")?);
-    }
-    if let Ok(value) = get("persistentkeepalive") {
-        peer["keepAlive"] = json!(if value.eq_ignore_ascii_case("off") {
-            0
-        } else {
-            value.parse::<u16>().map_err(|_| bad)?
-        });
-    }
-    let mut settings =
-        json!({"secretKey":key("privatekey")?,"address":ranges("address")?,"peers":[peer]});
+    let mut settings = json!({"secretKey":checked_key(get("privatekey")?)?,"address":ranges(get("address")?)?,"peers":[]});
     if let Ok(value) = get("mtu") {
         settings["mtu"] = json!(value.parse::<u16>().ok().filter(|n| *n >= 576).ok_or(bad)?);
     }
-    outbound(json!({"protocol":"wireguard","settings":settings}), host)
+
+    let mut peers = Vec::new();
+    let mut keys = BTreeSet::new();
+    let mut first_host = String::new();
+    if peer_fields.is_empty() {
+        return Err(bad.into());
+    }
+    for fields in peer_fields {
+        let get = |name: &str| fields.get(name).map(String::as_str).ok_or(bad);
+        let peer_key = |name: &str| checked_key(get(name)?);
+        let endpoint = get("endpoint")?;
+        let url = Url::parse(&format!("udp://{endpoint}")).map_err(|_| bad)?;
+        if !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || !url.path().is_empty()
+            || url.port().unwrap_or(0) == 0
+        {
+            return Err(bad.into());
+        }
+        let host = url.host_str().ok_or(bad)?.trim_matches(['[', ']']);
+        let mut peer = json!({"publicKey":peer_key("publickey")?,"endpoint":endpoint,"allowedIPs":ranges(get("allowedips")?)?});
+        if fields.contains_key("presharedkey") {
+            peer["preSharedKey"] = json!(peer_key("presharedkey")?);
+        }
+        if let Ok(value) = get("persistentkeepalive") {
+            peer["keepAlive"] = json!(if value.eq_ignore_ascii_case("off") {
+                0
+            } else {
+                value.parse::<u16>().map_err(|_| bad)?
+            });
+        }
+
+        if peers.is_empty() {
+            first_host = host.to_string();
+        }
+        if !keys.insert(peer["publicKey"].as_str().ok_or(bad)?.to_owned()) {
+            return Err(bad.into());
+        }
+        peers.push(peer);
+    }
+    settings["peers"] = Value::Array(peers);
+    outbound(
+        json!({"protocol":"wireguard","settings":settings}),
+        &first_host,
+    )
 }
 
 pub fn parse(input: &str) -> Result<Vec<Server>, String> {

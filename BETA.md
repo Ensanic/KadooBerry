@@ -43,7 +43,7 @@ Beta 2 uses Xray 26.12.22. Saved proxy settings are converted to its new outboun
 - Android can switch launcher artwork, require the device screen lock for Settings, report hardware key protection and skip scheduled refreshes on metered networks. Diagnostics displays the default link MTU and Android VPN policy when available. It does not probe for leaks.
 - Both apps can clear activity hourly. Android can warn about a DNS server change on the same network during a session. Desktop monitors changes to the configured resolver. Neither warning establishes a leak. Optional Android crash reports stay local and exclude exception messages.
 
-- Paste a single-peer WireGuard configuration into the server importer. Include Address, AllowedIPs and Endpoint. Keepalive, optional preshared keys and MTU are supported. OS hooks, interface DNS and routing commands are ignored. Use the app settings for DNS. Multiple peers are rejected.
+- Paste a WireGuard configuration into the server importer. Include Address, AllowedIPs and Endpoint. Keepalive, optional preshared keys and MTU are supported. OS hooks, interface DNS and routing commands are ignored. Use the app settings for DNS. Up to 128 distinct peers share a single interface. The first endpoint is used for the list and latency checks.
 - Domain blocking now also maps matching names to unspecified IP addresses in the tunnel resolver. Applications with independent encrypted DNS can bypass DNS filtering.
 - Privacy mode suspends new app logs, server health records, timeline events, graph samples and desktop Discord updates. Existing history, data budgets and OS records are separate.
 - Desktop Settings can use a local PIN to discourage casual access. This only gates the Settings screen. The PIN does not encrypt profile files. Choosing K or ک also changes the running window and tray icons. High contrast and reduced motion are optional. The floating window opens on the main window's display and can recover after a monitor disconnect.
@@ -67,7 +67,7 @@ Tests compares browser DNS and WebRTC against the KadooBerry tunnel, including a
 This first beta covers part of the v3 roadmap. Features differ by platform.
 
 - Network tools still need per-server packet loss measurement, tunneled DNS over QUIC and end-to-end kill-switch verification. The bundled [Xray implementation](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/app/dns/nameserver.go) supports local QUIC DNS only.
-- Profiles and filters cover some gaming and streaming needs. Dedicated UDP prioritization, streaming playback verification, multi-peer WireGuard support, TUIC and separate tag metadata are pending. The JSON editor handles a single outbound.
+- Profiles and filters cover some gaming and streaming needs. Dedicated UDP prioritization, streaming playback verification, TUIC and separate tag metadata are pending. The JSON editor handles a single outbound.
 - Encrypted backups transfer settings manually. Continuous cross-platform or cloud sync and automatic anonymous crash reporting are pending. No new crash collection service is enabled.
 - App battery usage opens Android's estimate. Comprehensive accessibility and monitor testing, guaranteed hardware-backed keys and unattended installation are unfinished. Shortcuts and startup support depend on the OS.
 - CI builds do not verify watch pairing, TV remote input, real-world VPN routing or a notarized Mac install. Test on a secondary device before relying on this beta.
