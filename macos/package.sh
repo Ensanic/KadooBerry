@@ -55,5 +55,8 @@ plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 ln -s /Applications build/macos/Applications
-hdiutil create -volname KadooBerry -srcfolder build/macos -format UDZO -ov build/dist/KadooBerry-macOS-Universal.dmg
+# Account for the logical size of cloned and compressed files, HFS+ metadata
+# and the temporary volume's free space before compressing the final image.
+payload=$(find build/macos -type f -exec stat -f %z {} + | awk '{sum += $1} END {print int(sum/1048576)+1}')
+hdiutil create -volname KadooBerry -fs HFS+ -size "$((payload + 128))m" -srcfolder build/macos -format UDZO -ov build/dist/KadooBerry-macOS-Universal.dmg
 hdiutil verify build/dist/KadooBerry-macOS-Universal.dmg
