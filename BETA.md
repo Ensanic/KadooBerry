@@ -4,7 +4,7 @@
 
 **Back up first.** Export an encrypted backup and keep the password. This beta replaces the installed app and can write new settings. Android uses the same package and signing certificate as 2.1.1. Returning to 2.x can require uninstalling the beta and restoring a backup.
 
-Automatic checks stay on stable. In a beta, use **Check beta separately** in About on Android or Settings on desktop to look for newer beta builds. This checks the 20 most recent GitHub releases once. A beta must have a matching package and SHA-256 digest. Installation requires a separate click. The first beta is distributed as full packages.
+Automatic checks stay on stable. In a beta, use **Check beta separately** in About on Android or Settings on desktop to look for newer beta builds. This checks the 20 most recent GitHub releases once. A beta must have a matching package and SHA-256 digest. Installation requires a separate click. Beta-to-beta delta packages are published when available; otherwise the full package is used. Android APKs are split by ABI, with a universal APK also provided.
 
 ## Choose a package
 
