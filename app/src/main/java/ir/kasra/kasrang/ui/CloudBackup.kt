@@ -1,5 +1,6 @@
 package ir.kasra.kasrang.ui
 
+import android.os.SystemClock
 import androidx.compose.runtime.*
 import ir.kasra.kasrang.core.AppState
 import ir.kasra.kasrang.core.ConnectionController
@@ -63,7 +64,11 @@ private fun fingerprint(snapshot:org.json.JSONObject) =
 
 // Credentials exist only during an explicitly enabled app session.
 private class Mirror(val url:URL,val login:String,val secret:String,val password:String,
-                     var tag:String,var previous:ByteArray)
+                     var tag:String,var previous:ByteArray) {
+    // Keep the deadline across lifecycle pauses, including activity recreation.
+    var nextCheck = SystemClock.elapsedRealtime() + SYNC_INTERVAL
+}
+private const val SYNC_INTERVAL = 300_000L
 private var mirror by mutableStateOf<Mirror?>(null)
 private var syncStatus by mutableStateOf("")
 
@@ -74,7 +79,9 @@ internal fun WatchBackup(state:AppState) {
     LaunchedEffect(account,owner) {
         owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
             while(isActive && mirror===account) {
-                delay(300_000L)
+                delay((account.nextCheck - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+                if (mirror !== account) break
+                account.nextCheck = SystemClock.elapsedRealtime() + SYNC_INTERVAL
                 if(ConnectionController.session.active || state.settings.ultraLowUsage ||
                     ir.kasra.kasrang.core.LocalDiagnostics.savingData || ir.kasra.kasrang.core.LogBus.privateSession) continue
                 try {

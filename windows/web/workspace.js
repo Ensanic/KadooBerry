@@ -249,7 +249,7 @@
     const now=new Date(),time=now.toTimeString().slice(0,5),key=now.toDateString()+time;
     if(performed===key)return;
     performed=key;
-    if(time===planned("start")&&model.selected&&["Disconnected","Failed"].includes(model.status.phase))change("connect");
+    if(time===planned("start")&&model.selected&&["Disconnected","Connection failed"].includes(model.status.phase))change("connect");
     if(time===planned("end")&&(isLive()||["Paused","Reconnecting","Blocked"].includes(model.status.phase)))change("disconnect");
   },15000);
   const guideSteps=[

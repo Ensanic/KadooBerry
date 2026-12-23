@@ -173,6 +173,20 @@ enum Request {
 }
 
 impl Desktop {
+    // Check before persisting a selection or stopping the protected session.
+    fn check_transport_change(&self, next: &Profile) -> Result<(), String> {
+        if cfg!(windows) && next.preferences.kill_switch && next.preferences.tun {
+            if let Some(guard) = &self.lock {
+                let chain = next.chain_servers()?;
+                let entry = chain.first().copied().unwrap_or(next.current()?);
+                if guard.1 != (entry.outbound["protocol"] == "tuic") {
+                    return Err("Disconnect before changing the protected transport.".into());
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn commit(&mut self, mut next: Profile) -> Result<(), String> {
         if next.preferences.no_history {
             next.health.clear();
@@ -474,6 +488,7 @@ impl Desktop {
                 next.preferences.rules = preset.rules;
                 next.preferences.rules.block_ads = preset.block_ads;
                 next.preferences.rules.validate()?;
+                self.check_transport_change(&next)?;
                 self.commit(next)?;
                 if self.engine.running() {
                     self.engine.stop(false);
@@ -735,19 +750,9 @@ impl Desktop {
                     return Err("Server no longer exists.".into());
                 }
                 if self.profile.selected.as_ref() != Some(&id) {
-                    if cfg!(windows) && self.profile.preferences.kill_switch {
-                        let target_tuic = self
-                            .profile
-                            .servers
-                            .iter()
-                            .find(|s| s.id == id)
-                            .is_some_and(|s| s.outbound["protocol"] == "tuic");
-                        if self.lock.as_ref().is_some_and(|guard| guard.1 != target_tuic) {
-                            return Err("Disconnect before changing the protected transport.".into());
-                        }
-                    }
                     let mut next = self.profile.clone();
                     next.selected = Some(id);
+                    self.check_transport_change(&next)?;
                     self.commit(next)?;
                     if self.engine.running() {
                         self.record_timeline("switched", "Switched active server");

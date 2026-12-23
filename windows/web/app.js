@@ -460,7 +460,7 @@ function listServers() {
     fragment.append(row);
   }
   $("server-list").replaceChildren(fragment);
-  $("first-reply").hidden=!visible.length||model.preferences.ultraLowUsage||!["Disconnected","Failed"].includes(model.status.phase);
+  $("first-reply").hidden=!visible.length||model.preferences.ultraLowUsage||!["Disconnected","Connection failed"].includes(model.status.phase);
   $("stream-country").hidden=!$("country-filter").value||model.preferences.ultraLowUsage||!["Disconnected","Connection failed"].includes(model.status.phase);
   $("stream-country").disabled=batch||!visible.length;
   $("first-reply").disabled=$("fastest").disabled=$("test-all").disabled=batch||!visible.length||model.preferences.ultraLowUsage;
@@ -558,7 +558,7 @@ async function testVisible(pick,quick=false,stream=false) {
         done++;report();
         if(!Number.isFinite(ms)||!model.servers.some(x=>x.id===s.id))continue;
         if(quick){
-          if(best||locked||page!=="servers"||privacyEnabled()||!["Disconnected","Failed"].includes(model.status.phase))return;
+          if(best||locked||page!=="servers"||privacyEnabled()||!["Disconnected","Connection failed"].includes(model.status.phase))return;
           best=s;$("batch-progress").hidden=true;
           if(await change("select",{id:s.id}) && run===testRun && model.selected===s.id && !isLive())await change("connect");
           return;

@@ -173,7 +173,37 @@ class AppState(context: Context) {
         val autoFailoverValue = if (prefs.has("autoFailover")) prefs.getBoolean("autoFailover") else null
         val autoReconnectValue = if (prefs.has("autoReconnect")) prefs.getBoolean("autoReconnect") else null
         val subHoursValue = if (prefs.has("subAutoRefreshHours")) prefs.getInt("subAutoRefreshHours").takeIf { it in listOf(0, 6, 12, 24) } else null
-        val rulesObj = prefs.optJSONObject("rules")
+        // Decode every rule before replacing servers or writing any settings.
+        val applyRules: (() -> Unit)? = if (!prefs.has("rules")) null else {
+            val r = prefs.getJSONObject("rules")
+            fun flag(key: String) = if (r.has(key)) r.getBoolean(key) else null
+            fun strings(key: String): Set<String> {
+                if (!r.has(key)) return emptySet()
+                val values = r.getJSONArray(key)
+                return List(values.length()) { values.get(it) as? String ?: error("Invalid $key rule.") }.toSet()
+            }
+            val ip = flag("ipEnabled")
+            val domains = flag("domainsEnabled")
+            val ads = flag("blockAds")
+            val split = if (r.has("androidSplitMode")) {
+                ir.kasra.kasrang.data.SplitMode.valueOf(r.getString("androidSplitMode"))
+            } else null
+            val bypass = strings("androidBypassApps")
+            val only = strings("androidOnlyApps")
+            val preset = RoutePreset(strings("countries"), strings("networks"), strings("direct"), strings("blocked"))
+            fun applyValidatedRules() {
+                ip?.let(settings::updateIpRulesEnabled)
+                domains?.let(settings::updateDomainRulesEnabled)
+                ads?.let(settings::updateBlockAds)
+                if (split != null) {
+                    settings.updateBypassApps(bypass)
+                    settings.updateOnlyApps(only)
+                    settings.updateSplitMode(split)
+                }
+                settings.applyPreset(preset)
+            }
+            ::applyValidatedRules
+        }
         val newProfiles = root.optJSONArray("profiles")?.let { arr ->
             List(arr.length()) { ConnectionProfile.fromJson(arr.getJSONObject(it)) }
         }.orEmpty()
@@ -212,7 +242,7 @@ class AppState(context: Context) {
         val newSubs = mutableListOf<Subscription>()
         root.optJSONObject("subscriptions")?.let { subsObj ->
             for (name in subsObj.keys()) {
-                newSubs += Subscription(name, subsObj.getString(name), System.currentTimeMillis())
+                newSubs += Subscription(name, subsObj.getString(name), updatedAt = 0L, fetchedAt = 0L)
             }
         }
         servers.clear(); servers.addAll(newServers)
@@ -236,20 +266,7 @@ class AppState(context: Context) {
         autoFailoverValue?.let { settings.updateAutoFailover(it) }
         autoReconnectValue?.let { settings.updateAutoReconnect(it) }
         subHoursValue?.let { settings.updateSubAutoRefreshHours(it) }
-        rulesObj?.let { r ->
-            if (r.has("ipEnabled")) settings.updateIpRulesEnabled(r.getBoolean("ipEnabled"))
-            if (r.has("domainsEnabled")) settings.updateDomainRulesEnabled(r.getBoolean("domainsEnabled"))
-            if (r.has("blockAds")) settings.updateBlockAds(r.getBoolean("blockAds"))
-            fun arrSet(key: String) = r.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
-            if (r.has("androidSplitMode")) {
-                settings.updateBypassApps(arrSet("androidBypassApps"))
-                settings.updateOnlyApps(arrSet("androidOnlyApps"))
-                settings.updateSplitMode(ir.kasra.kasrang.data.SplitMode.entries.firstOrNull {
-                    it.name == r.optString("androidSplitMode")
-                } ?: ir.kasra.kasrang.data.SplitMode.OFF)
-            }
-            settings.applyPreset(RoutePreset(arrSet("countries"), arrSet("networks"), arrSet("direct"), arrSet("blocked")))
-        }
+        applyRules?.invoke()
         features.restore(newProfiles, restored)
         persist()
     }
