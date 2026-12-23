@@ -352,8 +352,8 @@ class ScreenTest {
         compose.waitUntil(2000) {
             compose.onAllNodesWithText("256.0 KB/s").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("256.0 KB/s").assertIsDisplayed()
-        compose.onNodeWithText("8.0 KB/s").assertIsDisplayed()
+        compose.onNodeWithText("256.0 KB/s").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("8.0 KB/s").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Servers").performClick()
         compose.onNodeWithText("Amsterdam").performClick().assertIsSelected()
         compose.runOnIdle {

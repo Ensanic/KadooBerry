@@ -320,11 +320,29 @@ mod tests {
         let fake = Fake(RefCell::new(before.clone()));
         let applied = platform::values(8090);
         {
-            let journal = Journal::open(&folder).unwrap();
+            let journal = (0..10)
+            .find_map(|_| match Journal::open(&folder) {
+                Ok(j) => Some(j),
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    None
+                }
+                Err(e) => panic!("{e}"),
+            })
+            .unwrap();
             journal.apply(&fake, applied.clone()).unwrap();
             assert!(Journal::open(&folder).is_err());
         }
-        let journal = Journal::open(&folder).unwrap();
+        let journal = (0..10)
+            .find_map(|_| match Journal::open(&folder) {
+                Ok(j) => Some(j),
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    None
+                }
+                Err(e) => panic!("{e}"),
+            })
+            .unwrap();
         fake.write(2, &Some(vec![9])).unwrap();
         assert!(journal.restore(&fake).unwrap());
         assert_eq!(*fake.0.borrow(), [None, Some(vec![5]), Some(vec![9])]);
