@@ -276,13 +276,17 @@ internal fun LeakResult(title: String, webrtc: Boolean, verdict: Verdict, seen: 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), color = p.text, style = KasraTypography.titleMedium)
             when {
-                verdict == Verdict.SAFE || (webrtc && verdict == Verdict.UNKNOWN) -> RuleLabel("No leak found", p.success)
+                verdict == Verdict.SAFE -> RuleLabel("No leak found", p.success)
                 verdict == Verdict.LEAK -> RuleLabel("Leak found", p.danger)
                 verdict == Verdict.CHECK -> RuleLabel("Worth a look", p.warning)
                 else -> RuleLabel("No answer", p.warning)
             }
         }
+        if (verdict == Verdict.UNKNOWN) { Hint("Test unavailable"); return@Column }
         Hint(advice(webrtc, verdict))
+        var reveal by remember(seen) { mutableStateOf(false) }
+        if (seen.isNotEmpty()) ActionButton(if (reveal) "Hide IP address" else "Show IP address") { reveal = !reveal }
+        if (!reveal) return@Column
         for (item in seen) Column {
             Text(item.ip, color = tint(item.verdict), style = KasraTypography.bodyMedium, fontFamily = JetBrainsMono)
             val place = listOfNotNull(item.country?.let { Language.country(it, names[it] ?: it) }, item.network.ifEmpty { null }).joinToString(" · ")
@@ -292,7 +296,7 @@ internal fun LeakResult(title: String, webrtc: Boolean, verdict: Verdict, seen: 
 }
 
 @Composable
-private fun LeakDialog(names: Map<String, String>, close: () -> Unit) {
+internal fun LeakDialog(names: Map<String, String>, close: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -317,19 +321,22 @@ private fun LeakDialog(names: Map<String, String>, close: () -> Unit) {
         ) {
             val tunnel = CoreManager.tunnel
             if (tunnel == null) error = "Connect to a server first." else {
-                running = true; error = null; link = null
+                running = true; error = null; link = null; report = null
                 scope.launch {
                     try {
-                        report = Leak.test(context.assets, tunnel) { url ->
+                        val checked = Leak.test(context.assets, tunnel) { url ->
                             withContext(Dispatchers.Main) {
                                 link = url
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                             }
                         }
+                        if (CoreManager.tunnel !== tunnel || (checked.dns == Verdict.UNKNOWN && checked.webrtc == Verdict.UNKNOWN))
+                            error = "Test unavailable"
+                        else report = checked
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        error = e.message ?: "The test failed. Try again."
+                        error = "Test unavailable"
                     } finally { running = false }
                 }
             }

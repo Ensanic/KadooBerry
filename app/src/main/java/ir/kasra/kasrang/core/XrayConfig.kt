@@ -29,7 +29,8 @@ object XrayConfig {
               dns: List<String> = settings.vpnDns, pingPort: Int = 0): String {
         val socksPort = if (forPing) pingPort else settings.proxyPort
         val inbounds = JSONArray()
-        val direct = if (forPing || !settings.ipRulesEnabled) emptyList() else
+        val bridge = !forPing && mode == ConnMode.LOCAL_PROXY && settings.vpnBridge
+        val direct = if (forPing || bridge || !settings.ipRulesEnabled) emptyList() else
             settings.directCountries.sorted().map { "geoip:${it.lowercase()}" } +
                 settings.directNetworks.sorted()
         // Preserve the actual destination IP for range matching. Hostnames from
@@ -112,6 +113,7 @@ object XrayConfig {
         }
         if (domains) {
             for ((names, tag) in listOf(settings.blockedDomains to "block", settings.directDomains to "direct")) {
+                if (bridge && tag == "direct") continue
                 if (names.isNotEmpty()) rules.put(JSONObject().apply {
                     put("type", "field")
                     put("domain", JSONArray(names.sorted().map { "domain:$it" }))
@@ -135,7 +137,7 @@ object XrayConfig {
         rules.put(JSONObject().apply {
             put("type", "field")
             put("ip", JSONArray(listOf("geoip:private")))
-            put("outboundTag", "direct")
+            put("outboundTag", if (bridge) "block" else "direct")
         })
         rules.put(JSONObject().apply {
             put("type", "field"); put("network", "tcp,udp"); put("outboundTag", "proxy")

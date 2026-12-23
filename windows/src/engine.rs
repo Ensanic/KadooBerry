@@ -146,7 +146,7 @@ fn config(
         }
     }
     let mut destinations: Vec<String> = Vec::new();
-    if rules.ip_enabled {
+    if rules.ip_enabled && (prefs.tun || !prefs.vpn_bridge) {
         destinations.extend(
             rules
                 .countries
@@ -174,6 +174,9 @@ fn config(
     }
     if rules.domains_enabled {
         for (domains, target) in [(&rules.blocked, "block"), (&rules.direct, "direct")] {
+            if target == "direct" && !prefs.tun && prefs.vpn_bridge {
+                continue;
+            }
             if !domains.is_empty() {
                 let names = domains
                     .iter()
@@ -192,7 +195,11 @@ fn config(
     if prefs.block_quic {
         routes.push(json!({"type":"field","network":"udp","port":443,"outboundTag":"block"}));
     }
-    routes.push(json!({"type":"field","ip":["geoip:private"],"outboundTag":"direct"}));
+    if !prefs.tun && prefs.vpn_bridge {
+        routes.push(json!({"type":"field","ip":["geoip:private"],"outboundTag":"block"}));
+    } else {
+        routes.push(json!({"type":"field","ip":["geoip:private"],"outboundTag":"direct"}));
+    }
     let active_apps = rules.active_apps();
     if prefs.tun && rules.apps_enabled && !active_apps.is_empty() {
         let apps: Vec<&str> = active_apps
@@ -727,7 +734,7 @@ impl Engine {
             .then(|| Instant::now() + Duration::from_secs(u64::from(prefs.timer) * 60));
         self.failed = false;
         self.system_proxy = None;
-        if regular_session && prefs.system_proxy && !prefs.tun {
+        if regular_session && prefs.system_proxy && !prefs.tun && !prefs.vpn_bridge {
             match system::SystemProxy::enable(folder, prefs.port + 1) {
                 Ok(proxy) => self.system_proxy = Some(proxy),
                 Err(e) => self.report(Level::Error, format!("System proxy error: {e}")),

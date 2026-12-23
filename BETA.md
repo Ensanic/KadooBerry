@@ -54,12 +54,20 @@ Beta 2 uses Xray 26.12.22. Saved proxy settings are converted to its new outboun
 - Android metered data saving also pauses automatic map lookups, disables speed tests and limits automatic update checks to once a day. You can share a redacted crash report through Android's share sheet after reviewing it.
 - Installed Windows copies can skip the setup wizard on stable updates after clicking Update. The system permission prompt still applies. Disconnect VPN and standalone DNS first. Reopen the app after setup finishes.
 
+## VPN bridge and Tests
+
+Select VPN bridge on Home and connect to a configuration. In the second VPN client, manually set its upstream proxy to the displayed loopback HTTP or SOCKS5 endpoint. Use a compatible transport and exclude KadooBerry and Xray from the second VPN where supported. Bridge mode does not install a competing TUN, change the system proxy or share a LAN listener. Configured Direct exceptions are skipped and private destinations are blocked. Other local apps can also use the listener. A VPN client with no upstream proxy support cannot use this mode directly. The second VPN controls its own routing and leak protection.
+
+System proxy uses the desktop OS proxy integration. Android opens Wi-Fi settings for manual setup. Remove the Wi-Fi proxy before disconnecting. Apps that ignore the system proxy use their own route.
+
+Tests compares browser DNS and WebRTC against the KadooBerry tunnel, including a regular connection lookup where available. In bridge mode the browser may be on a different route. Missing results are inconclusive. IP quality checks use three tunnel lookups to measure observed address stability, median HTTPS response time and variation. Results do not establish IP reputation or guarantee streaming playback.
+
 ## Remaining work
 
 This first beta covers part of the v3 roadmap. Features differ by platform.
 
 - Network tools still need per-server packet loss measurement, tunneled DNS over QUIC and end-to-end kill-switch verification. The bundled [Xray implementation](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/app/dns/nameserver.go) supports local QUIC DNS only.
-- Profiles and filters cover some gaming and streaming needs. Dedicated UDP prioritization, streaming verification, multi-peer WireGuard support, TUIC and separate tag metadata are pending. The JSON editor handles a single outbound.
+- Profiles and filters cover some gaming and streaming needs. Dedicated UDP prioritization, streaming playback verification, multi-peer WireGuard support, TUIC and separate tag metadata are pending. The JSON editor handles a single outbound.
 - Encrypted backups transfer settings manually. Continuous cross-platform or cloud sync and automatic anonymous crash reporting are pending. No new crash collection service is enabled.
 - App battery usage opens Android's estimate. Comprehensive accessibility and monitor testing, guaranteed hardware-backed keys and unattended installation are unfinished. Shortcuts and startup support depend on the OS.
 - CI builds do not verify watch pairing, TV remote input, real-world VPN routing or a notarized Mac install. Test on a secondary device before relying on this beta.

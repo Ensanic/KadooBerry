@@ -117,7 +117,7 @@ function info(name, detail) {
 }
 let model, draft, catalog = [], runningApps = [], page = "home", locked = false, toastTimer;
 const delays = new Map(), pending = new Set();
-const titles = {home:"Home",servers:"Servers",split:"Split tunneling",resolver:"DNS",settings:"Settings",log:"Activity"};
+const titles = {home:"Home",servers:"Servers",split:"Split tunneling",resolver:"DNS",tests:"Tests",settings:"Settings",log:"Activity"};
 const osDark = matchMedia("(prefers-color-scheme: dark)");
 const isLive = () => model.status.phase === "Connected";
 const current = () => model.servers.find(s => s.id === model.selected);
@@ -239,7 +239,12 @@ function render() {
   $("server-name").setAttribute("translate", server ? "no" : "yes");
   $("server-info").textContent = server ? detail(server) : "Choose a configuration";
   $("current").onclick = server ? ()=>go("servers") : openImport;
-  pressed("[data-mode]","mode",prefs.tun?"tun":"proxy");
+  const bridge=!prefs.tun && prefs.vpnBridge;
+  pressed("[data-mode]","mode",prefs.tun?"tun":bridge?"bridge":prefs.systemProxy?"system":"proxy");
+  $("bridge-details").hidden=!bridge;
+  $("bridge-socks").textContent="SOCKS5 · 127.0.0.1:"+prefs.port;
+  $("bridge-http").textContent="HTTP · 127.0.0.1:"+(prefs.port+1);
+  $("localLan").disabled=$("systemProxy").disabled=!!bridge;
   pressed("[data-theme-choice]","themeChoice",prefs.theme);
   const proxyOn=!prefs.tun || prefs.tunProxy;
   const lan=proxyOn && (prefs.tun ? prefs.tunLan : prefs.localLan);
@@ -625,7 +630,15 @@ for(const field of rpcInputs)field.onchange=async()=>{
 function configure(changes) {
   return change("configure",{preferences:{...model.preferences,...changes}});
 }
-document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>configure({tun:b.dataset.mode==="tun"}));
+document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{
+  const mode=b.dataset.mode;
+  return configure({tun:mode==="tun",vpnBridge:mode==="bridge",systemProxy:mode==="system",
+    localLan:mode==="proxy"||mode==="tun"?model.preferences.localLan:false});
+});
+for(const [id,offset] of [["bridge-http",1],["bridge-socks",0]])$(id).onclick=async()=>{
+  try{await navigator.clipboard.writeText("127.0.0.1:"+(model.preferences.port+offset));notice("Copied");}
+  catch{notice("Copy failed");}
+};
 document.querySelectorAll("[data-theme-choice]").forEach(b=>b.onclick=()=>configure({theme:b.dataset.themeChoice}));
 function updateHttpPort() {
   $("http-port").textContent=$("port").validity.valid

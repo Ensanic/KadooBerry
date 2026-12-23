@@ -360,6 +360,7 @@ class MainActivity : ComponentActivity() {
                                         )
                                         Tab.Servers -> ServersScreen(state, openImport, ::toast, ::connect, searchTarget) { searchTarget = null }
                                         Tab.Split -> SplitScreen(state)
+                                        Tab.Tests -> TestsScreen(state, ::toast)
                                         Tab.DNS -> DnsScreen(state, ::toast)
                                         Tab.Settings -> SettingsScreen(
                                             state, onMessage = ::toast,

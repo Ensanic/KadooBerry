@@ -391,7 +391,7 @@ fn judge_webrtc(browser: &Browser, vpn: &[PublicIp], regular: &[PublicIp]) -> (V
         });
     }
     let worst = seen.iter().map(|s| s.verdict).max();
-    let missing = if browser.supported {
+    let missing = if browser.supported && !browser.found.is_empty() {
         Verdict::Safe
     } else {
         Verdict::Unknown

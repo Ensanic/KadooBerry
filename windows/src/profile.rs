@@ -245,6 +245,7 @@ pub struct Preferences {
     pub tray_servers: bool,
     pub hotkeys: bool,
     pub system_proxy: bool,
+    pub vpn_bridge: bool,
     pub auto_failover: bool,
     pub auto_reconnect: bool,
     pub kill_switch: bool,
@@ -266,7 +267,7 @@ impl Preferences {
         let shared = if self.tun {
             self.tun_lan
         } else {
-            self.local_lan
+            self.local_lan && !self.vpn_bridge
         };
         Some(if shared {
             Ipv4Addr::UNSPECIFIED
@@ -302,6 +303,7 @@ impl Default for Preferences {
             tray_servers: false,
             hotkeys: false,
             system_proxy: false,
+            vpn_bridge: false,
             auto_failover: false,
             auto_reconnect: true,
             kill_switch: false,

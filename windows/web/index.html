@@ -42,6 +42,7 @@
       <button data-go="servers"><i data-icon="servers"></i>Servers</button>
       <button data-go="split"><i data-icon="route"></i>Split tunneling</button>
       <button data-go="resolver"><i data-icon="globe"></i>DNS</button>
+      <button data-go="tests"><i data-icon="shield"></i>Tests</button>
       <button data-go="settings"><i data-icon="settings"></i>Settings</button>
     </nav>
     <div class="bottom">
@@ -135,8 +136,14 @@
             <div class="segments" id="modes">
               <button data-mode="tun"><i data-icon="shield"></i>TUN</button>
               <button data-mode="proxy"><i data-icon="router"></i>Local proxy</button>
+              <button data-mode="system"><i data-icon="settings"></i>System proxy</button>
+              <button data-mode="bridge"><i data-icon="route"></i>VPN bridge</button>
             </div>
-        <div class="between"><p class="note" id="mode-help"></p><button id="lan" class="plain">LAN details</button></div></div>
+        <div class="between"><p class="note" id="mode-help"></p><button id="lan" class="plain">LAN details</button></div>
+        <div id="bridge-details" hidden>
+          <p class="note">Connect here first. In a compatible VPN client, choose a manual proxy below. Exclude KadooBerry and Xray from that VPN to prevent routing loops. Other apps keep their usual route.</p>
+          <div class="tools"><button class="secondary" id="bridge-socks"></button><button class="secondary" id="bridge-http"></button></div>
+        </div></div>
         <div id="home-tools" class="tools"></div>
       </section>
 
@@ -269,6 +276,21 @@
         <p class="note">On its own, a DNS changes only name lookups. Your IP address stays the same and traffic is not encrypted. It stops when KadooBerry closes.</p>
       </section>
 
+      <section id="tests" hidden>
+        <div class="panel stack">
+          <h3>DNS &amp; IP leaks</h3>
+          <p class="note">Compare browser DNS and WebRTC with your tunnel.</p>
+          <div class="tools"><button class="primary" id="tests-leak">Leak test</button><button class="secondary" id="tests-path">Connection test</button></div>
+          <p id="test-access" class="note"></p>
+        </div>
+        <div class="panel stack">
+          <h3>IP &amp; connection quality</h3>
+          <p class="note">Three checks via Cloudflare or Amazon measure IP stability and response time. Streaming checks test website access only.</p>
+          <div class="tools"><button class="secondary" data-check="quality">Check quality</button><button class="secondary" data-check="Netflix">Netflix</button><button class="secondary" data-check="YouTube">YouTube</button></div>
+          <div id="quality-result" class="stack" role="status" aria-live="polite"></div>
+        </div>
+        <div class="tools"><button class="secondary" id="tests-network">Network path</button><button class="secondary" id="tests-speed">Speed test</button></div>
+      </section>
       <section id="settings" hidden>
         <input id="find-settings" type="search" class="wide" placeholder="Search settings" aria-label="Search settings">
         <div class="panel appearance">

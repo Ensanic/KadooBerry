@@ -402,11 +402,11 @@ async function importCopied(){
 }
 
 let stagedVersion="",attemptedStage="";
-const quietSetup=$("quiet-setup");
-$("quiet-setup-row").hidden=!navigator.userAgent.includes("Windows");
+const quietSetup=document.getElementById("quiet-setup");
+document.getElementById("quiet-setup-row").hidden=!navigator.userAgent.includes("Windows");
 quietSetup.checked=localStorage.getItem("quietSetup")==="1";
 quietSetup.onchange=()=>localStorage.setItem("quietSetup",quietSetup.checked?"1":"0");
-const backgroundDownload=$("background-download");
+const backgroundDownload=document.getElementById("background-download");
 backgroundDownload.checked=localStorage.getItem("autoStage")==="1";
 backgroundDownload.onchange=()=>{
   localStorage.setItem("autoStage",backgroundDownload.checked?"1":"0");
@@ -648,13 +648,25 @@ const leakAdvice={
 };
 function leakResult(title,kind,verdict,seen){
   const card=node("div","health"), head=node("div","between");
-  const [label,tone]=verdicts[kind==="webrtc"&&verdict==="unknown"?"safe":verdict];
+  if(!verdicts[verdict]||verdict==="unknown"){
+    card.append(node("b","",title),node("p","note","Test unavailable"));return card;
+  }
+  const [label,tone]=verdicts[verdict];
   head.append(node("b","",title),node("span","result "+tone,label));
   card.append(head,node("p","note",leakAdvice[kind][verdict]));
+  const addresses=node("div","stack");
+  addresses.hidden=true;
+  if(seen.length){
+    const toggle=action("Show IP address",()=>{
+      addresses.hidden=!addresses.hidden;
+      toggle.textContent=addresses.hidden?"Show IP address":"Hide IP address";
+    },"plain");
+    card.append(toggle,addresses);
+  }
   for(const item of seen){
     const row=node("div","seen "+item.verdict);
     row.append(node("bdi","",item.ip),verbatim(node("small","",[item.country&&countryName(item.country),item.network].filter(Boolean).join(" · "))));
-    card.append(row);
+    addresses.append(row);
   }
   return card;
 }
@@ -663,6 +675,8 @@ function leakTest(){
   const note=node("p","note","The test contacts bash.ws, Cloudflare and Google. It works best without other VPN or proxy extensions.");
   const start=action("Start test",async()=>{
     $("sheet-error").textContent="";
+    const session=addressSession();
+    area.querySelectorAll(".health").forEach(el=>el.remove());
     const progress=node("p","result proxy","Preparing the test…");
     progress.setAttribute("role","status");
     start.hidden=true;area.append(progress);
@@ -673,11 +687,12 @@ function leakTest(){
       copy=action("Copy test link",async()=>{await navigator.clipboard.writeText(url);notice("Link copied. Open it in your browser.");},"plain");
       area.append(copy);
       const report=await invoke("finish_leak_test");
-      if(!area.isConnected){notice("Leak test finished");return;}
+      if(!area.isConnected||!$("sheet").open)return;
+      if(session!==addressSession() || (report.dns==="unknown"&&report.webrtc==="unknown"))throw Error();
       area.querySelectorAll(".health").forEach(el=>el.remove());
       note.before(leakResult("DNS","dns",report.dns,report.dnsServers),leakResult("WebRTC","webrtc",report.webrtc,report.webrtcAddresses));
       start.textContent="Test again";
-    }catch(e){if(area.isConnected)throw e;}
+    }catch{if(area.isConnected&&$("sheet").open)$("sheet-error").textContent=i18n.tr("Test unavailable");}
     finally{progress.remove();copy?.remove();start.hidden=false;}
   },"primary");
   area.append(note,start);
@@ -797,6 +812,49 @@ async function activityView(clear=false){
     $("events").replaceChildren(out);
   }catch(e){notice(String(e));}
 }
+let qualitySession="",qualityBusy=false;
+function renderTests(){
+  const live=isLive(), low=model.preferences.ultraLowUsage;
+  const session=addressSession();
+  if(session!==qualitySession||page!=="tests")$("quality-result").replaceChildren();
+  qualitySession=session;
+  $("test-access").textContent=!live?"Connect to a server first.":low?"Disabled while saving data":"";
+  $("tests-leak").disabled=!live;
+  $("tests-speed").disabled=$("tests-path").disabled=!live||low;
+  $("tests-network").hidden=$("network-probe").hidden;
+  for(const b of document.querySelectorAll("[data-check]"))b.disabled=!live||low||qualityBusy;
+}
+function setupTests(){
+$("tests-leak").onclick=()=>leakTest();
+for(const [dest,source] of [["tests-speed","speed-test"],["tests-path","path-test"],["tests-network","network-probe"]]){
+  $(dest).onclick=()=>$(source).click();
+}
+for(const b of document.querySelectorAll("[data-check]"))b.onclick=async()=>{
+  if(qualityBusy||!isLive()||privacyEnabled())return;
+  const session=addressSession(),service=b.dataset.check,box=$("quality-result");
+  const valid=()=>page==="tests"&&session===addressSession()&&!privacyEnabled();
+  qualityBusy=true;renderTests();box.replaceChildren(node("span","note","Testing…"));
+  try{
+    const result=await invoke("quality_check",{service});
+    if(!valid())return;
+    box.replaceChildren();
+    const row=(label,value)=>{
+      const line=node("div","between");
+      line.append(node("span","",label),node("strong","",value));box.append(line);
+    };
+    if(service!=="quality")row(service,"Reachable");
+    else{
+      if(result.country)row("Exit country",countryName(result.country));
+      const expected=serverCountry(current()?.name||"");
+      if(expected&&result.country&&expected!==result.country)box.append(node("p","note","Exit country differs from the server label."));
+      box.append(node("p","note",result.stable?"Same IP across three checks":"IP changed during the test"));
+      row("Median response",result.median+" ms");
+      row("Variation",result.variation+" ms");
+    }
+  }catch{if(valid())box.replaceChildren(node("p","note","Test unavailable"));}
+  finally{qualityBusy=false;renderTests();}
+};
+}
 let lastConfiguredDns;
 function renderDashboard(){
   const resolver=[model.preferences.dns,!!model.preferences.vpnDoh].join("/");
@@ -807,6 +865,7 @@ function renderDashboard(){
   const prefs=model.preferences;
   showUpdateNotice();
   $("network-probe").hidden=!navigator.userAgent.includes("Windows") || isLive() || model.status.blocked || prefs.ultraLowUsage;
+  renderTests();
   $("path-test").hidden=$("speed-test").hidden=!isLive()||prefs.ultraLowUsage;
   $("noHistory").checked=!!prefs.noHistory;
   if(prefs.noHistory){logEntries=[];$("lines").replaceChildren();}
@@ -824,6 +883,7 @@ function renderDashboard(){
   }
 }
 function setupDashboard(){
+  setupTests();
   $("path-test").onclick=()=>{
     const area=panel("Connection test","Measures tunnel setup, certificate verification and the first HTTP response from Cloudflare.");
     const results=node("div","stack");

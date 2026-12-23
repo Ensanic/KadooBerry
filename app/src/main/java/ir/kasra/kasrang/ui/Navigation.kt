@@ -7,6 +7,7 @@ import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -21,6 +22,7 @@ enum class Tab(val icon: ImageVector) {
     Servers(Icons.Outlined.Dns),
     Split(Icons.Outlined.AccountTree),
     DNS(Icons.Outlined.Language),
+    Tests(Icons.Outlined.Shield),
     Settings(Icons.Outlined.Settings),
 }
 
@@ -30,11 +32,11 @@ fun BottomNav(selected: Tab, onSelect: (Tab) -> Unit) {
         modifier = Modifier.height(76.dp), containerColor = LocalPalette.current.card,
         windowInsets = WindowInsets(0, 0, 0, 0),
     ) {
-        val tabs = if (LocalAppearance.current.simple) listOf(Tab.Home,Tab.Servers,Tab.Settings) else Tab.entries
+        val tabs = if (LocalAppearance.current.simple) listOf(Tab.Home,Tab.Servers,Tab.Tests,Tab.Settings) else Tab.entries
         tabs.forEach { tab ->
             NavigationBarItem(
                 selected = tab == selected, onClick = { onSelect(tab) },
-                icon = { Icon(tab.icon, null) }, label = { Text(tab.name, style = KasraTypography.labelMedium, maxLines = 1) },
+                alwaysShowLabel = false, icon = { Icon(tab.icon, ir.kasra.kasrang.core.Language.tr(tab.name)) }, label = { Text(tab.name, style = KasraTypography.labelMedium, maxLines = 1) },
             )
         }
     }

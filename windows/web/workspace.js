@@ -3,7 +3,7 @@
   const privacy=$("privacy");
   if(navigator.userAgent.includes("Macintosh")){
     document.querySelector('[data-mode="tun"]').hidden=true;
-    $("modes").style.gridTemplateColumns="1fr";
+    $("modes").style.gridTemplateColumns="repeat(3,minmax(0,1fr))";
   }
   $("hotkey-row").hidden=!navigator.userAgent.includes("Windows");
   function privacyLabel(){

@@ -324,7 +324,7 @@ fun SettingsScreen(
                     applyProxyChange { s.updateProxyAccess(true, it, s.localLan) }
                 }
             }
-            ToggleRow("Share in Local proxy mode", "Allow LAN access when Local proxy is selected on Home.", s.localLan) {
+            if (!s.vpnBridge && !s.wifiProxy) ToggleRow("Share in Local proxy mode", "Allow LAN access when Local proxy is selected on Home.", s.localLan) {
                 applyProxyChange { s.updateProxyAccess(s.tunProxy, s.tunLan, it) }
             }
             Spacer(Modifier.height(14.dp))

@@ -679,6 +679,13 @@ impl Desktop {
                 self.commit(next)?;
             }
             Request::Configure { mut preferences } => {
+                if preferences.tun {
+                    preferences.vpn_bridge = false;
+                }
+                if preferences.vpn_bridge {
+                    preferences.local_lan = false;
+                    preferences.system_proxy = false;
+                }
                 if !(1024..=65534).contains(&preferences.port) {
                     return Err("Use a port from 1024 to 65534.".into());
                 }
@@ -715,6 +722,7 @@ impl Desktop {
                     || previous.proxy_address() != preferences.proxy_address()
                     || previous.port != preferences.port
                     || previous.ultra_low_usage != preferences.ultra_low_usage
+                    || previous.vpn_bridge != preferences.vpn_bridge
                     || previous.system_proxy != preferences.system_proxy
                     || previous.rules != preferences.rules;
                 if previous.kill_switch != preferences.kill_switch {
@@ -1082,6 +1090,46 @@ async fn check_update(state: State<'_, Shared>, beta: Option<bool>) -> Result<Va
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn quality_check(state: State<'_, Shared>, service: String) -> Result<Value, String> {
+    let error = "Test unavailable";
+    let tunnel = {
+        let client = state.lock().map_err(|_| error)?;
+        if client.profile.preferences.ultra_low_usage || system::private_session() {
+            return Err(error.into());
+        }
+        client.engine.tunnel().ok_or(error)?
+    };
+    tauri::async_runtime::spawn_blocking(move || -> Result<Value,String> {
+        if service=="quality" {
+            let mut samples=Vec::new();
+            let mut exits=Vec::new();
+            let mut country=None;
+            for _ in 0..3 {
+                let start=std::time::Instant::now();
+                let answer=leak::public_ip(Some(&tunnel)).map_err(|_|error)?;
+                samples.push(start.elapsed().as_millis() as u64);
+                exits.push(answer.ip);
+                country=answer.country;
+            }
+            let stable=exits.windows(2).all(|pair|pair[0]==pair[1]);
+            let variation=(samples[1].abs_diff(samples[0])+samples[2].abs_diff(samples[1]))/2;
+            samples.sort_unstable();
+            return Ok(json!({"country":country,"median":samples[1],"variation":variation,"stable":stable}));
+        }
+        let (url,expected)=match service.as_str() {
+            "Netflix"=>("https://www.netflix.com/",200),
+            "YouTube"=>("https://www.youtube.com/generate_204",204),
+            _=>return Err(error.into())
+        };
+        let status=reqwest::blocking::Client::builder().proxy(tunnel.proxy()?)
+            .redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(10))
+            .build().map_err(|_|error)?.get(url).send().map_err(|_|error)?.status();
+        if status.as_u16()!=expected{return Err(error.into());}
+        Ok(json!({"reachable":true}))
+    }).await.map_err(|_|error)?
 }
 
 #[tauri::command]
@@ -1459,6 +1507,7 @@ fn main() {
             probe::network_echo,
             automation::local_control,
             path_test,
+            quality_check,
             speed_sample,
             start_leak_test,
             finish_leak_test,

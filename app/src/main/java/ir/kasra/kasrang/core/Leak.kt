@@ -137,6 +137,11 @@ class Tunnel(
         }
     }
 
+    fun streamReachable(netflix: Boolean): Boolean {
+        val url = if (netflix) "https://www.netflix.com/" else "https://www.youtube.com/generate_204"
+        return request(URL(url)) { code, _ -> if (netflix) code == 200 else code == 204 }
+    }
+
     fun pathTest(): List<Long?> {
         val stages = mutableListOf<Long?>()
         val host = "www.cloudflare.com"
@@ -294,7 +299,7 @@ object Leak {
                 }
                 Seen(ip.hostAddress.orEmpty(), (expected ?: own)?.country, "", verdict)
             }
-        return (seen.worst() ?: if (browser.supported) Verdict.SAFE else Verdict.UNKNOWN) to seen
+        return (seen.worst() ?: if (browser.supported && browser.found.isNotEmpty()) Verdict.SAFE else Verdict.UNKNOWN) to seen
     }
 
     internal fun parseResolvers(body: String): List<Resolver> = runCatching {

@@ -55,7 +55,19 @@ class Settings(context: Context) {
     var localLan by mutableStateOf(prefs.getBoolean("localLan", false))
         private set
 
+    var vpnBridge by mutableStateOf(prefs.getBoolean("vpnBridge",false))
+        private set
+    var wifiProxy by mutableStateOf(prefs.getBoolean("wifiProxy",false))
+        private set
+    fun chooseProxy(bridge: Boolean) {
+        updateMode(ConnMode.LOCAL_PROXY)
+        updateProxyAccess(tunProxy,tunLan,false)
+        vpnBridge = bridge
+        wifiProxy = !bridge
+        prefs.edit().putBoolean("vpnBridge",bridge).putBoolean("wifiProxy",!bridge).apply()
+    }
     fun proxyAddress(mode: ConnMode): String? = when {
+        mode == ConnMode.LOCAL_PROXY && (vpnBridge || wifiProxy) -> "127.0.0.1"
         mode == ConnMode.TUN && !tunProxy -> null
         if (mode == ConnMode.TUN) tunLan else localLan -> "0.0.0.0"
         else -> "127.0.0.1"
@@ -180,7 +192,12 @@ class Settings(context: Context) {
         val saved = org.json.JSONArray().also { a -> v.forEach { a.put(it.toJson()) } }
         prefs.edit().putString("dnsServers", saved.toString()).apply()
     }
-    fun updateMode(v: ConnMode) { mode = v; prefs.edit().putString("mode", v.name).apply() }
+    fun updateMode(v: ConnMode) {
+        mode = v
+        vpnBridge = false
+        wifiProxy = false
+        prefs.edit().putString("mode", v.name).putBoolean("vpnBridge",false).putBoolean("wifiProxy",false).apply()
+    }
     fun updateSplitMode(v: SplitMode) { splitMode = v; prefs.edit().putString("splitMode", v.name).apply() }
     fun updateBypassApps(v: Set<String>) { bypassApps = v.toSet(); prefs.edit().putStringSet("splitBypassApps", bypassApps).apply() }
     fun updateOnlyApps(v: Set<String>) { onlyApps = v.toSet(); prefs.edit().putStringSet("splitOnlyApps", onlyApps).apply() }
