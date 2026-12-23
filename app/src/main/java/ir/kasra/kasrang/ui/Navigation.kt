@@ -15,6 +15,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 enum class Tab(val icon: ImageVector) {
@@ -36,7 +37,9 @@ fun BottomNav(selected: Tab, onSelect: (Tab) -> Unit) {
         tabs.forEach { tab ->
             NavigationBarItem(
                 selected = tab == selected, onClick = { onSelect(tab) },
-                alwaysShowLabel = false, icon = { Icon(tab.icon, ir.kasra.kasrang.core.Language.tr(tab.name)) }, label = { Text(tab.name, style = KasraTypography.labelMedium, maxLines = 1) },
+                alwaysShowLabel = true,
+                icon = { Icon(tab.icon, ir.kasra.kasrang.core.Language.tr(tab.name)) },
+                label = { Text(tab.name, style = KasraTypography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         }
     }

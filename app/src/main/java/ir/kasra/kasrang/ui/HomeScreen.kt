@@ -2,9 +2,10 @@ package ir.kasra.kasrang.ui
 
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.runtime.saveable.rememberSaveable
 import ir.kasra.kasrang.KasraApp
 import androidx.compose.foundation.Canvas
@@ -137,13 +138,14 @@ fun HomeScreen(
                 ToolbarButton(Icons.Rounded.Add, "Import servers", onClick = onImportClick)
             }
             Spacer(Modifier.height(12.dp))
+            val mapInHero = cards.value.firstOrNull()?.let { it.card == HomeCard.Map && it.visible } == true
             Column(
                 Modifier.fillMaxWidth().clip(Corners.hero)
                     .background(Brush.verticalGradient(listOf(lerp(sky, p.card, .45f), sky)))
                     .border(1.dp, p.hairline, Corners.hero)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             ) {
-                Column(Modifier.padding(start = 21.dp, end = 20.dp, top = 20.dp, bottom = 16.dp)) {
+                Column(Modifier.padding(start = 21.dp, end = 20.dp, top = 20.dp, bottom = if (mapInHero) 0.dp else 16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(phase.title, modifier = Modifier.weight(1f), color = p.text, style = KasraTypography.headlineLarge)
                         ToolbarButton(Icons.Outlined.VisibilityOff, "Privacy mode") {
@@ -203,7 +205,10 @@ fun HomeScreen(
                         }
                     }
                 }
-
+                if (mapInHero) {
+                    Spacer(Modifier.height(8.dp))
+                    WorldMap(phase, server?.let { flagCode(it.name) }, state.settings.ultraLowUsage)
+                }
             }
             session.resumeAtMs?.takeIf { paused }?.let { Countdown(it) }
             if (ir.kasra.kasrang.core.LocalDiagnostics.dnsChanged) {
@@ -223,8 +228,8 @@ fun HomeScreen(
             for ((card, visible) in cards.value) {
                 androidx.compose.runtime.key(card) {
                     when (card) {
-                        HomeCard.Map -> if (visible) {
-                            Spacer(Modifier.height(8.dp))
+                        HomeCard.Map -> if (visible && !mapInHero) {
+                            Spacer(Modifier.height(14.dp))
                             Column(Modifier.fillMaxWidth().panel(p, Corners.card)) {
                                 WorldMap(phase, server?.let { flagCode(it.name) }, state.settings.ultraLowUsage)
                             }
@@ -288,10 +293,11 @@ fun HomeScreen(
                                 if (state.settings.pinnedNotification) Notifications.pinned(context)
                             }
                             val settings = state.settings
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(8.dp))
                             SegmentedControl(
                                 options = listOf("System proxy", "VPN bridge"),
                                 selectedIndex = when { settings.wifiProxy -> 0; settings.vpnBridge -> 1; else -> -1 },
+                                icons = listOf(Icons.Outlined.Wifi, Icons.Outlined.SwapHoriz),
                                 enabled = !session.active,
                             ) {
                                 settings.chooseProxy(bridge = it == 1)

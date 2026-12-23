@@ -315,14 +315,20 @@ jobs:
         with:
           pattern: '{android,windows,linux,macos}'
           merge-multiple: true
-      - name: Build optional deltas from previous stable release
+      - name: Build optional deltas from previous matching release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 0
-          previous=$(gh release view --json tagName --jq .tagName) || exit 0
-          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$GITHUB_REF_NAME" ]] || exit 0
+          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            previous=$(gh release view --json tagName --jq .tagName) || exit 0
+            [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$GITHUB_REF_NAME" ]] || exit 0
+          elif [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
+            previous=$(gh release list --limit 20 --json tagName,isPrerelease,isDraft --jq "[.[] | select(.isPrerelease and (.isDraft | not) and .tagName != \"$GITHUB_REF_NAME\")][0].tagName") || exit 0
+            [[ -n "$previous" && "$previous" != "null" ]] || exit 0
+          else
+            exit 0
+          fi
           sudo apt-get update -qq && sudo apt-get install -y -qq bsdiff || exit 0
           mkdir -p previous deltas
           for asset in KadooBerry-Android-Universal.apk KadooBerry-Android-arm64-v8a.apk KadooBerry-Android-armeabi-v7a.apk KadooBerry-Android-x86_64.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Linux-x86_64.AppImage; do
