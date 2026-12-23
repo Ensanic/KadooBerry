@@ -156,52 +156,6 @@
     }
   });
 
-  function commands(){
-    if(privacyEnabled() || !model || locked || document.querySelector("dialog[open]"))return;
-    const area=panel("Quick search");
-    const input=field(area,"Search pages and settings","","search");
-    const list=node("div","stack");
-    area.append(list);
-    function results(){
-      list.replaceChildren();
-      for(const [key,title] of Object.entries(titles)){
-        if(!matchesText(title+" "+i18n.tr(title),input.value))continue;
-        option(list,title,"",()=>{ $("sheet").close();go(key); });
-      }
-      for(const group of groups){
-        if(!matchesText(group.textContent,input.value))continue;
-        const name=group.querySelector("summary strong").textContent;
-        option(list,name,i18n.tr("Settings"),async()=>{
-          $("sheet").close();
-          await go("settings");
-          if(page!=="settings")return;
-          filter.value="";search();
-          group.open=true;
-          group.querySelector("summary").focus();
-        });
-      }
-      if(input.value.trim())for(const server of model.servers.filter(s=>
-        matchesText([s.name,s.group,s.protocol,s.notes,s.tags].join(" "),input.value)).slice(0,12)){
-        option(list,server.name,server.protocol,async()=>{
-          $("sheet").close();$("server-search").value=server.name;
-          for(const key of ["country-filter","protocol-filter","group-filter","tag-filter"])$(key).value="";
-          favorites=false;await go("servers");
-        });
-      }
-      if(!list.childElementCount)list.append(node("p","","No results"));
-    }
-    input.oninput=results;
-    input.onkeydown=e=>{
-      if(e.key==="Enter"){e.preventDefault();list.querySelector("button")?.click();}
-      if(e.key==="ArrowDown")list.querySelector("button")?.focus();
-    };
-    results();input.focus();
-  }
-  $("commands").onclick=commands;
-  addEventListener("keydown",e=>{
-    if((e.ctrlKey||e.metaKey) && e.code==="KeyK"){e.preventDefault();commands();}
-  });
-
   let tokens;
   const root=document.documentElement;
   function applyStyle(){

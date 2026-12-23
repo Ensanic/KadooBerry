@@ -48,6 +48,7 @@ class ScreenTest {
 
     @After fun reset() {
         ConnectionController.session = Session()
+        ir.kasra.kasrang.core.LogBus.privateSession = false
     }
 
     @Test fun guideCanBeSkippedAndHomeCanBeReset() {
@@ -347,6 +348,9 @@ class ScreenTest {
             state.features.trafficHistory.push(ir.kasra.kasrang.core.TrafficPoint(
                 System.currentTimeMillis(), 8192, 262144, 368192, 5662144
             ))
+        }
+        compose.waitUntil(2000) {
+            compose.onAllNodesWithText("256.0 KB/s").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("256.0 KB/s").assertIsDisplayed()
         compose.onNodeWithText("8.0 KB/s").assertIsDisplayed()

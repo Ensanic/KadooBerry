@@ -265,7 +265,6 @@ class MainActivity : ComponentActivity() {
     private fun KasraRoot() {
         val app = application as KasraApp
         val state = app.state
-        var searching by rememberSaveable { mutableStateOf(false) }
         var searchTarget by rememberSaveable { mutableStateOf<String?>(null) }
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
         var detail by rememberSaveable { mutableStateOf<Detail?>(null) }
@@ -336,16 +335,6 @@ class MainActivity : ComponentActivity() {
                             WatchDashboard(state, ::toggleConnect, ::connect, ::toast, openImport)
                             return@Column
                         }
-                        if (searching) SearchEverywhere(state, { searching = false }) { target, query ->
-                            searching = false
-                            searchTarget = query
-                            when (target) {
-                                "Activity" -> detail = Detail.Log
-                                "About" -> detail = Detail.About
-                                "Import" -> openImport()
-                                else -> { detail = null; tab = Tab.valueOf(target) }
-                            }
-                        }
                         UpdateNotice(this@MainActivity, state.settings.ultraLowUsage || ir.kasra.kasrang.core.LocalDiagnostics.savingData, progress, ::installUpdate)
                         if (guide >= 0 && detail == null) QuickGuide(guide, ::guideTo)
                         copiedConfig?.let {
@@ -358,7 +347,7 @@ class MainActivity : ComponentActivity() {
                                     Detail.About -> AboutScreen(::toast, goBack, downloading, ::installUpdate)
                                     null -> when (tab) {
                                         Tab.Home -> HomeScreen(
-                                            state, onToggleConnect = ::toggleConnect, onSearch = { searching = true },
+                                            state, onToggleConnect = ::toggleConnect,
                                             onImportClick = openImport,
                                             onServers = { tab = Tab.Servers },
                                             onLog = { detail = Detail.Log },

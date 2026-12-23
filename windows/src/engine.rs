@@ -1630,24 +1630,28 @@ mod integration {
             return;
         }
         let _ports = PORTS.lock().unwrap_or_else(|e| e.into_inner());
+        crate::system::PRIVATE.store(false, std::sync::atomic::Ordering::Release);
         // This is a real SOCKS upstream with no internet or adapter changes.
         let upstream = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let server = crate::profile::parse(&format!("socks5://{}", upstream.local_addr().unwrap()))
             .unwrap()
             .remove(0);
-        let port = probe_port().unwrap();
-        let mut prefs = Preferences {
-            port,
-            ..Default::default()
-        };
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut engine = Engine::default();
+        let mut port = 0;
+        let mut prefs = Preferences::default();
         prefs.rules.countries.insert("DE".into());
         prefs.rules.blocked.insert("blocked.invalid".into());
         prefs.rules.direct.insert("direct.invalid".into());
-        let mut engine = Engine::default();
-        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        engine
-            .start(&dir, &server, &prefs)
-            .unwrap_or_else(|e| panic!("{e}: {:?}", engine.log(false)));
+        for attempt in 0..3 {
+            port = probe_port().unwrap();
+            prefs.port = port;
+            match engine.start(&dir, &server, &prefs) {
+                Ok(()) => break,
+                Err(e) if attempt < 2 && e.contains("already in use") => continue,
+                Err(e) => panic!("{e}: {:?}", engine.log(false)),
+            }
+        }
         assert_eq!(engine.status()["phase"], "Connected");
         let peer = thread::spawn(move || {
             let (mut client, _) = upstream.accept().unwrap();
