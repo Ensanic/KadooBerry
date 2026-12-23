@@ -729,7 +729,7 @@ pub struct BackupPayload {
 }
 
 pub fn export_backup(password: &str, profile: &Profile) -> Result<String, String> {
-    if password.len() < 4 {
+    if password.chars().count() < 4 {
         return Err("Use a backup password of at least 4 characters.".into());
     }
     let payload = BackupPayload {
@@ -792,6 +792,26 @@ pub fn import_backup(password: &str, envelope_json: &str) -> Result<BackupPayloa
         serde_json::from_slice(&plain).map_err(|_| "Backup data is unreadable.")?;
     if payload.version != 1 || !(1024..=65534).contains(&payload.preferences.port) {
         return Err("Invalid backup preferences.".into());
+    }
+    if !matches!(
+        payload.preferences.theme.as_str(),
+        "system" | "dark" | "light"
+    ) {
+        return Err("Unknown theme.".into());
+    }
+    if payload.preferences.dns.parse::<std::net::IpAddr>().is_err() {
+        return Err("Enter a DNS server IP address.".into());
+    }
+    if !matches!(payload.preferences.timer, 0 | 15 | 30 | 60) {
+        return Err("Invalid timer duration.".into());
+    }
+    if !matches!(payload.preferences.sub_auto_refresh_hours, 0 | 6 | 12 | 24) {
+        return Err("Invalid subscription refresh interval.".into());
+    }
+    if !url::Url::parse(&payload.preferences.ping_url)
+        .is_ok_and(|url| url.scheme() == "https" && url.host_str().is_some())
+    {
+        return Err("Use an HTTPS test URL.".into());
     }
     payload.preferences.rules.validate()?;
     crate::dns::clean(&mut payload.preferences.dns_servers);

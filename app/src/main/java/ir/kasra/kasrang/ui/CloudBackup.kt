@@ -78,8 +78,8 @@ internal fun WatchBackup(state:AppState) {
                 if(ConnectionController.session.active || state.settings.ultraLowUsage ||
                     ir.kasra.kasrang.core.LocalDiagnostics.savingData || ir.kasra.kasrang.core.LogBus.privateSession) continue
                 try {
+                    val snapshot = PortableBackup.snapshot(state)
                     val (digest,tag)=withContext(Dispatchers.IO) {
-                        val snapshot=PortableBackup.snapshot(state)
                         val digest=fingerprint(snapshot)
                         val changed=!digest.contentEquals(account.previous)
                         val body=if(changed) PortableBackup.seal(account.password,snapshot) else null
@@ -141,7 +141,8 @@ internal fun CloudBackup(state: AppState, message: (String) -> Unit) {
             }
             ActionButton("Restore and replace") {
                 if (ConnectionController.session.active) error = "Disconnect before restoring."
-                else if (password.isNotEmpty()) confirm = false
+                else if (password.isEmpty()) error = "Enter the backup password."
+                else confirm = false
             }
         } else {
             val upload = confirm == true
@@ -156,19 +157,30 @@ internal fun CloudBackup(state: AppState, message: (String) -> Unit) {
                     busy = true
                     scope.launch {
                         try {
+                            val uploadSnapshot = if (upload) PortableBackup.snapshot(state) else null
                             val (data,previous) = withContext(Dispatchers.IO) {
-                                val snapshot=if(upload) PortableBackup.snapshot(state) else null
-                                val digest=snapshot?.let(::fingerprint)
-                                transferFile(url,user,secret,snapshot?.let { PortableBackup.seal(password,it) }) to digest
+                                val digest=uploadSnapshot?.let(::fingerprint)
+                                transferFile(url,user,secret,uploadSnapshot?.let { PortableBackup.seal(password,it) }) to digest
                             }
                             if (!upload) {
                                 check(!ConnectionController.session.active)
-                                state.importPortableBackup(password,data.data)
+                                try {
+                                    state.importPortableBackup(password,data.data)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    error = e.message?.takeIf { it.isNotBlank() } ?: "Wrong password or corrupted backup."
+                                    confirm = null
+                                    return@launch
+                                }
                             }
                             syncStatus=""
                             if(auto) {
                                 if(data.tag!=null && password.codePointCount(0,password.length)>=12) {
-                                    val digest=previous ?: withContext(Dispatchers.Default) {fingerprint(PortableBackup.snapshot(state))}
+                                    val digest = if (previous != null) previous else {
+                                        val snap = PortableBackup.snapshot(state)
+                                        withContext(Dispatchers.Default) { fingerprint(snap) }
+                                    }
                                     mirror=Mirror(url,user,secret,password,data.tag,digest)
                                     syncStatus="Session sync enabled"
                                 } else syncStatus="Sync needs a strong ETag and a 12-character password."

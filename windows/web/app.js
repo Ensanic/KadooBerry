@@ -392,7 +392,8 @@ function matches() {
     const code=serverCountry(s.name);
     if(country && code!==country)return false;
     if(!words.length)return true;
-    const text=[s.name,detail(s),s.group,s.notes,s.tags,code,catalog.find(c=>c.code===code)?.name].join(" ").toLowerCase();
+    const tagText=(s.tags||"").split(" ").filter(Boolean).map(t=>"#"+t).join(" ");
+    const text=[s.name,detail(s),s.group,s.notes,s.tags,tagText,code,catalog.find(c=>c.code===code)?.name].join(" ").toLowerCase();
     return words.every(word=>text.includes(word));
   });
   return sortByPing?found.sort(byPing):found;
@@ -442,7 +443,7 @@ function listServers() {
     if(flag) badge.append(flag);
     else if (active) badge.append(icon("check"));
     else badge.textContent = protocolMark(server.protocol);
-    select.append(badge,verbatim(info(cleanLabel(name),detail(server)+(server.tags?" · #"+server.tags.split(" ").join(" #"):"")+(server.notes?" · "+server.notes:""))));
+    select.append(badge,verbatim(info(cleanLabel(name),detail(server)+(server.tags?" · "+server.tags.split(" ").filter(Boolean).map(t=>"#"+t).join(" "):"")+(server.notes?" · "+server.notes:""))));
     const ms = node("span","pill");
     ms.id = "ping-"+id;
     showLatency(ms, pending.has(id)?"Testing…":delays.get(id)||"");

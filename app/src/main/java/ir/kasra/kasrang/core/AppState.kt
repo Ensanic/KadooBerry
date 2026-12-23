@@ -145,6 +145,29 @@ class AppState(context: Context) {
         require(!ConnectionController.session.active) { "Disconnect before restoring." }
         val prefs = root.getJSONObject("preferences")
         require(prefs.optInt("port", 10808) in 1024..65534)
+        // Validate preferences before mutating any in-memory state.
+        val dnsValue = if (prefs.has("dns")) prefs.getString("dns").also {
+            require(it.isNotBlank() && it.trim().all { ch -> ch.isDigit() || ch == '.' || ch == ':' || ch in 'a'..'f' || ch in 'A'..'F' }) {
+                "Enter a DNS server IP address."
+            }
+        } else null
+        val dnsList = prefs.optJSONArray("dnsServers")?.let { ir.kasra.kasrang.data.DnsServer.list(it) }
+        val ipv6Value = if (prefs.has("ipv6")) prefs.getBoolean("ipv6") else null
+        val blockQuicValue = if (prefs.has("blockQuic")) prefs.getBoolean("blockQuic") else null
+        val timerValue = if (prefs.has("timer")) prefs.getInt("timer").also {
+            require(it in listOf(0, 15, 30, 60)) { "Invalid timer duration." }
+        } else null
+        val pingUrlValue = if (prefs.has("pingUrl")) prefs.getString("pingUrl").also {
+            val u = runCatching { java.net.URI(it) }.getOrNull()
+            require(u?.scheme == "https" && !u.host.isNullOrBlank()) { "Use an HTTPS test URL." }
+        } else null
+        val tunValue = if (prefs.has("tun")) prefs.getBoolean("tun") else null
+        val portValue = if (prefs.has("port")) prefs.getInt("port") else null
+        val ultraLowValue = if (prefs.has("ultraLowUsage")) prefs.getBoolean("ultraLowUsage") else null
+        val autoFailoverValue = if (prefs.has("autoFailover")) prefs.getBoolean("autoFailover") else null
+        val autoReconnectValue = if (prefs.has("autoReconnect")) prefs.getBoolean("autoReconnect") else null
+        val subHoursValue = if (prefs.has("subAutoRefreshHours")) prefs.getInt("subAutoRefreshHours").takeIf { it in listOf(0, 6, 12, 24) } else null
+        val rulesObj = prefs.optJSONObject("rules")
         val newProfiles = root.optJSONArray("profiles")?.let { arr ->
             List(arr.length()) { ConnectionProfile.fromJson(arr.getJSONObject(it)) }
         }.orEmpty()
@@ -161,10 +184,16 @@ class AppState(context: Context) {
                 val ob = o.getJSONObject("outbound")
                 val id = o.optString("id", java.util.UUID.randomUUID().toString())
                 if (o.optBoolean("favorite", false)) favs += id
+                val rawProto = ob.optString("protocol", "VLESS").uppercase(java.util.Locale.ROOT)
+                val proto = when (rawProto) {
+                    "SHADOWSOCKS" -> "SS"
+                    "HYSTERIA" -> "HYSTERIA2"
+                    else -> rawProto
+                }
                 newServers += ServerConfig(
                     id = id,
                     name = o.optString("name", "Server"),
-                    protocol = ob.optString("protocol", "VLESS").uppercase(),
+                    protocol = proto,
                     address = o.optString("host", o.optString("address")),
                     port = o.optInt("port", 443),
                     summary = "",
@@ -182,44 +211,38 @@ class AppState(context: Context) {
         }
         servers.clear(); servers.addAll(newServers)
         subscriptions.clear(); subscriptions.addAll(newSubs)
+        settings.setTunnelRoute(emptyList())
         settings.updateFavorites(favs)
         settings.selectedServerId = newServers.firstOrNull { it.id == root.optString("selected") }?.id ?: newServers.firstOrNull()?.id
-        root.optJSONObject("preferences")?.let { p ->
-            if (p.has("dns")) settings.updateDns(p.getString("dns"))
-            p.optJSONArray("dnsServers")?.let { settings.updateDnsServers(ir.kasra.kasrang.data.DnsServer.list(it)) }
-            if (p.has("ipv6")) settings.updateIpv6(p.getBoolean("ipv6"))
-            if (p.has("blockQuic")) settings.updateBlockQuic(p.getBoolean("blockQuic"))
-            if (p.has("logLevel")) settings.updateLogLevel(LogLevel.of(p.getString("logLevel")))
-            else if (p.has("verbose")) settings.updateLogLevel(if (p.getBoolean("verbose")) LogLevel.DEBUG else LogLevel.WARNING)
-            if (p.has("autoConnect")) settings.updateConnectAutomatically(p.getBoolean("autoConnect"))
-            if (p.has("timer")) settings.updateTimer(p.getInt("timer"))
-            if (p.has("pingUrl")) settings.updatePingUrl(p.getString("pingUrl"))
-            if (p.has("tun")) settings.updateMode(if (p.getBoolean("tun")) ir.kasra.kasrang.data.ConnMode.TUN else ir.kasra.kasrang.data.ConnMode.LOCAL_PROXY)
-            // Backups must never grant permission to expose a proxy.
-            settings.updateProxyAccess(false, false, false)
-            if (p.has("port")) settings.updateProxyPort(p.getInt("port"))
-            if (p.has("ultraLowUsage")) settings.updateUltraLowUsage(p.getBoolean("ultraLowUsage"))
-            if (p.has("autoFailover")) settings.updateAutoFailover(p.getBoolean("autoFailover"))
-            if (p.has("autoReconnect")) settings.updateAutoReconnect(p.getBoolean("autoReconnect"))
-            if (p.has("killSwitch")) settings.updateKillSwitch(p.getBoolean("killSwitch"))
-            if (p.has("subAutoRefreshHours")) {
-                val h = p.getInt("subAutoRefreshHours")
-                if (h in listOf(0, 6, 12, 24)) settings.updateSubAutoRefreshHours(h)
+        dnsValue?.let { settings.updateDns(it) }
+        dnsList?.let { settings.updateDnsServers(it) }
+        ipv6Value?.let { settings.updateIpv6(it) }
+        blockQuicValue?.let { settings.updateBlockQuic(it) }
+        timerValue?.let { settings.updateTimer(it) }
+        pingUrlValue?.let { settings.updatePingUrl(it) }
+        tunValue?.let { settings.updateMode(if (it) ir.kasra.kasrang.data.ConnMode.TUN else ir.kasra.kasrang.data.ConnMode.LOCAL_PROXY) }
+        // Backups must never grant permission to expose a proxy or enable device-local flags.
+        settings.updateProxyAccess(false, false, false)
+        settings.updateVpnDoq(false)
+        settings.updateUdpPriority(false)
+        portValue?.let { settings.updateProxyPort(it) }
+        ultraLowValue?.let { settings.updateUltraLowUsage(it) }
+        autoFailoverValue?.let { settings.updateAutoFailover(it) }
+        autoReconnectValue?.let { settings.updateAutoReconnect(it) }
+        subHoursValue?.let { settings.updateSubAutoRefreshHours(it) }
+        rulesObj?.let { r ->
+            if (r.has("ipEnabled")) settings.updateIpRulesEnabled(r.getBoolean("ipEnabled"))
+            if (r.has("domainsEnabled")) settings.updateDomainRulesEnabled(r.getBoolean("domainsEnabled"))
+            if (r.has("blockAds")) settings.updateBlockAds(r.getBoolean("blockAds"))
+            fun arrSet(key: String) = r.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
+            if (r.has("androidSplitMode")) {
+                settings.updateBypassApps(arrSet("androidBypassApps"))
+                settings.updateOnlyApps(arrSet("androidOnlyApps"))
+                settings.updateSplitMode(ir.kasra.kasrang.data.SplitMode.entries.firstOrNull {
+                    it.name == r.optString("androidSplitMode")
+                } ?: ir.kasra.kasrang.data.SplitMode.OFF)
             }
-            p.optJSONObject("rules")?.let { r ->
-                if (r.has("ipEnabled")) settings.updateIpRulesEnabled(r.getBoolean("ipEnabled"))
-                if (r.has("domainsEnabled")) settings.updateDomainRulesEnabled(r.getBoolean("domainsEnabled"))
-                if (r.has("blockAds")) settings.updateBlockAds(r.getBoolean("blockAds"))
-                fun arrSet(key: String) = r.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
-                if (r.has("androidSplitMode")) {
-                    settings.updateBypassApps(arrSet("androidBypassApps"))
-                    settings.updateOnlyApps(arrSet("androidOnlyApps"))
-                    settings.updateSplitMode(ir.kasra.kasrang.data.SplitMode.entries.firstOrNull {
-                        it.name == r.optString("androidSplitMode")
-                    } ?: ir.kasra.kasrang.data.SplitMode.OFF)
-                }
-                settings.applyPreset(RoutePreset(arrSet("countries"), arrSet("networks"), arrSet("direct"), arrSet("blocked")))
-            }
+            settings.applyPreset(RoutePreset(arrSet("countries"), arrSet("networks"), arrSet("direct"), arrSet("blocked")))
         }
         features.restore(newProfiles, restored)
         persist()

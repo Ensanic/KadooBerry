@@ -158,7 +158,7 @@ object ServerTools {
             outboundJson = ob.toString(),
             raw = "",
             notes = edit.notes.trim(),
-            tags = edit.tags.split(Regex("""[\s,،]+""")).map { it.removePrefix("#").lowercase() }
+            tags = edit.tags.split(Regex("""[\s,،]+""")).map { it.trimStart('#').lowercase(java.util.Locale.ROOT) }
                 .filter(String::isNotBlank).distinct().joinToString(" ").also {
                     require(it.length<=256){ "Tags must fit in 256 characters." }
                 },

@@ -118,7 +118,8 @@ fun ServersScreen(
             (country.isEmpty() || flagCode(it.name) == country) &&
             words.all { word ->
                 val code = flagCode(it.name).orEmpty()
-                listOf(it.name, it.address, it.protocol, it.group, it.notes, it.tags, code, names[code].orEmpty())
+                val tagText = it.tags.split(" ").filter(String::isNotBlank).joinToString(" ") { t -> "#$t" }
+                listOf(it.name, it.address, it.protocol, it.group, it.notes, it.tags, tagText, code, names[code].orEmpty())
                     .any { field -> field.contains(word, true) }
             }
         }
@@ -339,7 +340,7 @@ fun ServersScreen(
                 Spacer(Modifier.height(16.dp))
                 if (servers.isEmpty()) ActionButton("Import server", icon = Icons.Rounded.Add,
                     primary = true, onClick = onImportClick)
-                else ActionButton("Clear filters") { query = ""; group = null; starred = false; country = ""; protocol = "" }
+                else ActionButton("Clear filters") { query = ""; group = null; starred = false; country = ""; protocol = ""; tag = "" }
             }
         }
         items(visible, key = { it.id }) { server ->
@@ -434,7 +435,8 @@ private fun ServerRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false)
             Text("${server.protocol} · ${server.address}:${server.port}", color = p.muted,
                 style = KasraTypography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false)
-            if (server.tags.isNotBlank()) Text(server.tags.split(" ").joinToString(" ") { "#$it" }, color=p.accent,
+            val tagLine = server.tags.split(" ").filter(String::isNotBlank).joinToString(" ") { "#$it" }
+            if (tagLine.isNotEmpty()) Text(tagLine, color=p.accent,
                 style=KasraTypography.bodySmall, maxLines=1,translate=false)
             if (server.notes.isNotBlank()) Text(server.notes, color = p.muted, style = KasraTypography.bodySmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false)

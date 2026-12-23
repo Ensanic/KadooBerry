@@ -25,7 +25,8 @@ internal fun SearchEverywhere(state: AppState, dismiss: () -> Unit, open: (Strin
                 ActionButton(title) { open("Settings", title) }
             }
             val results = state.servers.asSequence().filter {
-                matches("${it.name} ${it.protocol} ${it.group} ${it.notes} ${it.tags} ${it.address}")
+                val tagText = it.tags.split(" ").filter(String::isNotBlank).joinToString(" ") { t -> "#$t" }
+                matches("${it.name} ${it.protocol} ${it.group} ${it.notes} ${it.tags} $tagText ${it.address}")
             }.take(8).toList()
             if (results.isNotEmpty()) Hint("Servers")
             results.forEach { server ->

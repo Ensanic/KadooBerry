@@ -35,7 +35,7 @@
     $("sync-state").textContent=status?i18n.tr(status):"";
   }
   $("stop-sync").onclick=()=>setSync(null,"");
-  const strongTag=tag=>typeof tag==="string" && /^"[^"]*"$/.test(tag);
+  const strongTag=tag=>typeof tag==="string" && /^"[\x21\x23-\x7e\x80-\xff]*"$/.test(tag);
   setInterval(async()=>{
     const current=sync;
     if(!current||current.busy||locked||!model||document.hidden||privacyEnabled()||
@@ -73,7 +73,7 @@
       if(busy)return;
       if(upload && [...key.value].length<12)throw Error(i18n.tr("Use at least 12 characters."));
       if(upload && key.value!==confirm.value)throw Error(i18n.tr("Passwords don’t match."));
-      if(!upload && !["Disconnected","Connection failed"].includes(model.status.phase))throw Error(i18n.tr("Disconnect before restoring."));
+      if(!upload && (model.status.blocked || !["Disconnected","Connection failed"].includes(model.status.phase)))throw Error(i18n.tr("Disconnect before restoring."));
       const warning=upload?"Replace the encrypted file on this server?":"Replace current data with this backup?";
       if(!await ask(warning,"Replace") || !area.isConnected)return;
       busy=true;
@@ -88,7 +88,7 @@
           notice(watch&&!strongTag(etag)?"Backup uploaded. Sync needs a strong ETag.":"Backup uploaded");
         }
         else {
-          if(!["Disconnected","Connection failed"].includes(model.status.phase))throw Error("Disconnect before restoring.");
+          if(model.status.blocked || !["Disconnected","Connection failed"].includes(model.status.phase))throw Error("Disconnect before restoring.");
           const password=key.value;
           if(await submit("importBackup",{data,password},"Backup restored") && watch){
             if(strongTag(etag)&&[...password].length>=12)setSync({account:{...account,password},tag:etag,revision:model.revision},"Session sync enabled");
@@ -182,7 +182,7 @@
         matchesText([s.name,s.group,s.protocol,s.notes,s.tags].join(" "),input.value)).slice(0,12)){
         option(list,server.name,server.protocol,async()=>{
           $("sheet").close();$("server-search").value=server.name;
-          for(const key of ["country-filter","protocol-filter","group-filter"])$(key).value="";
+          for(const key of ["country-filter","protocol-filter","group-filter","tag-filter"])$(key).value="";
           favorites=false;await go("servers");
         });
       }

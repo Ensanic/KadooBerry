@@ -67,8 +67,28 @@ fn dns_without_udp(dns: &mut Value) {
     dns["enableParallelQuery"] = json!(true);
 }
 
-fn server_addresses(server: &Server) -> Vec<IpAddr> {
-    let mut found: Vec<IpAddr> = (server.host.as_str(), server.port)
+fn server_hosts(server: &Server) -> Vec<(String, u16)> {
+    let mut hosts = vec![(server.host.clone(), server.port)];
+    if server.outbound["protocol"] == "wireguard" {
+        if let Some(peers) = server.outbound["settings"]["peers"].as_array() {
+            for peer in peers {
+                if let Some(ep) = peer["endpoint"].as_str() {
+                    if let Some((h, p)) = ep.rsplit_once(':') {
+                        let host = h.trim_matches(|c| c == '[' || c == ']').to_string();
+                        let port = p.parse::<u16>().unwrap_or(server.port);
+                        if !host.is_empty() && !hosts.iter().any(|(eh, _)| eh == &host) {
+                            hosts.push((host, port));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    hosts
+}
+
+fn server_addresses(host: &str, port: u16) -> Vec<IpAddr> {
+    let mut found: Vec<IpAddr> = (host, port)
         .to_socket_addrs()
         .map(|list| list.map(|a| a.ip()).collect())
         .unwrap_or_default();
@@ -558,17 +578,19 @@ impl Engine {
     /// Find the server before TUN captures DNS, or the Kill Switch holds it back.
     /// Otherwise that would need a lookup through that same server.
     pub fn resolve(&mut self, server: &Server, locked: Option<&[String]>) -> Result<(), String> {
-        if server.host.parse::<IpAddr>().is_ok() {
-            return Ok(());
-        }
-        let found = match locked {
-            Some(dns) => dns::lookup(&server.host, dns),
-            None => server_addresses(server),
-        };
-        if !found.is_empty() {
-            self.resolved.insert(server.host.clone(), found);
-        } else if !self.knows(server) {
-            return Err("Could not find the server’s address. Check your network.".into());
+        for (host, port) in server_hosts(server) {
+            if host.parse::<IpAddr>().is_ok() {
+                continue;
+            }
+            let found = match locked {
+                Some(dns) => dns::lookup(&host, dns),
+                None => server_addresses(&host, port),
+            };
+            if !found.is_empty() {
+                self.resolved.insert(host, found);
+            } else if host == server.host && !self.knows(server) {
+                return Err("Could not find the server’s address. Check your network.".into());
+            }
         }
         Ok(())
     }
@@ -820,6 +842,17 @@ impl Engine {
             .cloned()
             .unwrap_or_default();
         let mut settings = config(server, prefs, stats_port, &addresses);
+        if prefs.tun && server.outbound["protocol"] == "wireguard" {
+            for (host, _) in server_hosts(server) {
+                if host != server.host {
+                    if let Some(addrs) = self.resolved.get(&host) {
+                        if !addrs.is_empty() {
+                            settings["dns"]["hosts"][format!("full:{host}")] = json!(addrs);
+                        }
+                    }
+                }
+            }
+        }
         let transport = if server.outbound["protocol"] == "tuic" {
             let (process, outbound) = Transport::open(server, prefs.tun, &addresses)?;
             settings["outbounds"][0] = outbound;

@@ -29,25 +29,31 @@ pub async fn webdav_backup(
         if !(tag.starts_with('"')
             && tag.ends_with('"')
             && tag.len() >= 2
-            && !tag[1..tag.len() - 1].contains('"'))
+            && !tag[1..tag.len() - 1]
+                .chars()
+                .any(|c| c == '"' || (c as u32) < 33))
         {
             return Err("Sync needs a strong ETag.".into());
         }
-        let client = state.lock().map_err(|_| "Session unavailable.")?;
-        if client.profile.preferences.ultra_low_usage
-            || crate::system::private_session()
-            || client.in_session()
-            || client.holding_back()
-        {
-            return Err("Sync paused".into());
-        }
     }
-    let profile = if upload {
-        if password.chars().count() < 12 {
+    let profile = if expected.is_some() || upload {
+        if upload && password.chars().count() < 12 {
             return Err("Use at least 12 characters.".into());
         }
         let client = state.lock().map_err(|_| "Session unavailable.")?;
-        Some((client.profile.clone(), client.revision))
+        if expected.is_some()
+            && (client.profile.preferences.ultra_low_usage
+                || crate::system::private_session()
+                || client.in_session()
+                || client.holding_back())
+        {
+            return Err("Sync paused".into());
+        }
+        if upload {
+            Some((client.profile.clone(), client.revision))
+        } else {
+            None
+        }
     } else {
         None
     };

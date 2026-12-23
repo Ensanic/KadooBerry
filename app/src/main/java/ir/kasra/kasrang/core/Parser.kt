@@ -561,7 +561,7 @@ object Parser {
         }
         if (s.has("address") && s.has("port")) return s.optString("address") to s.optInt("port")
         s.optJSONArray("peers")?.optJSONObject(0)?.optString("endpoint")?.let { ep ->
-            return ep.substringBeforeLast(':') to (ep.substringAfterLast(':').toIntOrNull() ?: 0)
+            return ep.substringBeforeLast(':').removeSurrounding("[", "]") to (ep.substringAfterLast(':').toIntOrNull() ?: 0)
         }
         return "" to 0
     }

@@ -262,7 +262,7 @@ function backupDialog(restore){
     if(restore){
       const f=file.files[0];
       if(!f)throw Error("Select an encrypted backup.");
-      if(isLive()||["Paused","Reconnecting"].includes(model.status.phase))throw Error("Disconnect before restoring.");
+      if(model.status.blocked||isLive()||["Paused","Reconnecting"].includes(model.status.phase))throw Error("Disconnect before restoring.");
       if(await ask("Replace current data with this backup?","Replace"))await submit("importBackup",{data:await f.text(),password:password.value},"Backup restored");
     }else{
       if(password.value!==repeat.value)throw Error("Passwords don’t match.");

@@ -212,6 +212,7 @@ impl Desktop {
             if let Some(sid) = self.profile.selected.clone() {
                 if let Some(budget) = self.profile.budgets.get_mut(&sid) {
                     let event = budget.record_delta(delta);
+                    self.revision += 1;
                     let _ = storage::save(&self.folder, &self.profile);
                     match event {
                         features::BudgetEvent::Warn80 => {
@@ -501,22 +502,45 @@ impl Desktop {
                 self.commit(next)?;
             }
             Request::ImportBackup { password, data } => {
-                let payload = features::import_backup(&password, &data)?;
+                if self.in_session() || self.holding_back() {
+                    return Err("Disconnect before restoring.".into());
+                }
+                let mut payload = features::import_backup(&password, &data)?;
                 let mut next = self.profile.clone();
+                let local = &self.profile.preferences;
                 next.health.clear();
+                next.chain.clear();
                 next.subscriptions = payload.subscriptions;
                 next.subscription_history.clear();
                 next.usage.clear();
                 next.subscription_fetched_at.clear();
                 next.servers = payload.servers;
                 next.selected = payload.selected;
+                // Keep device-local security and startup preferences instead of
+                // letting another device's backup overwrite them silently.
+                payload.preferences.kill_switch = local.kill_switch;
+                payload.preferences.login = local.login;
+                payload.preferences.hotkeys = local.hotkeys;
+                payload.preferences.no_history = local.no_history;
+                payload.preferences.log_level = local.log_level.clone();
+                payload.preferences.system_proxy = local.system_proxy;
+                payload.preferences.vpn_bridge = local.vpn_bridge;
+                payload.preferences.auto_connect = local.auto_connect;
+                payload.preferences.vpn_doh = local.vpn_doh;
+                payload.preferences.tray = local.tray;
+                payload.preferences.tray_servers = local.tray_servers;
+                payload.preferences.vpn_doq = false;
+                payload.preferences.udp_priority = false;
+                payload.preferences.tun_proxy = false;
+                payload.preferences.tun_lan = false;
+                payload.preferences.local_lan = false;
+                if payload.preferences.tun {
+                    payload.preferences.vpn_bridge = false;
+                }
+                if payload.preferences.vpn_bridge {
+                    payload.preferences.system_proxy = false;
+                }
                 next.preferences = payload.preferences;
-                // Restoring another device's backup cannot grant LAN access here.
-                next.preferences.vpn_doq = false;
-                next.preferences.udp_priority = false;
-                next.preferences.tun_proxy = false;
-                next.preferences.tun_lan = false;
-                next.preferences.local_lan = false;
                 next.profiles = payload.profiles;
                 next.budgets = payload.budgets;
                 if next.current().is_err() {
@@ -524,10 +548,6 @@ impl Desktop {
                 }
                 self.commit(next)?;
                 self.stop_dns();
-                if self.engine.running() {
-                    self.engine.stop(false);
-                    let _ = self.start();
-                }
             }
             Request::Import { .. } | Request::Refresh { .. } => {
                 return Err("Invalid import state.".into())
