@@ -481,7 +481,44 @@ async function checkUpdates(beta=false){
   }catch{area.replaceChildren(node("p","",beta?"No verified beta found. Check your connection and try again.":"Couldn’t read GitHub Releases. Check your connection and repository access."));}
 }
 
-// The address others see. Looked up once for each connection, never in Ultra Low Usage.
+// Network changes are detected locally. The independent origin lookup can
+// complete even if the exit answers first, but never across a session change.
+let routeEpoch, lastAddressCheck=0, originChecked=0, routeTimer, checkingRoute=false;
+function addressSession(){
+  const s=model.status;
+  return [s.phase,s.connectionId??s.startedAt,model.selected,!!s.blocked,!!model.preferences.ultraLowUsage,
+    !!model.preferences.killSwitch].join("|");
+}
+function resetRoute(){
+  ++addressRequest;
+  addressKey=null; originChecked=0;
+  window.routeMap?.setOrigin(null);
+  maskIp();
+  clearTimeout(routeTimer);
+  routeTimer=setTimeout(()=>{if(model&&!locked&&!privacyEnabled()&&!document.hidden)renderAddress();},650);
+}
+async function checkRoute(force=false){
+  if(!model || locked || privacyEnabled() || document.hidden || page!=="home" ||
+    model.preferences.ultraLowUsage || checkingRoute)return;
+  checkingRoute=true;
+  try {
+    const epoch=await invoke("network_epoch");
+    const changed=routeEpoch!==undefined && epoch!==routeEpoch;
+    routeEpoch=epoch;
+    if(locked || privacyEnabled() || document.hidden)return;
+    const age=Date.now()-lastAddressCheck;
+    if(changed||force)resetRoute();
+    else if(!addressKey || age>300000 || (addressStatus==="Unavailable" && age>45000)) {
+      addressKey=null;renderAddress();
+    }
+  } catch {} finally {checkingRoute=false;}
+}
+setInterval(()=>checkRoute(),5000);
+window.addEventListener("online",()=>checkRoute(true));
+window.addEventListener("offline",resetRoute);
+window.addEventListener("focus",()=>checkRoute());
+document.addEventListener("visibilitychange",()=>checkRoute());
+navigator.connection?.addEventListener?.("change",()=>checkRoute());
 let addressKey, addressRequest=0, addressValue, addressStatus="—", addressVisible=false;
 function drawIp(){
   const button=$("ip-visibility"), label=addressVisible?"Hide IP address":"Show IP address";
@@ -509,7 +546,7 @@ addEventListener("languagechanged",drawIp);
 const countryName=code=>i18n.country(code,catalog.find(c=>c.code===code)?.name||code);
 function renderAddress(){
   const live=isLive(), down=!live&&(model.status.blocked||model.status.phase==="Reconnecting");
-  const key=live?"vpn "+model.selected+" "+(model.status.startedAt||""):down?"down":"regular";
+  const key=addressSession();
   $("leak-test").disabled=!live||locked;
   $("leak-test").title=live?"":"Connect to a server first";
   if(locked||key===addressKey)return;
@@ -517,9 +554,10 @@ function renderAddress(){
   maskIp();
   addressKey=key;
   $("ip-refresh").disabled=down;
+  if(!live)originChecked=0;
   if(down){addressRequest++;showAddress("Not connected");}
-  else if(model.preferences.ultraLowUsage)showAddress("Not checked");
-  else lookUpAddress();
+  else if(model.preferences.ultraLowUsage){window.routeMap?.setOrigin(null);showAddress("Not checked");}
+  else lookUpAddress(false);
 }
 function showAddressCountry(){
   const code=$("ip-country").dataset.code;
@@ -537,17 +575,36 @@ function showAddress(text,found){
   showAddressCountry();
   $("ip-flag").replaceChildren(found?.country&&catalog.some(c=>c.code===found.country)?flagImage(found.country):icon("globe"));
 }
-async function lookUpAddress(){
-  const request=++addressRequest;
+async function lookUpAddress(manual=true){
+  if(!model || locked || privacyEnabled() || model.status.blocked || model.status.phase==="Reconnecting")return;
+  const request=++addressRequest, session=addressSession();
+  const valid=()=>request===addressRequest && session===addressSession() && !privacyEnabled();
+  lastAddressCheck=Date.now();
+  if(isLive() && !model.preferences.ultraLowUsage && !model.preferences.killSwitch &&
+      !$("route-map").classList.contains("hidden-card") && localStorage.getItem("originCheck")!=="off" &&
+      (manual || !originChecked || Date.now()-originChecked>=300000)){
+    window.routeMap?.setOrigin(null);
+    const origin=async retry=>{
+      if(!valid() || !isLive() || document.hidden)return;
+      try{
+        const result=await invoke("map_origin");
+        if(valid() && result?.country){
+          originChecked=Date.now();
+          window.routeMap?.setOrigin(result);
+        }
+      }catch{if(!retry && valid())setTimeout(()=>origin(true),2200);}
+    };
+    origin(false);
+  }
   showAddress("Checking…");
   $("ip-refresh").disabled=true;
   try{
     const found=await invoke("public_ip");
-    if(request!==addressRequest)return;
+    if(!valid())return;
     // The session changed on the way: this answer is about the other connection.
     if(found.vpn!==isLive()){addressKey=null;showAddress("—");}
     else showAddress(found.ip,found);
-  }catch{if(request===addressRequest)showAddress("Unavailable");}
+  }catch{if(valid())showAddress("Unavailable");}
   finally{if(request===addressRequest)$("ip-refresh").disabled=false;}
 }
 

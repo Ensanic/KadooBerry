@@ -1,4 +1,6 @@
 {
+ "Refresh map origin": "به‌روزرسانی مبدأ نقشه",
+ "Check your public IP directly with Cloudflare while connected. Disabled with Kill Switch or Ultra Low Usage.": "هنگام اتصال، آی‌پی عمومی را مستقیماً از کلادفلر بررسی می‌کند. با فعال بودن کلید قطع اضطراری یا حالت فوق‌کم‌مصرف، غیرفعال است.",
  "Check favorite servers": "بررسی سرورهای برگزیده",
  "Test one favorite every 15 minutes while disconnected. Paused in Ultra Low Usage.": "هر ۱۵ دقیقه در حالت قطع، یک سرور برگزیده آزمایش می‌شود. در حالت فوق‌کم‌مصرف متوقف است.",
  "DNS over HTTPS": "DNS از طریق HTTPS",

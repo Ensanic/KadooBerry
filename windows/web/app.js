@@ -876,7 +876,7 @@ async function watch() {
     try {
       const status=await call("status");
       if(prior===model && !locked) {
-        const changed=status.phase!==model.status.phase || status.blocked!==model.status.blocked || JSON.stringify(status.dns)!==JSON.stringify(model.dns);
+        const changed=status.connectionId!==model.status.connectionId || status.phase!==model.status.phase || status.blocked!==model.status.blocked || JSON.stringify(status.dns)!==JSON.stringify(model.dns);
         model.dns=status.dns;
         model.status=status;
         model.budget=status.budget;

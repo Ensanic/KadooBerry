@@ -8,6 +8,23 @@ import org.json.JSONObject
 
 object XrayConfig {
 
+    // Convert the runtime copy only. Saved share links and backups stay portable.
+    internal fun runtimeOutbound(raw: String): JSONObject {
+        val outbound = JSONObject(raw).put("tag", "proxy")
+        val key = when (outbound.optString("protocol")) {
+            "vless", "vmess" -> "vnext"
+            "socks", "http", "trojan", "shadowsocks" -> "servers"
+            else -> return outbound
+        }
+        val settings = outbound.optJSONObject("settings") ?: return outbound
+        for (field in listOf(key, "users")) {
+            val rows = settings.remove(field) as? JSONArray ?: continue
+            val row = rows.optJSONObject(0) ?: continue
+            row.keys().forEach { settings.put(it, row.get(it)) }
+        }
+        return outbound
+    }
+
     fun build(server: ServerConfig, settings: Settings, mode: ConnMode, forPing: Boolean = false,
               dns: List<String> = settings.vpnDns, pingPort: Int = 0): String {
         val socksPort = if (forPing) pingPort else settings.proxyPort
@@ -63,7 +80,7 @@ object XrayConfig {
             }
         }
 
-        val proxyOut = JSONObject(server.outboundJson).put("tag", "proxy")
+        val proxyOut = runtimeOutbound(server.outboundJson)
         val outbounds = JSONArray()
             .put(proxyOut)
             .put(JSONObject().put("tag", "direct").put("protocol", "freedom")

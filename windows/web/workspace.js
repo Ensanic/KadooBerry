@@ -19,12 +19,19 @@
     if(page!=="home")await go("home");
     if(page!=="home")return;
     const enabled=!privacyEnabled();
+    resetRoute();
     maskIp();
     document.documentElement.classList.toggle("private",enabled);
     localStorage.setItem("privacy",enabled?"1":"0");
     privacyLabel();
     $("notice").hidden=true;
     render();
+  };
+  const originCheck=$("origin-check");
+  originCheck.checked=localStorage.getItem("originCheck")!=="off";
+  originCheck.onchange=()=>{
+    localStorage.setItem("originCheck",originCheck.checked?"on":"off");
+    resetRoute();
   };
   const groups = [...document.querySelectorAll("#settings details")];
   const filter = $("find-settings");

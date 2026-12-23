@@ -1,6 +1,6 @@
 {
   "productName": "KadooBerry",
-  "version": "3.0.0-beta.1",
+  "version": "3.0.0-beta.2",
   "identifier": "ir.kasra.kasrang",
   "build": {
     "frontendDist": "web"

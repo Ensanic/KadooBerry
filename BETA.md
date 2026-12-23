@@ -1,10 +1,10 @@
-# KadooBerry 3.0 Beta 1
+# KadooBerry 3.0 Beta 2
 
-[Manual downloads](https://github.com/Kasra-Borjloo/KadooBerry/releases/tag/v3.0.0-beta.1) · [Stable downloads](https://github.com/Kasra-Borjloo/KadooBerry/releases/latest) · [Wear OS setup](WEAR.md)
+[Manual downloads](https://github.com/Kasra-Borjloo/KadooBerry/releases/tag/v3.0.0-beta.2) · [Stable downloads](https://github.com/Kasra-Borjloo/KadooBerry/releases/latest) · [Wear OS setup](WEAR.md)
 
-**Back up first.** Export an encrypted backup and keep the password. Beta 1 replaces the installed app and can write new settings. Android uses the same package and signing certificate as 2.1.1. Returning to 2.x can require uninstalling the beta and restoring a backup.
+**Back up first.** Export an encrypted backup and keep the password. Beta 2 replaces the installed app and can write new settings. Android uses the same package and signing certificate as 2.1.1. Returning to 2.x can require uninstalling the beta and restoring a backup.
 
-Automatic checks stay on stable. In Beta 1, use **Check beta separately** in About on Android or Settings on desktop to look for newer beta builds. This checks the 20 most recent GitHub releases once. A beta must have a matching package and SHA-256 digest. Installation requires a separate click. The first beta is distributed as full packages.
+Automatic checks stay on stable. In Beta 2, use **Check beta separately** in About on Android or Settings on desktop to look for newer beta builds. This checks the 20 most recent GitHub releases once. A beta must have a matching package and SHA-256 digest. Installation requires a separate click. The first beta is distributed as full packages.
 
 ## Choose a package
 
@@ -15,6 +15,12 @@ Automatic checks stay on stable. In Beta 1, use **Check beta separately** in Abo
 | Windows x64 | Use the offline installer for a machine without WebView2. Portable users need an existing WebView2 runtime. Extract the entire ZIP into a writable directory. Keep KadooBerryData when replacing the portable files. Saved credentials are tied to the Windows user. |
 | macOS Intel and Apple Silicon | Open the universal DMG and drag KadooBerry to Applications. This build is ad-hoc signed and has no Apple notarization. Gatekeeper may block it. Uses a local proxy with optional system HTTP/HTTPS proxy on the selected network service. No Mac TUN or system-wide traffic guarantee. |
 | Linux x86-64 | AppImage, DEB, RPM and tar.gz packages. Use the same format as your current installation. |
+
+## Map and network changes
+
+The map shows the public address visible on the current connection. If another VPN is active, its exit can appear as the origin. Location is approximate and uses the bundled database. The app does not request GPS. With **Refresh map origin** enabled, the app can send a direct HTTPS request to Cloudflare for the origin while connected. Turn this setting off to prevent that direct lookup. Kill Switch and Ultra Low Usage disable connected origin checks. The exit lookup travels through the selected server.
+
+Beta 2 uses Xray 26.12.22. Saved proxy settings are converted to its new outbound format in memory. Backups retain their existing structure. Some older unencrypted VLESS and Trojan configurations may be rejected by the new core.
 
 ## Things to try
 
@@ -29,7 +35,7 @@ Automatic checks stay on stable. In Beta 1, use **Check beta separately** in Abo
 
 This first beta covers part of the v3 roadmap. Features differ by platform.
 
-- Network tools still need separate TCP, TLS and HTTP timings, packet loss measurement, tunneled DNS over QUIC, DNS-level tracker filtering, automatic kill-switch verification, DNS-change alerts, traceroute and MTU diagnostics. The bundled [Xray implementation](https://github.com/XTLS/Xray-core/blob/676eaf66f8f05d4d558ee7a74b4736623d3feeb9/app/dns/nameserver.go) supports local QUIC DNS only.
+- Network tools still need separate TCP, TLS and HTTP timings, packet loss measurement, tunneled DNS over QUIC, DNS-level tracker filtering, automatic kill-switch verification, DNS-change alerts, traceroute and MTU diagnostics. The bundled [Xray implementation](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/app/dns/nameserver.go) supports local QUIC DNS only.
 - Profiles and filters cover some gaming and streaming needs. Dedicated UDP prioritization, streaming verification, expanded WireGuard support, TUIC, independent tags and automatic deletion of failed servers are pending. The JSON editor handles a single outbound.
 - Encrypted backups transfer settings manually. Continuous cross-platform or cloud sync, a local automation API, browser extension and anonymous crash reporting are pending. No new crash collection service is enabled.
 - App battery usage opens Android's estimate. Additional data saving, universal search on Android, launcher icon switching, comprehensive accessibility and monitor testing, PIN protection for settings, guaranteed hardware-backed keys, full private sessions and silent installation are unfinished. Shortcuts and startup support depend on the OS.
@@ -37,4 +43,4 @@ This first beta covers part of the v3 roadmap. Features differ by platform.
 
 ## Release maintenance
 
-Use **beta** for prereleases and **main** for stable releases. Android 2.1.1 has versionCode 18. Reserve 19–99 for stable 2.x fixes. Beta 1 starts at 100. Increment for each subsequent beta, then give stable 3.0 a higher code than every published beta.
+Use **beta** for prereleases and **main** for stable releases. Android 2.1.1 has versionCode 18. Reserve 19–99 for stable 2.x fixes. The first tag reserved code 100. Beta 2 uses 101. Increment for each subsequent beta, then give stable 3.0 a higher code than every published beta.

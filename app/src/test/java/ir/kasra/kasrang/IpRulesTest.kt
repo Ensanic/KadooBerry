@@ -48,6 +48,17 @@ class IpRulesTest {
         }
     }
 
+    @Test fun nestedOutboundsAreFlattenedOnlyForTheCore() {
+        val raw = """{"protocol":"vless","settings":{"vnext":[{"address":"example.org","port":443,"users":[{"id":"test","flow":"vision"}]}]}}"""
+        val proxy = XrayConfig.runtimeOutbound(raw)
+        val settings = proxy.getJSONObject("settings")
+        assertFalse(settings.has("vnext"))
+        assertEquals(443, settings.getInt("port"))
+        assertEquals("test",settings.getString("id"))
+        assertEquals("vision",settings.getString("flow"))
+        assertEquals(proxy.toString(), XrayConfig.runtimeOutbound(proxy.toString()).toString())
+    }
+
     @Test fun dnsCompatibilityAndStorage() {
         val app = RuntimeEnvironment.getApplication()
         for ((address, inside) in listOf("1.1.1.1" to true, "192.168.1.1" to false, "10.202.10.202" to false,

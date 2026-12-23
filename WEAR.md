@@ -1,6 +1,6 @@
 # KadooBerry on Wear OS
 
-Use **KadooBerry-WearOS.apk** on the watch and **KadooBerry-Android-Universal.apk** on the phone. Choose both from the [same release](https://github.com/Kasra-Borjloo/KadooBerry/releases/tag/v3.0.0-beta.1). Both use the same package and release key. The watch build is experimental. It can use a server without a phone once configured, provided the watch OS offers the Android VPN permission dialog.
+Use **KadooBerry-WearOS.apk** on the watch and **KadooBerry-Android-Universal.apk** on the phone. Choose both from the [same release](https://github.com/Kasra-Borjloo/KadooBerry/releases/tag/v3.0.0-beta.2). Both use the same package and release key. The watch build is experimental. It can use a server without a phone once configured, provided the watch OS offers the Android VPN permission dialog.
 
 ## Install over Wi-Fi
 

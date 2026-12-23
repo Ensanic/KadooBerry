@@ -27,8 +27,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Keep 19..99 for 2.x hotfixes. Increment on every beta and again for stable.
-        versionCode = 100
-        versionName = "3.0.0-beta.1"
+        versionCode = 101
+        versionName = "3.0.0-beta.2"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }

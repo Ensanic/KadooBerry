@@ -210,6 +210,8 @@ object Leak {
         val url = URL(address)
         if (tunnel != null) return tunnel.get(url)
         val connection = url.openConnection(Proxy.NO_PROXY) as HttpURLConnection
+        connection.useCaches = false
+        connection.setRequestProperty("Cache-Control", "no-cache")
         connection.connectTimeout = 8_000
         connection.readTimeout = 8_000
         try {
@@ -219,6 +221,10 @@ object Leak {
     }
 
     private fun ask(tunnel: Tunnel?, url: String): PublicIp? = runCatching { parseIp(get(tunnel, url)) }.getOrNull()
+
+    suspend fun mapOrigin(): PublicIp? = withContext(Dispatchers.IO) {
+        ask(null, "https://1.1.1.1/cdn-cgi/trace") ?: ask(null, "https://www.cloudflare.com/cdn-cgi/trace")
+    }
 
     suspend fun publicIp(tunnel: Tunnel?): PublicIp? = withContext(Dispatchers.IO) {
         listOf("https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace",

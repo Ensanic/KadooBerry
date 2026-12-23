@@ -76,6 +76,30 @@ fn server_addresses(server: &Server) -> Vec<IpAddr> {
     found
 }
 
+// Preserve saved links and backup data. Only the runtime copy is adapted
+// to the flat outbound format of Xray 26.12.22.
+fn runtime_outbound(source: &Value) -> Value {
+    let mut outbound = source.clone();
+    let key = match source["protocol"].as_str() {
+        Some("vless" | "vmess") => "vnext",
+        Some("socks" | "http" | "trojan" | "shadowsocks") => "servers",
+        _ => return outbound,
+    };
+    if let Some(settings) = outbound["settings"].as_object_mut() {
+        if let Some(rows) = settings.remove(key) {
+            if let Some(server) = rows[0].as_object() {
+                settings.extend(server.clone());
+            }
+        }
+        if let Some(users) = settings.remove("users") {
+            if let Some(user) = users[0].as_object() {
+                settings.extend(user.clone());
+            }
+        }
+    }
+    outbound
+}
+
 fn config(
     server: &Server,
     prefs: &Preferences,
@@ -197,7 +221,7 @@ fn config(
         "log":{"loglevel":prefs.log_level.for_core(),"access":"none"},
         "dns":{"tag":"dns-in","servers":prefs.vpn_dns(),"queryStrategy":if prefs.ipv6 {"UseIP"} else {"UseIPv4"}},
         "inbounds":inbounds,
-        "outbounds":[server.outbound,{"tag":"direct","protocol":"freedom","settings":{"domainStrategy":"UseIP"}},
+        "outbounds":[runtime_outbound(&server.outbound),{"tag":"direct","protocol":"freedom","settings":{"domainStrategy":"UseIP"}},
             {"tag":"dns-out","protocol":"dns"},{"tag":"block","protocol":"blackhole"}],
         "routing":{"domainStrategy":if destinations.is_empty() {"IPIfNonMatch"} else {"IPOnDemand"},"rules":routes}
     });
@@ -291,6 +315,7 @@ pub struct Engine {
     logs: Arc<Mutex<Log>>,
     tunnel: Option<Tunnel>,
     update_route: Option<Tunnel>,
+    pub(crate) origin_route: Option<Tunnel>,
 }
 
 impl Engine {
@@ -331,6 +356,7 @@ impl Engine {
         json!({
             "phase": phase,
             "startedAt": self.started_at,
+            "connectionId": self.launches,
             "elapsed": self.since.filter(|_| !self.recovering).map_or(0, |time| time.elapsed().as_secs()),
             "resumeAtMs": self.resume_at_ms,
             "pauseRemainingSec": pause_remaining,
@@ -623,6 +649,17 @@ impl Engine {
         } else {
             None
         };
+        let origin_route =
+            if regular_session && prefs.tun && !prefs.kill_switch && !prefs.ultra_low_usage {
+                Tunnel::new().ok().filter(|candidate| {
+                    [tunnel.as_ref(), update_route.as_ref()]
+                        .into_iter()
+                        .flatten()
+                        .all(|other| other.port() != candidate.port())
+                })
+            } else {
+                None
+            };
         drop((guards, spare));
         let addresses = self
             .resolved
@@ -636,6 +673,9 @@ impl Engine {
         }
         if let Some(entry) = &update_route {
             entry.add_update_route(&mut settings);
+        }
+        if let Some(entry) = &origin_route {
+            entry.add_origin_route(&mut settings);
         }
         #[cfg(not(target_os = "windows"))]
         if prefs.tun {
@@ -653,6 +693,7 @@ impl Engine {
         self.stats_port = stats_port;
         self.tunnel = tunnel;
         self.update_route = update_route;
+        self.origin_route = origin_route;
         self.launches += 1;
         self.ultra_low_usage = prefs.ultra_low_usage;
         self.last_sample = None;
@@ -786,6 +827,7 @@ impl Engine {
         self.stats_port = None;
         self.tunnel = None;
         self.update_route = None;
+        self.origin_route = None;
         self.recovering = false;
         self.last_sample = None;
         self.last_bps = (0, 0);
@@ -997,6 +1039,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn runtime_copy_preserves_legacy_credentials_and_leaves_profile_intact() {
+        let old = json!({"protocol":"socks","settings":{"servers":[{"address":"example.org","port":1080,
+            "users":[{"user":"tester","pass":"test-value"}]}]}});
+        let flat = runtime_outbound(&old);
+        assert_eq!(
+            flat["settings"],
+            json!({"address":"example.org","port":1080,"user":"tester","pass":"test-value"})
+        );
+        assert_eq!(flat, runtime_outbound(&flat));
+        assert!(old["settings"]["servers"].is_array());
     }
 
     #[test]
@@ -1219,6 +1274,7 @@ mod integration {
             for prefs in [&Preferences::default(), &full] {
                 let mut settings = config(&server, prefs, Some(18080), &[]);
                 Tunnel::new().unwrap().add_to(&mut settings);
+                Tunnel::new().unwrap().add_origin_route(&mut settings);
                 let mut cmd = Command::new(&exe);
                 let mut child = configure_hidden(&mut cmd, true)
                     .env("XRAY_LOCATION_ASSET", &dir)

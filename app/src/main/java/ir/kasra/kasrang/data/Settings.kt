@@ -120,6 +120,8 @@ class Settings(context: Context) {
         private set
     var encryptServers by mutableStateOf(prefs.getBoolean("encrypt", true))
         private set
+    var originCheck by mutableStateOf(prefs.getBoolean("originCheck", true))
+        private set
     var vpnDoh by mutableStateOf(prefs.getBoolean("vpnDoh", false))
         private set
     var blockQuic by mutableStateOf(prefs.getBoolean("blockQuic", true))
@@ -201,6 +203,7 @@ class Settings(context: Context) {
     fun updateStartOnBoot(v: Boolean) { startOnBoot = v; prefs.edit().putBoolean("startOnBoot", v).apply() }
     fun updatePinnedNotification(v: Boolean) { pinnedNotification = v; prefs.edit().putBoolean("pinnedNotif", v).apply() }
     fun updateEncryptServers(v: Boolean) { encryptServers = v; prefs.edit().putBoolean("encrypt", v).apply() }
+    fun updateOriginCheck(v: Boolean) { originCheck = v; prefs.edit().putBoolean("originCheck", v).apply() }
     fun updateVpnDoh(v: Boolean) { vpnDoh = v; prefs.edit().putBoolean("vpnDoh", v).apply() }
     fun updateBlockQuic(v: Boolean) { blockQuic = v; prefs.edit().putBoolean("blockQuic", v).apply() }
     fun updateIpv6(v: Boolean) { ipv6 = v; prefs.edit().putBoolean("ipv6", v).apply() }

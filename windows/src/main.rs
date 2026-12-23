@@ -1110,6 +1110,65 @@ async fn speed_sample(upload: bool, state: State<'_, Shared>) -> Result<f64, Str
 }
 
 #[tauri::command]
+async fn map_origin(state: State<'_, Shared>) -> Result<Value, String> {
+    let route = {
+        let client = state.lock().map_err(|_| "Session unavailable.")?;
+        let prefs = &client.profile.preferences;
+        if !client.engine.running()
+            || client.engine.recovering
+            || client.holding_back()
+            || prefs.kill_switch
+            || prefs.ultra_low_usage
+        {
+            return Err("Origin unavailable.".into());
+        }
+        if prefs.tun {
+            Some(
+                client
+                    .engine
+                    .origin_route
+                    .clone()
+                    .ok_or("Origin unavailable.")?,
+            )
+        } else {
+            None
+        }
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let found = leak::origin(route.as_ref())?;
+        let place = atlas::lookup(found.ip);
+        let country = found
+            .country
+            .or_else(|| Some(place.as_ref()?["code"].as_str()?.to_owned()));
+        // The source IP itself stays out of the webview.
+        Ok(json!({"country":country,"place":place}))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// A UDP connect only asks the OS for the route. No datagrams are sent.
+// Report a change counter, never a LAN address.
+#[tauri::command]
+fn network_epoch() -> u64 {
+    use std::{net::UdpSocket, sync::Mutex};
+    static LAST: Mutex<(Option<std::net::IpAddr>, u64)> = Mutex::new((None, 0));
+    let local = UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            s.connect("1.1.1.1:443")?;
+            s.local_addr()
+        })
+        .ok()
+        .map(|addr| addr.ip());
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.0 != local {
+        last.0 = local;
+        last.1 = last.1.wrapping_add(1);
+    }
+    last.1
+}
+
+#[tauri::command]
 async fn public_ip(state: State<'_, Shared>) -> Result<Value, String> {
     let shared = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -1362,6 +1421,8 @@ fn main() {
             system::tray_privacy,
             check_update,
             public_ip,
+            map_origin,
+            network_epoch,
             speed_sample,
             start_leak_test,
             finish_leak_test,

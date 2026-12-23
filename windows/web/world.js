@@ -42,10 +42,17 @@ window.routeMap = (() => {
   };
   let view = [0,14,1], target = view, origin = view, since = 0;
 
-  function record(found) {
-    const place = found?.country ? {
+  function asPlace(found) {
+    return found?.country ? {
       code:found.country, ...(found.place?.code===found.country ? found.place : {})
     } : null;
+  }
+  function setOrigin(found) {
+    home=asPlace(found);
+    refresh();
+  }
+  function record(found) {
+    const place = asPlace(found);
     if(isLive()) exit = place;
     else if(!model.status.blocked && model.status.phase!=="Reconnecting") {
       home = place;
@@ -199,5 +206,5 @@ window.routeMap = (() => {
   reduced.addEventListener("change",refresh);
   document.addEventListener("visibilitychange",refresh);
   addEventListener("languagechanged",refresh);
-  return {record,refresh};
+  return {record,refresh,setOrigin};
 })();
