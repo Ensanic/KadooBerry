@@ -228,6 +228,8 @@ function pressed(selector,key,value) {
 }
 function render() {
   theme();
+  $("chain-status").hidden=!model.chain?.length || privacyEnabled();
+  if(model.chain?.length)$("chain-status").textContent=i18n.tr("Chain Tunnel")+" · "+model.chain.length;
   if(isLive()&&!$("guide").hidden){
     $("guide").hidden=true;
     localStorage.setItem("guideSeen","1");

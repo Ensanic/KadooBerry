@@ -14,6 +14,7 @@
   <script defer src="globe.js"></script>
   <script defer src="world.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="chain.js"></script>
   <script defer src="guard.js"></script>
   <script defer src="workspace.js"></script>
   <script defer src="help.js"></script>
@@ -64,6 +65,7 @@
         </div>
       </header>
       <p role="alert" id="firewall-warning" hidden>Could not verify Kill Switch rules. Traffic may be exposed.</p>
+      <button class="secondary" id="chain-status" hidden></button>
       <div id="guide" class="between" hidden></div>
       <div id="layout-preview" class="tools" hidden></div>
       <div id="update-notice" class="between" hidden>
@@ -150,6 +152,7 @@
       <section id="servers" hidden>
         <div class="tools">
           <label class="search"><i data-icon="search"></i><input type="search" id="server-search" placeholder="Search servers" aria-label="Search servers"></label>
+          <button class="secondary" id="chain-open"><i data-icon="route"></i>Chain Tunnel</button>
           <button class="secondary" id="test-all"><i data-icon="signal"></i>Test all</button>
         </div>
         <div class="tools filters">
@@ -285,8 +288,8 @@
         </div>
         <div class="panel stack">
           <h3>IP &amp; connection quality</h3>
-          <p class="note">Three checks via Cloudflare or Amazon measure IP stability and response time. Streaming checks test website access only.</p>
-          <div class="tools"><button class="secondary" data-check="quality">Check quality</button><button class="secondary" data-check="Netflix">Netflix</button><button class="secondary" data-check="YouTube">YouTube</button></div>
+          <p class="note">Three checks via Cloudflare or Amazon measure IP stability and response time. Access checks only test the selected website.</p>
+          <div class="tools"><button class="secondary" data-check="quality">Check quality</button><button class="secondary" data-check="YouTube">YouTube</button><button class="secondary" data-check="Telegram">Telegram</button><button class="secondary" data-check="X">X</button><button class="secondary" data-check="Instagram">Instagram</button></div>
           <div id="quality-result" class="stack" role="status" aria-live="polite"></div>
         </div>
         <div class="tools"><button class="secondary" id="tests-network">Network path</button><button class="secondary" id="tests-speed">Speed test</button></div>

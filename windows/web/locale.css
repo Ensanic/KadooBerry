@@ -88,3 +88,22 @@ html.loading body {visibility:hidden}
   #modes .thumb {display:none}
   #modes button[aria-pressed=true] {background:var(--surface)!important}
 }
+
+.chain-route,.chain-choices {display:grid;gap:4px}
+.chain-hop,.chain-option {display:flex;align-items:center;gap:10px;min-width:0;padding:14px;border-radius:16px;background:var(--surface-2)}
+.chain-hop {position:relative;--piece:color-mix(in srgb,var(--primary) 9%,var(--surface));background:var(--piece);border:0}
+.chain-hop[draggable=true]{cursor:grab}
+.chain-hop[draggable=true]:active {cursor:grabbing}
+.chain-hop:last-child {--piece:color-mix(in srgb,var(--primary) 20%,var(--surface))}
+.chain-hop:not(:last-child)::after,.chain-hop:not(:first-child)::before {content:"";position:absolute;border-radius:50%;pointer-events:none}
+.chain-hop:not(:last-child)::after {width:20px;height:20px;bottom:-10px;inset-inline-start:22px;background:var(--piece);z-index:2}
+.chain-hop:not(:first-child)::before {width:28px;height:28px;top:-14px;inset-inline-start:18px;background:var(--surface)}
+.chain-number {display:grid;place-items:center;flex:0 0 36px;height:36px;border-radius:50%;background:var(--surface);color:var(--primary)}
+.chain-hop .grow {display:grid;gap:3px;min-width:0}
+.chain-option span,.chain-hop strong {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:start}
+.chain-option small{margin-inline-start:auto}
+.chain-option:hover {background:var(--tonal)}
+.chain-empty {border:1px dashed var(--line-strong);border-radius:14px;padding:18px;text-align:center;color:var(--muted)}
+.chain-route+.tools{flex-wrap:wrap}
+.chain-choices {max-height:32vh;overflow:auto;grid-template-columns:minmax(0,1fr)}
+#chain-status {margin-block-end:12px;color:var(--primary);background:var(--tonal)}

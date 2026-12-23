@@ -172,6 +172,15 @@ class Settings(context: Context) {
         get() = prefs.getStringSet("sentWarnings", emptySet()).orEmpty().toSet()
         set(value) { prefs.edit().putStringSet("sentWarnings", value).apply() }
     private var selectedId by mutableStateOf(prefs.getString("selectedServer", null))
+    var chain by mutableStateOf(prefs.getString("chain","").orEmpty().split(',').filter { it.isNotBlank() })
+        private set
+    fun setTunnelRoute(ids: List<String>) {
+        require(ids.all { ',' !in it && it.isNotBlank() })
+        chain = ids.toList()
+        prefs.edit().putString("chain",chain.joinToString(",")).apply()
+        ids.lastOrNull()?.let { selectedServerId = it }
+    }
+
     var selectedServerId: String?
         get() = selectedId
         set(value) {

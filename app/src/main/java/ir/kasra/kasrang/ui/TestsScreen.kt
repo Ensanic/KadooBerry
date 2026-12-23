@@ -30,7 +30,7 @@ internal fun TestsScreen(state: AppState, message: (String) -> Unit) {
             Card {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("IP & connection quality",style=KasraTypography.titleMedium,color=LocalPalette.current.text)
-                    Hint("Three checks via Cloudflare or Amazon measure IP stability and response time. Streaming checks test website access only.")
+                    Hint("Three checks via Cloudflare or Amazon measure IP stability and response time. Access checks only test the selected website.")
                     val scope = rememberCoroutineScope()
                     var busy by remember { mutableStateOf(false) }
                     var result by remember { mutableStateOf("") }
@@ -42,7 +42,7 @@ internal fun TestsScreen(state: AppState, message: (String) -> Unit) {
                             try {
                                 val summary = withContext(Dispatchers.IO) {
                                     if (service != null) {
-                                        check(tunnel.streamReachable(service=="Netflix"))
+                                        check(tunnel.streamReachable(service))
                                         service+" · "+Language.tr("Reachable")
                                     } else {
                                         val exits = mutableListOf<PublicIp>()
@@ -73,10 +73,12 @@ internal fun TestsScreen(state: AppState, message: (String) -> Unit) {
                     }
                     val enabled=connected && !low && !busy
                     ActionButton(if (busy) "Testing…" else "Check quality",enabled=enabled) { start(null) }
-                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        listOf("Netflix","YouTube").forEach { name ->
+                    for (pair in listOf(listOf("YouTube","Telegram"), listOf("X","Instagram"))) {
+                      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { name ->
                             ActionButton(name,Modifier.weight(1f),enabled=enabled) { start(name) }
                         }
+                    }
                     }
                     if (low) Hint("Disabled while saving data")
                     if (failed) Hint("Test unavailable",LocalPalette.current.danger)

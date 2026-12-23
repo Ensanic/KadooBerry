@@ -647,6 +647,7 @@ pub struct Profile {
     pub usage: BTreeMap<String, crate::subscriptions::Usage>,
     pub subscription_fetched_at: BTreeMap<String, u64>,
     pub servers: Vec<Server>,
+    pub chain: Vec<String>,
     pub selected: Option<String>,
     pub preferences: Preferences,
     pub profiles: Vec<crate::features::ConnectionProfile>,
@@ -654,7 +655,39 @@ pub struct Profile {
     pub health: BTreeMap<String, crate::features::ServerHealth>,
 }
 
+pub fn chain_compatible(out: &Value) -> bool {
+    matches!(
+        out["protocol"].as_str(),
+        Some("vless" | "vmess" | "trojan" | "shadowsocks" | "http" | "socks")
+    ) && !matches!(
+        out["streamSettings"]["network"].as_str(),
+        Some("kcp" | "mkcp" | "quic" | "hysteria")
+    ) && out["proxySettings"].is_null()
+        && out["streamSettings"]["sockopt"]["dialerProxy"].is_null()
+}
+
 impl Profile {
+    pub fn chain_servers(&self) -> Result<Vec<&Server>, String> {
+        if self.chain.is_empty() {
+            return Ok(vec![]);
+        }
+        if self.chain.len() < 2 || self.selected.as_ref() != self.chain.last() {
+            return Err("Check the Chain Tunnel route.".into());
+        }
+        let servers: BTreeMap<_, _> = self.servers.iter().map(|s| (&s.id, s)).collect();
+        let mut used = BTreeSet::new();
+        self.chain
+            .iter()
+            .map(|id| {
+                let server = *servers.get(id).ok_or("Missing chain server.")?;
+                if !used.insert(id) || !chain_compatible(&server.outbound) {
+                    return Err("Choose distinct TCP-compatible servers.".into());
+                }
+                Ok(server)
+            })
+            .collect()
+    }
+
     pub fn current(&self) -> Result<&Server, String> {
         self.servers
             .iter()

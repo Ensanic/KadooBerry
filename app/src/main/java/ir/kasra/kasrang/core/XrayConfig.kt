@@ -25,8 +25,16 @@ object XrayConfig {
         return outbound
     }
 
+    fun chainCompatible(server: ServerConfig): Boolean = runCatching {
+        val out=JSONObject(server.outboundJson)
+        val stream=out.optJSONObject("streamSettings")
+        out.optString("protocol") in setOf("vmess","vless","trojan","shadowsocks","http","socks") &&
+            stream?.optString("network") !in setOf("kcp","mkcp","quic","hysteria") &&
+            !out.has("proxySettings") && stream?.optJSONObject("sockopt")?.has("dialerProxy") != true
+    }.getOrDefault(false)
+
     fun build(server: ServerConfig, settings: Settings, mode: ConnMode, forPing: Boolean = false,
-              dns: List<String> = settings.vpnDns, pingPort: Int = 0): String {
+              dns: List<String> = settings.vpnDns, pingPort: Int = 0, chain: List<ServerConfig> = emptyList()): String {
         val socksPort = if (forPing) pingPort else settings.proxyPort
         val inbounds = JSONArray()
         val bridge = !forPing && mode == ConnMode.LOCAL_PROXY && settings.vpnBridge
@@ -90,6 +98,19 @@ object XrayConfig {
                 .put("settings", JSONObject().put("response", JSONObject().put("type", "http"))))
             .put(JSONObject().put("tag", "dns-out").put("protocol", "dns")
                 .put("settings", JSONObject()))
+
+        chain.forEachIndexed { index, hop ->
+            require(chainCompatible(hop)) { "Choose distinct TCP-compatible servers." }
+            val out = runtimeOutbound(hop.outboundJson)
+            if (index > 0) {
+                val stream = out.optJSONObject("streamSettings") ?: JSONObject()
+                val socket = stream.optJSONObject("sockopt") ?: JSONObject()
+                socket.put("dialerProxy","hop-$index")
+                out.put("streamSettings",stream.put("sockopt",socket))
+            }
+            if (index == chain.lastIndex) outbounds.put(0,out.put("tag","proxy"))
+            else outbounds.put(out.put("tag","hop-${index+1}"))
+        }
 
         val rules = JSONArray()
         if (direct.isNotEmpty() || domains || settings.vpnDoh) {
@@ -190,7 +211,7 @@ object XrayConfig {
                 val host = if (':' in ip) "[$ip]" else ip
                 "https://$host/dns-query"
             }))
-        } else if (ServerTools.isProxy(server)) dnsWithoutUdp(root.getJSONObject("dns"))
+        } else if (ServerTools.isProxy(server) || chain.any { ServerTools.isProxy(it) }) dnsWithoutUdp(root.getJSONObject("dns"))
         return root.toString()
     }
 

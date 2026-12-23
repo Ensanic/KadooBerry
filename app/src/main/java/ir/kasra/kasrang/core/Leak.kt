@@ -137,9 +137,17 @@ class Tunnel(
         }
     }
 
-    fun streamReachable(netflix: Boolean): Boolean {
-        val url = if (netflix) "https://www.netflix.com/" else "https://www.youtube.com/generate_204"
-        return request(URL(url)) { code, _ -> if (netflix) code == 200 else code == 204 }
+    fun streamReachable(service: String): Boolean {
+        val url = when (service) {
+            "YouTube" -> "https://www.youtube.com/generate_204"
+            "Telegram" -> "https://web.telegram.org/"
+            "X" -> "https://x.com/"
+            "Instagram" -> "https://www.instagram.com/"
+            else -> return false
+        }
+        return request(URL(url)) { code, _ ->
+            if (service == "YouTube") code == 204 else code in listOf(200,301,302,303,307,308)
+        }
     }
 
     fun pathTest(): List<Long?> {

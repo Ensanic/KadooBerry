@@ -82,7 +82,7 @@ class AppState(context: Context) {
 
     /** Picks the next available server for auto-failover (returns null if disabled or Ultra Low Usage is on). */
     fun nextFailoverServer(currentId: String?): ServerConfig? {
-        if (!settings.autoFailover || settings.ultraLowUsage || servers.size < 2) return null
+        if (settings.chain.isNotEmpty() || !settings.autoFailover || settings.ultraLowUsage || servers.size < 2) return null
         val list = servers.toList()
         val idx = list.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
         return list[(idx + 1) % list.size]

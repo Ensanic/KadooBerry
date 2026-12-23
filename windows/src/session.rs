@@ -12,6 +12,7 @@ use std::time::Instant;
 impl Desktop {
     /// Start the selected server at the user's request.
     pub fn start(&mut self) -> Result<(), String> {
+        self.profile.chain_servers()?;
         let server_id = self.profile.current()?.id.clone();
         if self.profile.preferences.tun && !system::admin() {
             system::elevated_start("--connect")?;
@@ -51,11 +52,17 @@ impl Desktop {
     fn open(&mut self, refresh: bool) -> Result<(), String> {
         let was_locked = self.lock.is_some();
         let result = self.protect(refresh).and_then(|()| {
-            self.engine.start(
-                &self.folder,
-                self.profile.current()?,
-                &self.profile.preferences,
-            )
+            let chain = self.profile.chain_servers()?;
+            if let Some(entry) = chain.first() {
+                self.engine
+                    .start_core(&self.folder, entry, &self.profile.preferences, true, &chain)
+            } else {
+                self.engine.start(
+                    &self.folder,
+                    self.profile.current()?,
+                    &self.profile.preferences,
+                )
+            }
         });
         if result.is_ok() {
             self.live = true;
@@ -72,7 +79,13 @@ impl Desktop {
 
     /// Prepare for a new core, holding other traffic back first if Kill Switch is on.
     fn protect(&mut self, refresh: bool) -> Result<(), String> {
-        let server = self.profile.current()?.clone();
+        let server = self
+            .profile
+            .chain_servers()?
+            .first()
+            .copied()
+            .unwrap_or(self.profile.current()?)
+            .clone();
         let prefs = self.profile.preferences.clone();
         self.engine.hold_proxy = prefs.kill_switch && !prefs.tun;
         if !prefs.tun {
@@ -190,7 +203,10 @@ impl Desktop {
 
     fn failover(&self) -> bool {
         let prefs = &self.profile.preferences;
-        prefs.auto_failover && !prefs.ultra_low_usage && self.profile.servers.len() > 1
+        self.profile.chain.is_empty()
+            && prefs.auto_failover
+            && !prefs.ultra_low_usage
+            && self.profile.servers.len() > 1
     }
 
     fn can_recover(&self) -> bool {

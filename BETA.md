@@ -62,6 +62,14 @@ System proxy uses the desktop OS proxy integration. Android opens Wi-Fi settings
 
 Tests compares browser DNS and WebRTC against the KadooBerry tunnel, including a regular connection lookup where available. In bridge mode the browser may be on a different route. Missing results are inconclusive. IP quality checks use three tunnel lookups to measure observed address stability, median HTTPS response time and variation. Results do not establish IP reputation or guarantee streaming playback.
 
+## Chain Tunnel
+
+In Servers, open Chain Tunnel. Add at least two different compatible servers in order, then choose Connect chain. Drag tiles on desktop or use the arrows on either platform. The first server is the entry and the last is the exit. Reverse changes the order before connecting. Disconnect to edit the route or turn it off. Only local server IDs are stored for this route. Imported backups do not carry a chain.
+
+The app compiles the route into Xray outbounds using [dialerProxy](https://github.com/XTLS/Xray-core/blob/main/infra/conf/xray.go). The chain accepts TCP-compatible VMess, VLESS, Trojan, Shadowsocks, SOCKS and HTTP configurations. Each hop must support the next transport. There is no fixed hop count in the editor. Latency and resource use increase with each hop. Missing entries prevent the next connection. Automatic failover is suspended. Direct and blocked split-routing rules still apply.
+
+Access checks contact YouTube, Telegram Web, X or Instagram only when selected. An HTTPS response or normal site redirect does not guarantee sign-in, video playback or native app access.
+
 ## Remaining work
 
 This first beta covers part of the v3 roadmap. Features differ by platform.

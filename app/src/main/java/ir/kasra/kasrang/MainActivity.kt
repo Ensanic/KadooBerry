@@ -234,6 +234,10 @@ class MainActivity : ComponentActivity() {
 
     private fun connect(server: ServerConfig) {
         val state = (application as KasraApp).state
+        if (state.settings.chain.isNotEmpty() && state.settings.chain.last() != server.id) {
+            toast("Turn off Chain Tunnel before switching servers.")
+            return
+        }
         runCatching {
             val prepare = ConnectionController.connect(this, server, state.settings.mode)
             if (prepare != null) {

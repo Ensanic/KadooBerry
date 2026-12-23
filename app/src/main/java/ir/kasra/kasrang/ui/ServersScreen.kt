@@ -225,6 +225,8 @@ fun ServersScreen(
     }
 
     val selectedId = state.settings.selectedServerId ?: servers.firstOrNull()?.id
+    var chainOpen by remember { mutableStateOf(false) }
+    if (chainOpen) ChainDialog(state,onSwitch) { chainOpen=false }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 18.dp, bottom = 16.dp),
@@ -235,6 +237,7 @@ fun ServersScreen(
                 ToolbarButton(Icons.Rounded.Add, "Import servers", onClick = onImportClick)
             }
         }
+        item { ActionButton("Chain Tunnel", Modifier.fillMaxWidth()) { chainOpen=true } }
         if (servers.isNotEmpty() || groups.isNotEmpty()) {
             item { SearchField(query, { query = it }, t("search_servers")) }
             item {

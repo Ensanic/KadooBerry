@@ -61,6 +61,9 @@ type Shared = Arc<Mutex<Desktop>>;
 enum Request {
     Load,
     Status,
+    SetChain {
+        ids: Vec<String>,
+    },
     CleanFailed {
         ids: Vec<String>,
     },
@@ -640,7 +643,22 @@ impl Desktop {
                 }
                 self.commit(next)?;
             }
+            Request::SetChain { ids } => {
+                if self.in_session() || self.holding_back() {
+                    return Err("Disconnect before editing the chain.".into());
+                }
+                let mut next = self.profile.clone();
+                if let Some(last) = ids.last() {
+                    next.selected = Some(last.clone());
+                }
+                next.chain = ids;
+                next.chain_servers()?;
+                self.commit(next)?;
+            }
             Request::Select { id } => {
+                if !self.profile.chain.is_empty() && self.profile.chain.last() != Some(&id) {
+                    return Err("Turn off Chain Tunnel before switching servers.".into());
+                }
                 if !self.profile.servers.iter().any(|s| s.id == id) {
                     return Err("Server no longer exists.".into());
                 }
@@ -747,7 +765,7 @@ impl Desktop {
             .map(|s| {
                 let (username, password) = s.account();
                 json!({
-                    "username":username,"password":password,"id":s.id,"name":s.name,"notes":s.notes,"favorite":s.favorite,"group":s.group,
+                    "chainCompatible":profile::chain_compatible(&s.outbound),"username":username,"password":password,"id":s.id,"name":s.name,"notes":s.notes,"favorite":s.favorite,"group":s.group,
                     "host":s.host,"port":s.port,"sni":s.sni(),"fingerprint":s.fingerprint(),
                     "protocol":s.outbound["protocol"]
                 })
@@ -762,7 +780,7 @@ impl Desktop {
             }).collect::<std::collections::BTreeMap<_, _>>(),
             "usage":profile.usage,
             "subscriptionFetchedAt":profile.subscription_fetched_at,
-            "servers":servers, "selected":profile.selected, "preferences":profile.preferences,
+            "servers":servers, "chain":profile.chain, "selected":profile.selected, "preferences":profile.preferences,
             "discord":profile.discord, "dns":dns,
             "status":status, "added":added, "revision":self.revision,
             "budget":profile.selected.as_ref().and_then(|id|profile.budgets.get(id))
@@ -1120,14 +1138,16 @@ async fn quality_check(state: State<'_, Shared>, service: String) -> Result<Valu
             return Ok(json!({"country":country,"median":samples[1],"variation":variation,"stable":stable}));
         }
         let (url,expected)=match service.as_str() {
-            "Netflix"=>("https://www.netflix.com/",200),
+            "Telegram"=>("https://web.telegram.org/",200),
+            "X"=>("https://x.com/",200),
+            "Instagram"=>("https://www.instagram.com/",200),
             "YouTube"=>("https://www.youtube.com/generate_204",204),
             _=>return Err(error.into())
         };
         let status=reqwest::blocking::Client::builder().proxy(tunnel.proxy()?)
             .redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(10))
             .build().map_err(|_|error)?.get(url).send().map_err(|_|error)?.status();
-        if status.as_u16()!=expected{return Err(error.into());}
+        if status.as_u16()!=expected && !(expected==200 && matches!(status.as_u16(),301|302|303|307|308)){return Err(error.into());}
         Ok(json!({"reachable":true}))
     }).await.map_err(|_|error)?
 }

@@ -123,7 +123,13 @@ object CoreManager {
     fun start(context: Context, server: ServerConfig, settings: Settings, mode: ConnMode, tun: ParcelFileDescriptor? = null) {
         ensureEnv(context)
         val entrance = Tunnel()
-        val config = entrance.addTo(XrayConfig.build(server, settings, mode))
+        val ids = settings.chain
+        val chain = if (ids.isEmpty()) emptyList() else {
+            val all = (context.applicationContext as ir.kasra.kasrang.KasraApp).state.servers.toList().associateBy { it.id }
+            require(ids.size >= 2 && ids.distinct().size == ids.size && ids.last() == server.id) { "Check the Chain Tunnel route." }
+            ids.map { id -> requireNotNull(all[id]) { "Missing chain server." } }
+        }
+        val config = entrance.addTo(XrayConfig.build(server, settings, mode, chain = chain))
         LogBus.coreLevel = settings.logLevel
         LogBus.add("Starting core (${if (mode == ConnMode.TUN) "TUN" else "local proxy"}) -> ${server.name} [${server.protocol} ${server.address}:${server.port}]")
         val ctrl = Libv2ray.newCoreController(object : CoreCallbackHandler {

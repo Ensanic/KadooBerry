@@ -263,7 +263,7 @@ fn config(
         dns_without_udp(&mut cfg["dns"]);
     }
     if !addresses.is_empty() {
-        cfg["dns"]["hosts"] = json!({format!("full:{}", server.host): addresses});
+        cfg["dns"]["hosts"][format!("full:{}", server.host)] = json!(addresses);
     }
     if stats_port.is_some() {
         cfg["stats"] = json!({});
@@ -617,15 +617,16 @@ impl Engine {
         server: &Server,
         prefs: &Preferences,
     ) -> Result<(), String> {
-        self.start_core(folder, server, prefs, true)
+        self.start_core(folder, server, prefs, true, &[])
     }
 
-    fn start_core(
+    pub(crate) fn start_core(
         &mut self,
         folder: &Path,
         server: &Server,
         prefs: &Preferences,
         regular_session: bool,
+        chain: &[&Server],
     ) -> Result<(), String> {
         if cfg!(target_os = "macos") && prefs.tun {
             return Err("Select Local proxy on macOS.".into());
@@ -695,6 +696,41 @@ impl Engine {
             .cloned()
             .unwrap_or_default();
         let mut settings = config(server, prefs, stats_port, &addresses);
+        if !chain.is_empty() {
+            // The first dial is physical. Every later outbound dials through its predecessor.
+            let outs = settings["outbounds"]
+                .as_array_mut()
+                .ok_or("Missing outbounds.")?;
+            for (index, hop) in chain.iter().enumerate() {
+                let mut out = runtime_outbound(&hop.outbound);
+                if index > 0 {
+                    for key in ["streamSettings", "sockopt"] {
+                        let parent = if key == "streamSettings" {
+                            &mut out
+                        } else {
+                            &mut out["streamSettings"]
+                        };
+                        if parent[key].is_null() {
+                            parent[key] = json!({});
+                        }
+                        if !parent[key].is_object() {
+                            return Err("Invalid chain transport.".into());
+                        }
+                    }
+                    out["streamSettings"]["sockopt"]["dialerProxy"] = json!(format!("hop-{index}"));
+                }
+                if index + 1 == chain.len() {
+                    out["tag"] = json!("proxy");
+                    outs[0] = out;
+                } else {
+                    out["tag"] = json!(format!("hop-{}", index + 1));
+                    outs.push(out);
+                }
+            }
+            if chain.iter().any(|s| s.is_proxy()) && !prefs.vpn_doh && !server.is_proxy() {
+                dns_without_udp(&mut settings["dns"]);
+            }
+        }
         if let Some(tunnel) = &tunnel {
             tunnel.add_to(&mut settings);
         }
@@ -1187,7 +1223,7 @@ pub fn delay(folder: &Path, server: &Server, prefs: &Preferences) -> Result<u64,
         ipv6: prefs.ipv6,
         ..Default::default()
     };
-    engine.start_core(folder, server, &test, false)?;
+    engine.start_core(folder, server, &test, false, &[])?;
     let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{}", port + 1))
         .map_err(|_| "Invalid proxy port.")?;
     let client = reqwest::blocking::Client::builder()
@@ -1220,7 +1256,7 @@ pub fn probe_dns(
         ipv6: prefs.ipv6,
         ..Default::default()
     };
-    engine.start_core(folder, server, &test, false)?;
+    engine.start_core(folder, server, &test, false, &[])?;
     dns::responds_through(port)
 }
 

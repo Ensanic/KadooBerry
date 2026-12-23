@@ -269,6 +269,12 @@ fun HomeScreen(
                             Text("Server", style = KasraTypography.titleMedium, color = p.text)
                             Spacer(Modifier.height(10.dp))
                             ServerPicker(server, if (server == null) onImportClick else onServers)
+                            if (state.settings.chain.isNotEmpty()) {
+                                Spacer(Modifier.height(8.dp))
+                                var editChain by remember { mutableStateOf(false) }
+                                ActionButton(Language.tr("Chain Tunnel")+" · "+state.settings.chain.size) { editChain=true }
+                                if(editChain) ChainDialog(state, { onToggleConnect() }) { editChain=false }
+                            }
                         }
                         HomeCard.Mode -> if (visible) {
                             Spacer(Modifier.height(16.dp))
