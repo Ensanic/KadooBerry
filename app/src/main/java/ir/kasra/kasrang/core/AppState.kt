@@ -109,6 +109,7 @@ class AppState(context: Context) {
         settings.updateUltraLowUsage(p.ultraLowUsage)
         settings.updateBlockAds(p.blockAds)
         settings.updateBlockQuic(p.blockQuic)
+        settings.updateUdpPriority(p.id=="preset-gaming")
         settings.updateIpv6(p.ipv6)
         settings.updateDns(p.dns)
         settings.updateTimer(p.timerMinutes)

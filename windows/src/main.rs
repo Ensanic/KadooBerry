@@ -12,6 +12,8 @@ mod presence;
 mod probe;
 mod profile;
 mod proxy;
+#[cfg(windows)]
+mod qos;
 mod recovery;
 mod remote_backup;
 mod session;
@@ -456,6 +458,7 @@ impl Desktop {
                 next.preferences.tun = preset.tun;
                 next.preferences.ultra_low_usage = preset.ultra_low_usage;
                 next.preferences.block_quic = preset.block_quic;
+                next.preferences.udp_priority = preset.id == "preset-gaming";
                 next.preferences.ipv6 = preset.ipv6;
                 next.preferences.dns = preset.dns;
                 next.preferences.timer = preset.timer;
@@ -509,6 +512,7 @@ impl Desktop {
                 next.selected = payload.selected;
                 next.preferences = payload.preferences;
                 // Restoring another device's backup cannot grant LAN access here.
+                next.preferences.udp_priority = false;
                 next.preferences.tun_proxy = false;
                 next.preferences.tun_lan = false;
                 next.preferences.local_lan = false;
@@ -735,6 +739,7 @@ impl Desktop {
                     || previous.ipv6 != preferences.ipv6
                     || previous.vpn_doh != preferences.vpn_doh
                     || previous.block_quic != preferences.block_quic
+                    || previous.udp_priority != preferences.udp_priority
                     || previous.log_level != preferences.log_level
                     || previous.vpn_dns() != preferences.vpn_dns()
                     || previous.proxy_address() != preferences.proxy_address()

@@ -226,6 +226,7 @@ pub struct Preferences {
     pub ipv6: bool,
     pub vpn_doh: bool,
     pub block_quic: bool,
+    pub udp_priority: bool,
     #[serde(alias = "verbose", deserialize_with = "crate::logs::read_level")]
     pub log_level: crate::logs::Level,
     pub auto_connect: bool,
@@ -285,6 +286,7 @@ impl Default for Preferences {
             ipv6: true,
             vpn_doh: false,
             block_quic: true,
+            udp_priority: false,
             log_level: Default::default(),
             auto_connect: false,
             login: false,

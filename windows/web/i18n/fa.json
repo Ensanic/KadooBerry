@@ -1,4 +1,10 @@
 {
+ "Prioritize UDP traffic": "اولویت ترافیک UDP",
+ "Gaming enables temporary UDP priority. Windows requires administrator access. Networks may ignore priority markings.": "حالت بازی به UDP اولویت موقت می‌دهد. در ویندوز دسترسی مدیر لازم است و ممکن است شبکه اولویت را نادیده بگیرد.",
+ "Gaming enables local UDP priority on compatible transports. Reconnect to apply.": "حالت بازی روی اتصال‌های سازگار به ترافیک UDP اولویت می‌دهد. برای اعمال دوباره وصل شوید.",
+ "TUIC transport unavailable.": "راه‌اندازی TUIC ممکن نشد.",
+ "UDP priority unavailable": "اولویت UDP در دسترس نیست",
+ "Disconnect before changing the protected transport.": "پیش از تغییر پروتکل محافظت‌شده، اتصال را قطع کنید.",
  "Stop sync": "توقف همگام‌سازی",
  "Sync changes this session": "همگام‌سازی تغییرات در این نشست",
  "After transfer, keep passwords in memory. Every five minutes while open and disconnected, upload changes or stop if the remote file changed. Requires WebDAV with strong ETags.": "پس از انتقال، رمزها در حافظه می‌مانند. وقتی برنامه باز و اتصال قطع است، هر پنج دقیقه تغییرات بارگذاری می‌شوند. تغییر فایل در سرور، همگام‌سازی را متوقف می‌کند. سرور WebDAV باید از ETag قوی پشتیبانی کند.",

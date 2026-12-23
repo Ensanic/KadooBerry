@@ -367,6 +367,9 @@ fun SettingsScreen(
             Spacer(Modifier.height(12.dp))
             ToggleRow("Refresh map origin", "Check your public IP directly with Cloudflare while connected. Disabled with Kill Switch or Ultra Low Usage.", s.originCheck) { s.updateOriginCheck(it) }
             ToggleRow("DNS over HTTPS", "For tunnel DNS only. Each resolver must support HTTPS at its IP on /dns-query. Reconnect after changing this.", s.vpnDoh) { s.updateVpnDoh(it) }
+            ToggleRow("Prioritize UDP traffic","Gaming enables local UDP priority on compatible transports. Reconnect to apply.",s.udpPriority) {
+                s.updateUdpPriority(it)
+            }
             ToggleRow(t("block_quic"), t("block_quic_desc"), s.blockQuic) { s.updateBlockQuic(it) }
             ToggleRow(t("ipv6"), t("ipv6_desc"), s.ipv6) { s.updateIpv6(it) }
             Spacer(Modifier.height(13.dp))

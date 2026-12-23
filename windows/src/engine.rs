@@ -377,6 +377,8 @@ impl Transport {
 #[derive(Default)]
 pub struct Engine {
     transport: Option<Transport>,
+    #[cfg(windows)]
+    qos: Option<crate::qos::Session>,
     child: Option<Child>,
     #[cfg(windows)]
     job: Option<std::os::windows::io::OwnedHandle>,
@@ -413,6 +415,11 @@ impl Engine {
     }
 
     pub fn status(&mut self) -> Value {
+        #[cfg(windows)]
+        if self.qos.as_mut().is_some_and(|q| q.ended()) {
+            self.qos = None;
+            self.record("UDP priority unavailable".into());
+        }
         if self.running() && self.ends_at.is_some_and(|end| Instant::now() >= end) {
             self.stop(false);
             self.record("Disconnect timer finished".into());
@@ -828,6 +835,18 @@ impl Engine {
         if prefs.tun {
             mark_outbounds(&mut settings);
         }
+        #[cfg(target_os = "linux")]
+        if regular_session && prefs.udp_priority {
+            let physical = if chain.is_empty() { 0 } else { 4 };
+            let out = &mut settings["outbounds"][physical];
+            let custom = &mut out["streamSettings"]["sockopt"]["customSockopt"];
+            if custom.is_null() {
+                *custom = json!([]);
+            }
+            if let Some(opts) = custom.as_array_mut() {
+                opts.push(json!({"network":"udp","level":"1","opt":"12","type":"int","value":"6"}));
+            }
+        }
         self.logs.lock().unwrap().level = prefs.log_level;
         let bytes = serde_json::to_vec(&settings).map_err(|e| e.to_string())?;
         let mut cmd = Command::new(&exe);
@@ -835,6 +854,18 @@ impl Engine {
             .env("XRAY_LOCATION_ASSET", &assets)
             .args(["run", "-format", "json", "-c", "stdin:"]);
         let child = self.launch(cmd, Some(&bytes), Duration::from_secs(12))?;
+        #[cfg(windows)]
+        if regular_session && prefs.udp_priority {
+            let path = if transport.is_some() {
+                exe.with_file_name("kb-transport.exe")
+            } else {
+                exe.clone()
+            };
+            self.qos = crate::qos::Session::start(&path);
+            if self.qos.is_none() {
+                self.record("UDP priority unavailable".into());
+            }
+        }
         self.transport = transport;
         self.child = Some(child);
         self.exe = Some(exe);
@@ -963,6 +994,10 @@ impl Engine {
     }
 
     pub fn stop(&mut self, pause: bool) {
+        #[cfg(windows)]
+        {
+            self.qos = None;
+        }
         self.transport = None;
         self.system_proxy = None;
         if let Some(mut child) = self.child.take() {

@@ -2,6 +2,7 @@
 (() => {
   const privacy=$("privacy");
   if(navigator.userAgent.includes("Macintosh")){
+    $("udp-priority-row").hidden=$("udp-priority-note").hidden=true;
     document.querySelector('[data-mode="tun"]').hidden=true;
     $("modes").style.gridTemplateColumns="repeat(3,minmax(0,1fr))";
   }

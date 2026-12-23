@@ -112,6 +112,17 @@ object XrayConfig {
             else outbounds.put(out.put("tag","hop-${index+1}"))
         }
 
+        if (settings.udpPriority && !forPing) {
+            // Linux SO_PRIORITY 6 is the highest unprivileged queue priority.
+            val physical = if(chain.isEmpty()) proxyOut else outbounds.getJSONObject(4)
+            val stream = physical.optJSONObject("streamSettings") ?: JSONObject()
+            val sock = stream.optJSONObject("sockopt") ?: JSONObject()
+            val options = sock.optJSONArray("customSockopt") ?: JSONArray()
+            options.put(JSONObject().put("network","udp").put("level","1").put("opt","12")
+                .put("type","int").put("value","6"))
+            physical.put("streamSettings",stream.put("sockopt",sock.put("customSockopt",options)))
+        }
+
         val rules = JSONArray()
         if (direct.isNotEmpty() || domains || settings.vpnDoh) {
             // Keep resolver traffic out of recursive hostname lookups. A user

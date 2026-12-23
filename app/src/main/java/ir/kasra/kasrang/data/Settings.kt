@@ -136,6 +136,12 @@ class Settings(context: Context) {
         private set
     var vpnDoh by mutableStateOf(prefs.getBoolean("vpnDoh", false))
         private set
+    var udpPriority by mutableStateOf(prefs.getBoolean("udpPriority",false))
+        private set
+    fun updateUdpPriority(value:Boolean) {
+        udpPriority=value
+        prefs.edit().putBoolean("udpPriority",value).apply()
+    }
     var blockQuic by mutableStateOf(prefs.getBoolean("blockQuic", true))
         private set
     var ipv6 by mutableStateOf(prefs.getBoolean("ipv6", false))
