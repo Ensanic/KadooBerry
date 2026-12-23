@@ -1219,7 +1219,8 @@ mod integration {
             for prefs in [&Preferences::default(), &full] {
                 let mut settings = config(&server, prefs, Some(18080), &[]);
                 Tunnel::new().unwrap().add_to(&mut settings);
-                let mut child = Command::new(&exe)
+                let mut cmd = Command::new(&exe);
+                let mut child = configure_hidden(&mut cmd, true)
                     .env("XRAY_LOCATION_ASSET", &dir)
                     .args(["run", "-test", "-format", "json", "-c", "stdin:"])
                     .stderr(Stdio::piped())
