@@ -38,9 +38,11 @@ Source: "..\build\WebView2-bootstrap.exe"; DestName: "WebView2-x64.exe"; Flags: 
 Source: "target\release\kadooberry.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "target\release\WebView2Loader.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\build\xray\xray.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\xray\kb-transport.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\xray\wintun.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\xray\LICENSE*"; DestDir: "{app}\licenses"
 Source: "..\IP-DATA.md"; DestDir: "{app}\licenses"
+Source: "..\licenses\SING-BOX.txt"; DestDir: "{app}\licenses"
 Source: "..\licenses\FONT-LICENSE-*.txt"; DestDir: "{app}\licenses"
 
 [Icons]

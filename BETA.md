@@ -74,12 +74,16 @@ Access checks contact YouTube, Telegram Web, X or Instagram only when selected. 
 
 After a confirmed upload or restore, enable session sync using the checkbox on the transfer form. The app keeps the credentials in memory until sync stops or the process exits. It checks every five minutes while foregrounded, disconnected and outside privacy or data saving mode. Local changes trigger an encrypted upload using If-Match. A different remote version stops sync instead of automatically replacing local data. The server must support strong ETags and honor conditional requests. Review remote changes through Restore. Back up local edits before restoring. Stopping sync cannot recall a request already sent.
 
+## TUIC v5
+
+Import a tuic:// link with a UUID and password. Recognized parameters include sni, alpn, congestion_control and udp_relay_mode. Certificate verification stays enabled. TUIC is a single-server transport and is excluded from the chain editor. The app starts the bundled helper only for TUIC, including URL checks. Its authenticated loopback listener closes with the connection. Switching protected transports on Windows requires a disconnect first.
+
 ## Remaining work
 
 This first beta covers part of the v3 roadmap. Features differ by platform.
 
 - Network tools still need per-server packet loss measurement, tunneled DNS over QUIC and end-to-end kill-switch verification. The bundled [Xray implementation](https://github.com/XTLS/Xray-core/blob/cb0b20ee851d7fd68a903756b0c6ae3cd6486349/app/dns/nameserver.go) supports local QUIC DNS only.
-- Profiles and filters cover some gaming and streaming needs. Dedicated UDP prioritization, streaming playback verification, TUIC and separate tag metadata are pending. The JSON editor handles a single outbound.
+- Profiles and filters cover some gaming and streaming needs. Dedicated UDP prioritization, streaming playback verification and separate tag metadata are pending. The JSON editor handles a single outbound.
 - Automatic merging across devices and automatic anonymous crash reporting are pending. No new crash collection service is enabled.
 - App battery usage opens Android's estimate. Comprehensive accessibility and monitor testing, guaranteed hardware-backed keys and unattended installation are unfinished. Shortcuts and startup support depend on the OS.
 - CI builds do not verify watch pairing, TV remote input, real-world VPN routing or a notarized Mac install. Test on a secondary device before relying on this beta.

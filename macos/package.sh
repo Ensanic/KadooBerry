@@ -19,6 +19,7 @@ fetch arm64-v8a c3557df4142391c5d10e9f05ef35bd7ed5ea0bb6e6d847eeb03ec350db2f130d
 fetch 64 feb840618e02b5df981a920f19b00222c5ff939dfde8e56ac2f7b2cf5a91e6da
 lipo -create build/mac-{arm64-v8a,64}/xray -output "$bin/xray"
 codesign --force --sign - "$bin/xray"
+bash transport/build.sh macos "$(cd "$bin" && pwd)"
 "$bin/xray" version
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 export MACOSX_DEPLOYMENT_TARGET=11.0
@@ -35,7 +36,7 @@ for size in 16 32 128 256 512; do
   sips -z "$((size*2))" "$((size*2))" windows/icons/icon.png --out "build/icon.iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns build/icon.iconset -o "$resources/icon.icns"
-cp IP-DATA.md licenses/FONT-LICENSE-*.txt build/mac-64/LICENSE* "$resources/licenses"
+cp IP-DATA.md licenses/SING-BOX.txt licenses/FONT-LICENSE-*.txt build/mac-64/LICENSE* "$resources/licenses"
 cp LICENSE "$resources/licenses/KadooBerry-GPL.txt"
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

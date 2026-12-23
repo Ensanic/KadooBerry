@@ -8,7 +8,7 @@
 pub const MARK: u32 = 0x4b42;
 
 /// The rules stay in place until this is dropped.
-pub struct Lock(#[allow(dead_code)] os::Guard);
+pub struct Lock(#[allow(dead_code)] os::Guard, pub bool);
 
 impl Lock {
     #[cfg(target_os = "windows")]
@@ -16,7 +16,15 @@ impl Lock {
         self.0.rules_present()
     }
     pub fn engage(core: &std::path::Path) -> Result<Self, String> {
-        os::engage(core).map(Self)
+        os::engage(core).map(|guard| Self(guard, false))
+    }
+    pub fn for_transport(tuic: bool) -> Result<Self, String> {
+        let path = if tuic {
+            crate::engine::transport_exe()?
+        } else {
+            crate::engine::xray()?
+        };
+        os::engage(&path).map(|guard| Self(guard, tuic))
     }
 }
 

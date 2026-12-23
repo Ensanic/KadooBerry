@@ -86,6 +86,7 @@ jobs:
       - name: Fetch verified core and test Android
         run: |
           bash scripts/download-core.sh
+          bash transport/build.sh android
           bash gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease :app:assembleWatch :app:lintWatch
           cp app/build/outputs/apk/watch/app-watch-unsigned.apk app/build/outputs/apk/release/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -160,7 +161,7 @@ jobs:
           if ($setup.ExitCode) { throw "Setup failed $($setup.ExitCode)" }
           $desktop = [Environment]::GetFolderPath("CommonDesktopDirectory")
           if (!(Test-Path "$desktop/KadooBerry.lnk")) { throw "Desktop shortcut missing" }
-          foreach ($file in 'kadooberry.exe','xray.exe','wintun.dll') {
+          foreach ($file in 'kadooberry.exe','xray.exe','kb-transport.exe','wintun.dll') {
             if (!(Test-Path "$env:ProgramFiles/KadooBerry/$file")) { throw "Missing $file" }
           }
           & "$env:ProgramFiles/KadooBerry/xray.exe" version

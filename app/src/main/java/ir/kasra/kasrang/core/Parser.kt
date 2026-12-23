@@ -35,7 +35,7 @@ object Parser {
     }
 
     private val LINK_SCHEMES = listOf(
-        "vless://", "vmess://", "trojan://", "ss://", "hysteria2://", "hy2://", "wireguard://"
+        "vless://", "vmess://", "trojan://", "ss://", "hysteria2://", "hy2://", "tuic://", "wireguard://"
     )
 
     /** scheme, credentials, host, port, trailing slash or query, name */
@@ -124,6 +124,7 @@ object Parser {
                 t.startsWith("vmess://") -> parseVmess(t, group)
                 t.startsWith("ss://") -> parseShadowsocks(t, group)
                 t.startsWith("hysteria2://") || t.startsWith("hy2://") -> parseHysteria2(t, group)
+                t.startsWith("tuic://") -> parseTuic(t, group)
                 t.startsWith("wireguard://") -> parseWireGuard(t, group)
                 else -> parseProxy(t, group)
             }
@@ -360,6 +361,27 @@ object Parser {
         })))
         if (tlsName != null) put("streamSettings",
             streamSettings(mapOf("security" to "tls", "sni" to tlsName), "tls"))
+    }
+
+    private fun parseTuic(link: String, group: String): ServerConfig? {
+        val part = splitLink(link) ?: return null
+        val uuid = part.userInfo.substringBefore(':')
+        val password = part.userInfo.substringAfter(':',"")
+        require(java.util.UUID.fromString(uuid).toString().equals(uuid,true) && password.isNotEmpty())
+        val host = part.host.removeSurrounding("[","]")
+        val params = part.params
+        val congestion = params["congestion_control"] ?: params["congestion"] ?: "cubic"
+        val relay = params["udp_relay_mode"] ?: "native"
+        require(congestion in listOf("cubic","new_reno","bbr") && relay in listOf("native","quic"))
+        require(part.port in 1..65535)
+        val settings = JSONObject().put("address",host).put("port",part.port)
+            .put("uuid",uuid).put("password",password)
+            .put("sni",params["sni"] ?: params["server_name"] ?: host)
+            .put("congestion",congestion).put("relay",relay)
+            .put("alpn",JSONArray((params["alpn"] ?: "h3").split(',').map { it.trim() }))
+        val out = JSONObject().put("protocol","tuic").put("settings",settings)
+        return ServerConfig(name=part.name.ifBlank { host }, protocol="TUIC", address=host,
+            port=part.port, summary="TUIC v5 · QUIC", outboundJson=out.toString(), group=group, raw=link)
     }
 
     private fun parseHysteria2(link: String, group: String): ServerConfig? {

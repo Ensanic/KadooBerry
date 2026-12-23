@@ -730,7 +730,9 @@ pub(crate) fn outbound(mut raw: Value, label: &str) -> Result<Server, String> {
         "shadowsocks" | "socks" | "http" | "trojan" if settings["servers"].is_array() => {
             &settings["servers"][0]
         }
-        "vmess" | "vless" | "shadowsocks" | "socks" | "http" | "trojan" | "hysteria" => settings,
+        "vmess" | "vless" | "shadowsocks" | "socks" | "http" | "trojan" | "hysteria" | "tuic" => {
+            settings
+        }
         _ => return Err("Unsupported outbound protocol.".into()),
     };
     let host = remote["address"]
@@ -919,6 +921,30 @@ fn link(line: &str) -> Result<Server, String> {
                     json!({"network":"tcp","security":"tls","tlsSettings":{"serverName":host}});
             }
             raw["settings"] = json!({"servers":[remote]});
+        }
+        "tuic" => {
+            let uuid = Uuid::parse_str(&user).map_err(|_| "Invalid TUIC UUID.")?;
+            let pass = password
+                .filter(|s| !s.is_empty())
+                .ok_or("Missing TUIC password.")?;
+            let opt = |name: &str| params.get(name).map(String::as_str);
+            let congestion = opt("congestion_control")
+                .or_else(|| opt("congestion"))
+                .unwrap_or("cubic");
+            let relay = opt("udp_relay_mode").unwrap_or("native");
+            if !matches!(congestion, "cubic" | "bbr" | "new_reno")
+                || !matches!(relay, "native" | "quic")
+            {
+                return Err("Invalid TUIC parameters.".into());
+            }
+            let alpn: Vec<_> = opt("alpn")
+                .unwrap_or("h3")
+                .split(',')
+                .map(str::trim)
+                .collect();
+            raw = json!({"protocol":"tuic","settings":{"address":host,"port":port,"uuid":uuid.to_string(),
+                "password":pass,"sni":opt("sni").or_else(||opt("server_name")).unwrap_or(host),
+                "congestion":congestion,"relay":relay,"alpn":alpn}});
         }
         "hy2" | "hysteria2" => {
             if params.get("insecure").is_some_and(|v| v == "1") {

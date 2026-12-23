@@ -180,11 +180,12 @@ impl Usage {
     }
 }
 
-const SHARE_LINKS: [&str; 10] = [
+const SHARE_LINKS: [&str; 11] = [
     "vless://",
     "vmess://",
     "trojan://",
     "ss://",
+    "tuic://",
     "hysteria2://",
     "hy2://",
     "wireguard://",

@@ -1,6 +1,6 @@
 //! Keeps a session going: Kill Switch, connection checks and Auto Reconnect.
 use crate::{
-    engine::{self, Probe},
+    engine::Probe,
     killswitch,
     logs::Level,
     recovery::{Health, Recovery},
@@ -106,8 +106,14 @@ impl Desktop {
         if refresh || !quick || !self.engine.knows(&server) {
             self.engine.resolve(&server, dns.as_deref())?;
         }
-        if prefs.kill_switch && self.lock.is_none() {
-            self.lock = Some(killswitch::Lock::engage(&engine::xray()?)?);
+        if prefs.kill_switch {
+            let tuic = server.outbound["protocol"] == "tuic";
+            if cfg!(windows) && self.lock.as_ref().is_some_and(|guard| guard.1 != tuic) {
+                return Err("Disconnect before changing the protected transport.".into());
+            }
+            if self.lock.is_none() {
+                self.lock = Some(killswitch::Lock::for_transport(tuic)?);
+            }
         }
         Ok(())
     }
@@ -135,7 +141,8 @@ impl Desktop {
         if enabled {
             killswitch::supported()?;
             if self.engine.running() && self.profile.preferences.tun && self.lock.is_none() {
-                self.lock = Some(killswitch::Lock::engage(&engine::xray()?)?);
+                let tuic = self.profile.current()?.outbound["protocol"] == "tuic";
+                self.lock = Some(killswitch::Lock::for_transport(tuic)?);
             }
         }
         self.engine.hold_proxy = enabled && !self.profile.preferences.tun;

@@ -1368,7 +1368,7 @@ async fn ping(id: String, state: State<'_, Shared>) -> Result<u64, String> {
                     .iter()
                     .find(|s| s.id == id)
                     .ok_or("Unknown server.")?;
-                if client.profile.preferences.url_test {
+                if client.profile.preferences.url_test || server.outbound["protocol"] == "tuic" {
                     let (folder, server, prefs) = (
                         client.folder.clone(),
                         server.clone(),

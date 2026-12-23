@@ -307,8 +307,76 @@ fn mark_outbounds(cfg: &mut Value) {
     }
 }
 
+pub fn transport_exe() -> Result<PathBuf, String> {
+    let path = xray()?.with_file_name(if cfg!(windows) {
+        "kb-transport.exe"
+    } else {
+        "kb-transport"
+    });
+    path.is_file()
+        .then_some(path)
+        .ok_or_else(|| "TUIC transport unavailable.".into())
+}
+
+struct Transport(Child);
+impl Drop for Transport {
+    fn drop(&mut self) {
+        drop(self.0.stdin.take());
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+impl Transport {
+    fn open(server: &Server, tun: bool, addresses: &[IpAddr]) -> Result<(Self, Value), String> {
+        let error = "TUIC transport unavailable.";
+        let mut options = server.outbound["settings"].clone();
+        if !options.is_object() {
+            return Err(error.into());
+        }
+        options["tun"] = json!(tun);
+        if let Some(address) = addresses.first() {
+            if options["sni"].as_str().unwrap_or_default().is_empty() {
+                options["sni"] = json!(server.host);
+            }
+            options["address"] = json!(address);
+        }
+        let mut cmd = Command::new(transport_exe()?);
+        configure_hidden(&mut cmd, false);
+        let mut transport = Self(
+            cmd.stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|_| error)?,
+        );
+        let pipe = transport.0.stdout.take().ok_or(error)?;
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            if BufReader::new(pipe).read_line(&mut line).is_ok() {
+                let _ = tx.send(line);
+            }
+        });
+        writeln!(transport.0.stdin.as_mut().ok_or(error)?, "{options}").map_err(|_| error)?;
+        let response = rx
+            .recv_timeout(Duration::from_secs(10))
+            .map_err(|_| error)?;
+        let (port, secret) = response.trim().split_once(' ').ok_or(error)?;
+        let port = port.parse::<u16>().map_err(|_| error)?;
+        if port == 0 || secret.len() != 64 || !secret.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(error.into());
+        }
+        Ok((
+            transport,
+            json!({"tag":"proxy","protocol":"socks","settings":{
+            "address":"127.0.0.1","port":port,"user":"kb","pass":secret}}),
+        ))
+    }
+}
+
 #[derive(Default)]
 pub struct Engine {
+    transport: Option<Transport>,
     child: Option<Child>,
     #[cfg(windows)]
     job: Option<std::os::windows::io::OwnedHandle>,
@@ -348,6 +416,15 @@ impl Engine {
         if self.running() && self.ends_at.is_some_and(|end| Instant::now() >= end) {
             self.stop(false);
             self.record("Disconnect timer finished".into());
+        }
+        if self
+            .transport
+            .as_mut()
+            .is_some_and(|t| t.0.try_wait().ok().flatten().is_some())
+        {
+            if let Some(child) = self.child.as_mut() {
+                let _ = child.kill();
+            }
         }
         if let Some(child) = self.child.as_mut() {
             if let Ok(Some(exit)) = child.try_wait() {
@@ -696,6 +773,13 @@ impl Engine {
             .cloned()
             .unwrap_or_default();
         let mut settings = config(server, prefs, stats_port, &addresses);
+        let transport = if server.outbound["protocol"] == "tuic" {
+            let (process, outbound) = Transport::open(server, prefs.tun, &addresses)?;
+            settings["outbounds"][0] = outbound;
+            Some(process)
+        } else {
+            None
+        };
         if !chain.is_empty() {
             // The first dial is physical. Every later outbound dials through its predecessor.
             let outs = settings["outbounds"]
@@ -751,6 +835,7 @@ impl Engine {
             .env("XRAY_LOCATION_ASSET", &assets)
             .args(["run", "-format", "json", "-c", "stdin:"]);
         let child = self.launch(cmd, Some(&bytes), Duration::from_secs(12))?;
+        self.transport = transport;
         self.child = Some(child);
         self.exe = Some(exe);
         self.stats_port = stats_port;
@@ -878,6 +963,7 @@ impl Engine {
     }
 
     pub fn stop(&mut self, pause: bool) {
+        self.transport = None;
         self.system_proxy = None;
         if let Some(mut child) = self.child.take() {
             terminate(&mut child);

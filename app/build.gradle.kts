@@ -16,6 +16,7 @@ val bundleFlags by tasks.registering(Sync::class) {
 tasks.named("preBuild").configure { dependsOn(bundleFlags) }
 
 android {
+    sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("generated/transport"))
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/flagAssets"))
     androidResources { noCompress += "bin" }
     namespace = "ir.kasra.kasrang"

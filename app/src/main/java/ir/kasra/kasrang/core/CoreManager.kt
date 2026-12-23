@@ -80,7 +80,8 @@ object CoreManager {
 
     fun coreVersion(): String = runCatching { Libv2ray.checkVersionX() }.getOrDefault("unknown")
 
-    fun isRunning(): Boolean = runCatching { controller?.isRunning == true }.getOrDefault(false)
+    @Volatile private var tuic: Tuic? = null
+    fun isRunning(): Boolean = runCatching { controller?.isRunning == true && tuic?.alive != false }.getOrDefault(false)
 
     @Synchronized
     private fun ensureEnv(context: Context) {
@@ -129,32 +130,39 @@ object CoreManager {
             require(ids.size >= 2 && ids.distinct().size == ids.size && ids.last() == server.id) { "Check the Chain Tunnel route." }
             ids.map { id -> requireNotNull(all[id]) { "Missing chain server." } }
         }
-        val config = entrance.addTo(XrayConfig.build(server, settings, mode, chain = chain))
-        LogBus.coreLevel = settings.logLevel
-        LogBus.add("Starting core (${if (mode == ConnMode.TUN) "TUN" else "local proxy"}) -> ${server.name} [${server.protocol} ${server.address}:${server.port}]")
-        val ctrl = Libv2ray.newCoreController(object : CoreCallbackHandler {
-            override fun startup(): Long { LogBus.add("Core started"); return 0 }
-            override fun shutdown(): Long { LogBus.add("Core stopped"); return 0 }
-            override fun onEmitStatus(code: Long, message: String?): Long {
-                if (!message.isNullOrBlank()) LogBus.core(message)
-                return 0
-            }
-        })
-        controller = ctrl
-        ctrl.startLoop(config, tun?.fd ?: 0)
-        tunnel = entrance
-        meter.reset(android.os.SystemClock.elapsedRealtime())
-        startLogcatPump()
-        // Measure a first ping for the Home card unless Ultra Low Usage mode is enabled.
-        if (!settings.ultraLowUsage) {
-            scope.launch {
-                runCatching { ctrl.measureDelay(settings.pingUrl) }.onSuccess {
-                    if (controller === ctrl) {
-                        server.pingMs = it
-                        server.pingError = false
+        val adapter = if (chain.isEmpty()) Tuic.open(context,server) else null
+        try {
+            val config = entrance.addTo(XrayConfig.build(adapter?.server ?: server, settings, mode, chain = chain))
+            LogBus.coreLevel = settings.logLevel
+            LogBus.add("Starting core (${if (mode == ConnMode.TUN) "TUN" else "local proxy"}) -> ${server.name} [${server.protocol} ${server.address}:${server.port}]")
+            val ctrl = Libv2ray.newCoreController(object : CoreCallbackHandler {
+                override fun startup(): Long { LogBus.add("Core started"); return 0 }
+                override fun shutdown(): Long { LogBus.add("Core stopped"); return 0 }
+                override fun onEmitStatus(code: Long, message: String?): Long {
+                    if (!message.isNullOrBlank()) LogBus.core(message)
+                    return 0
+                }
+            })
+            controller = ctrl
+            ctrl.startLoop(config, tun?.fd ?: 0)
+            tuic = adapter
+            tunnel = entrance
+            meter.reset(android.os.SystemClock.elapsedRealtime())
+            startLogcatPump()
+            // Measure a first ping for the Home card unless Ultra Low Usage mode is enabled.
+            if (!settings.ultraLowUsage) {
+                scope.launch {
+                    runCatching { ctrl.measureDelay(settings.pingUrl) }.onSuccess {
+                        if (controller === ctrl) {
+                            server.pingMs = it
+                            server.pingError = false
+                        }
                     }
                 }
             }
+        } catch (error: Throwable) {
+            adapter?.close()
+            throw error
         }
     }
 
@@ -191,9 +199,11 @@ object CoreManager {
             try {
                 ensureEnv(context)
                 val port = java.net.ServerSocket(0).use { it.localPort }
-                ctrl.startLoop(XrayConfig.build(server, settings, ConnMode.LOCAL_PROXY, forPing = true,
-                    dns = usable, pingPort = port), 0)
-                Dns.respondsThrough(port)
+                Tuic.open(context,server).use { adapter ->
+                    ctrl.startLoop(XrayConfig.build(adapter?.server ?: server, settings, ConnMode.LOCAL_PROXY, forPing = true,
+                        dns = usable, pingPort = port), 0)
+                    Dns.respondsThrough(port)
+                }
             } catch (e: Exception) {
                 LogBus.error("DNS check failed: ${e.message}")
                 false
@@ -214,6 +224,8 @@ object CoreManager {
         controller = null
         tunnel = null
         runCatching { old?.stopLoop() }
+        tuic?.close()
+        tuic = null
     }
 
     /**
@@ -236,11 +248,13 @@ object CoreManager {
     suspend fun ping(context: Context, server: ServerConfig, settings: Settings): Long =
         withContext(Dispatchers.IO) {
             check(!settings.ultraLowUsage) { "Disabled in Ultra Low Usage mode" }
-            when (settings.pingMethod) {
+            when (if (Tuic.matches(server)) PingMethod.URL_TEST else settings.pingMethod) {
                 PingMethod.URL_TEST -> {
                     ensureEnv(context)
-                    val config = XrayConfig.build(server, settings, ConnMode.LOCAL_PROXY, forPing = true)
-                    Libv2ray.measureOutboundDelay(config, settings.pingUrl)
+                    Tuic.open(context,server).use { adapter ->
+                        val config = XrayConfig.build(adapter?.server ?: server, settings, ConnMode.LOCAL_PROXY, forPing = true)
+                        Libv2ray.measureOutboundDelay(config, settings.pingUrl)
+                    }
                 }
                 PingMethod.REAL_DELAY -> {
                     val start = System.nanoTime()
