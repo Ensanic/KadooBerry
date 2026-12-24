@@ -164,7 +164,7 @@ Include your OS, app version and steps to reproduce when [reporting a bug](https
 
 KadooBerry’s original code is licensed under the [GNU GPL version 3 or later](LICENSE). Third-party code, fonts and data retain their own licenses.
 
-- Developed by [Kasra Borjloo](https://github.com/Kasra-Borjloo) and <img src="docs/assets/ensanic.svg" alt="" width="18"> **ENSANIC**.
+- Developed by <img src="docs/assets/ensanic.svg" alt="" width="18"> **ENSANIC**.
 - [sing-box](https://github.com/SagerNet/sing-box/tree/v1.14.11) provides TUIC v5 via the [transport helper](transport/). Its [license](licenses/SING-BOX.txt) is included in the app packages. Building the helper requires Go 1.26 and, for Android, a Linux host with ANDROID_NDK_HOME set. Run `bash transport/build.sh android` before Gradle when packaging manually.
 - [Xray-core](https://github.com/XTLS/Xray-core) and [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite) power the network engine.
 - [DB-IP](https://db-ip.com/) provides the [country data](IP-DATA.md). [Twemoji contributors](windows/web/flags/CREDITS.txt) provide the flag artwork. Both use [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The Iran flag is modified to plain stripes, as described in the flag notes.
