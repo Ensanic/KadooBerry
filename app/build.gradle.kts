@@ -70,8 +70,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // The 3.0 betas used 100 to 104. Every later release needs a higher code, whatever its name.
-        versionCode = 105
-        versionName = "2.5.0"
+        versionCode = 106
+        versionName = "2.5.1"
         ndk {
             if (!packageAbis) abiFilters += supportedAbis
         }
