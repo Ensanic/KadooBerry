@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Download KadooBerry for Android, Windows and Linux</title>
-  <meta name="description" content="Get KadooBerry, an Xray-core VPN client for Android, Windows and Linux. Use your own servers with split tunneling, a kill switch, leak tests and custom DNS, in English or Persian.">
+  <title>Download KadooBerry for Android, Windows, macOS and Linux</title>
+  <meta name="description" content="Get KadooBerry, an Xray-core VPN client for Android, Windows, macOS and Linux. Use your own servers with split tunneling, a kill switch, leak tests and custom DNS, in English or Persian.">
   <link rel="canonical" href="https://ensanic.github.io/KadooBerry/">
   <link rel="alternate" hreflang="en" href="https://ensanic.github.io/KadooBerry/">
   <link rel="alternate" hreflang="fa" href="https://ensanic.github.io/KadooBerry/fa/">
   <link rel="alternate" hreflang="x-default" href="https://ensanic.github.io/KadooBerry/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Download KadooBerry">
-  <meta property="og:description" content="An Xray-core VPN client for Android, Windows and Linux.">
+  <meta property="og:description" content="An Xray-core VPN client for Android, Windows, macOS and Linux.">
   <meta property="og:url" content="https://ensanic.github.io/KadooBerry/">
   <meta property="og:image" content="https://ensanic.github.io/KadooBerry/og.png">
-  <meta property="og:image:alt" content="KadooBerry for Android, Windows and Linux">
+  <meta property="og:image:alt" content="KadooBerry for Android, Windows, macOS and Linux">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter-bold.woff2" as="font" type="font/woff2" crossorigin>
@@ -96,7 +96,7 @@
           <span class="status"></span> <span id="releaseLabel">Latest release</span> <strong id="version" hidden></strong><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>
         </a>
         <h1 id="heading">Download KadooBerry</h1>
-        <p>An open-source VPN client for Android, Windows, and Linux.</p>
+        <p>An open-source VPN client for Android, Windows, macOS, and Linux.</p>
       </div>
       <div class="container" id="packages">
         <div class="platforms">
@@ -128,6 +128,18 @@
                   <a data-asset="offline" href="https://github.com/Ensanic/KadooBerry/releases/latest"><b>.exe</b> Offline installer <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
                 </div>
               </details>
+            </div>
+          </article>
+          <article class="platform">
+            <div class="platform-info">
+              <img src="assets/macos.svg" width="46" height="46" alt="">
+              <div>
+                <h2>macOS</h2>
+                <p>macOS 12+, Universal <span aria-hidden="true">·</span> <span data-size="dmg">GitHub</span></p>
+              </div>
+            </div>
+            <div class="actions">
+              <a class="download" href="https://github.com/Ensanic/KadooBerry/releases/latest" data-asset="dmg" aria-label="Download macOS DMG"><svg class="icon" aria-hidden="true"><use href="#down"/></svg> Download DMG</a>
             </div>
           </article>
           <article class="platform">
@@ -222,6 +234,7 @@
           <div class="switcher" role="tablist" aria-label="Installation platform">
             <button id="tab-Android" type="button" aria-controls="install-Android">Android</button>
             <button id="tab-Windows" type="button" aria-controls="install-Windows">Windows</button>
+            <button id="tab-macOS" type="button" aria-controls="install-macOS">macOS</button>
             <button id="tab-Linux" type="button" aria-controls="install-Linux">Linux</button>
           </div>
           <div id="install-Android" class="steps">
@@ -238,6 +251,14 @@
               <li>Run <b>Setup</b> and choose whether to add a desktop shortcut. Setup downloads WebView2 only if needed. For a PC without internet, choose the <b>Offline installer</b> from the download menu.</li>
               <li>Open <b>Import</b> and paste your subscription or server link, or choose a configuration file.</li>
               <li>Choose TUN mode for device traffic or local proxy mode for individual apps. Pick a server and click <b>Connect</b>.</li>
+            </ol>
+          </div>
+          <div id="install-macOS" class="steps">
+            <h3>macOS</h3>
+            <ol>
+              <li>Open the downloaded <b>DMG</b> and drag <b>KadooBerry</b> to <b>Applications</b>. Because the app is ad-hoc signed without Apple notarization, allow it in <b>System Settings → Privacy &amp; Security</b> if Gatekeeper blocks the first launch.</li>
+              <li>Open <b>Import</b> and paste your subscription or server link, or choose a configuration file.</li>
+              <li>Pick a server and click <b>Connect</b> to run the local proxy, or enable the system HTTP/HTTPS proxy on your network service.</li>
             </ol>
           </div>
           <div id="install-Linux" class="steps">

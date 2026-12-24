@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>دانلود کدوبری (KadooBerry) برای اندروید، ویندوز و لینوکس</title>
-  <meta name="description" content="کدوبری یک برنامهٔ متن‌باز VPN با هستهٔ Xray برای اندروید، ویندوز و لینوکس است. سرور خودتان را اضافه کنید و مسیر ترافیک، DNS و محافظت از اتصال را تنظیم کنید.">
+  <title>دانلود کدوبری (KadooBerry) برای اندروید، ویندوز، مک و لینوکس</title>
+  <meta name="description" content="کدوبری یک برنامهٔ متن‌باز VPN با هستهٔ Xray برای اندروید، ویندوز، مک و لینوکس است. سرور خودتان را اضافه کنید و مسیر ترافیک، DNS و محافظت از اتصال را تنظیم کنید.">
   <link rel="canonical" href="https://ensanic.github.io/KadooBerry/fa/">
   <link rel="alternate" hreflang="en" href="https://ensanic.github.io/KadooBerry/">
   <link rel="alternate" hreflang="fa" href="https://ensanic.github.io/KadooBerry/fa/">
   <link rel="alternate" hreflang="x-default" href="https://ensanic.github.io/KadooBerry/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="دانلود کدوبری">
-  <meta property="og:description" content="برنامهٔ متن‌باز VPN با هستهٔ Xray برای اندروید، ویندوز و لینوکس.">
+  <meta property="og:description" content="برنامهٔ متن‌باز VPN با هستهٔ Xray برای اندروید، ویندوز، مک و لینوکس.">
   <meta property="og:url" content="https://ensanic.github.io/KadooBerry/fa/">
   <meta property="og:image" content="https://ensanic.github.io/KadooBerry/og-fa.png">
-  <meta property="og:image:alt" content="کدوبری برای اندروید، ویندوز و لینوکس">
+  <meta property="og:image:alt" content="کدوبری برای اندروید، ویندوز، مک و لینوکس">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="../assets/mark-fa.svg" type="image/svg+xml">
   <link rel="preload" href="../assets/dastkhat.woff2" as="font" type="font/woff2" crossorigin>
@@ -90,7 +90,7 @@
           <span class="status"></span> <span id="releaseLabel">آخرین نسخه</span> <strong id="version" hidden></strong><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>
         </a>
         <h1 id="heading">دانلود کدوبری</h1>
-        <p>برنامهٔ متن‌باز VPN برای اندروید، ویندوز و لینوکس</p>
+        <p>برنامهٔ متن‌باز VPN برای اندروید، ویندوز، مک و لینوکس</p>
       </div>
       <div class="container" id="packages">
         <div class="platforms">
@@ -122,6 +122,18 @@
                   <a data-asset="offline" href="https://github.com/Ensanic/KadooBerry/releases/latest"><b dir="ltr">.exe</b> نصب آفلاین <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
                 </div>
               </details>
+            </div>
+          </article>
+          <article class="platform">
+            <div class="platform-info">
+              <img src="../assets/macos.svg" width="46" height="46" alt="">
+              <div>
+                <h2>مک</h2>
+                <p><bdi>macOS 12+</bdi>، یونیورسال <span aria-hidden="true">·</span> <span data-size="dmg">گیت‌هاب</span></p>
+              </div>
+            </div>
+            <div class="actions">
+              <a class="download" href="https://github.com/Ensanic/KadooBerry/releases/latest" data-asset="dmg" aria-label="دانلود فایل DMG مک"><svg class="icon" aria-hidden="true"><use href="#down"/></svg> دانلود DMG</a>
             </div>
           </article>
           <article class="platform">
@@ -216,6 +228,7 @@
           <div class="switcher" role="tablist" aria-label="سیستم‌عامل">
             <button id="tab-Android" type="button" aria-controls="install-Android">اندروید</button>
             <button id="tab-Windows" type="button" aria-controls="install-Windows">ویندوز</button>
+            <button id="tab-macOS" type="button" aria-controls="install-macOS">مک</button>
             <button id="tab-Linux" type="button" aria-controls="install-Linux">لینوکس</button>
           </div>
           <div id="install-Android" class="steps">
@@ -232,6 +245,14 @@
               <li>فایل <b>Setup</b> را اجرا کنید. اگر WebView2 نداشته باشید، خودش آن را دانلود می‌کند. برای کامپیوتر بدون اینترنت، از منوی کنار دکمهٔ دانلود <b>نصب آفلاین</b> را بگیرید.</li>
               <li><b>افزودن</b> را بزنید و لینک سرور یا اشتراک را وارد کنید، یا فایل کانفیگ را باز کنید.</li>
               <li>برای کل دستگاه <b>TUN</b> و برای چند برنامهٔ خاص <b>پراکسی محلی</b> را انتخاب کنید. بعد یک سرور انتخاب کنید و <b>اتصال</b> را بزنید.</li>
+            </ol>
+          </div>
+          <div id="install-macOS" class="steps">
+            <h3>مک (macOS)</h3>
+            <ol>
+              <li>فایل <b>DMG</b> دانلودشده را باز کنید و <b>KadooBerry</b> را به پوشهٔ <b>Applications</b> بکشید. چون این نسخه بدون notarization اپل امضا شده، در اجرای اول اگر Gatekeeper مانع شد از <b>System Settings → Privacy &amp; Security</b> اجازهٔ اجرا بدهید.</li>
+              <li><b>افزودن</b> را بزنید و لینک سرور یا اشتراک را وارد کنید، یا فایل کانفیگ را باز کنید.</li>
+              <li>یک سرور انتخاب کنید و <b>اتصال</b> را بزنید تا پراکسی محلی روشن شود، یا پراکسی سیستمی را فعال کنید.</li>
             </ol>
           </div>
           <div id="install-Linux" class="steps">

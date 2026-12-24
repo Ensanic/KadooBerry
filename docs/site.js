@@ -160,7 +160,7 @@ tabs.forEach((tab, index) => {
 });
 const device = navigator.userAgent;
 choosePlatform(/Android/i.test(device) ? tabs[0] : /Windows/i.test(device) ? tabs[1] :
-  /Linux/i.test(device) ? tabs[2] : tabs[0]);
+  /Macintosh|Mac OS X/i.test(device) ? tabs[2] : /Linux/i.test(device) ? tabs[3] : tabs[0]);
 
 document.documentElement.classList.add("js");
 
@@ -170,6 +170,7 @@ const formats = {
   apk: /\.apk$/i,
   exe: /-Setup\.exe$/i,
   offline: /-Offline\.exe$/i,
+  dmg: /\.dmg$/i,
   appimage: /\.AppImage$/i,
   deb: /\.deb$/i,
   rpm: /\.rpm$/i,
@@ -186,7 +187,7 @@ async function updateDownloads() {
   if (!tag || !Array.isArray(assets)) throw new Error("Missing release metadata");
   const tagPath = encodeURIComponent(tag);
   const files = assets.filter(file => file.browser_download_url?.startsWith(releases + "/download/" + tagPath + "/"));
-  if (!files.some(file => formats.apk.test(file.name) || formats.exe.test(file.name) || formats.appimage.test(file.name))) {
+  if (!files.some(file => formats.apk.test(file.name) || formats.exe.test(file.name) || formats.dmg.test(file.name) || formats.appimage.test(file.name))) {
     throw new Error("No install packages in this release");
   }
 

@@ -250,7 +250,7 @@ h1 {
   letter-spacing: -.024em;
   text-wrap: balance;
 }
-.platforms { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 20px; }
+.platforms { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 18px; }
 .platform {
   display: flex;
   flex-direction: column;
@@ -491,7 +491,7 @@ html:not(.js) .feature button, html:not(.js) .preview button { pointer-events: n
   .brand img { width: 34px; height: 34px; }
   .repo span, .repo .icon:last-child { display: none; }
   .repo { padding: 9px; }
-  .platforms { gap: 12px; }
+  .platforms { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
   .platform { padding: 20px 15px 15px; border-radius: 19px; }
   .platform-info { align-items: flex-start; gap: 10px; }
   .platform h2 { font-size: 20px; }
