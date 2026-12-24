@@ -137,7 +137,7 @@
 
 ## مجوز و منابع
 
-توسعه‌دهندگان: [Kasra Borjloo](https://github.com/Kasra-Borjloo) و <img src="docs/assets/ensanic.svg" alt="" width="18"> **ENSANIC**
+توسعه‌دهنده: <img src="docs/assets/ensanic.svg" alt="" width="18"> **ENSANIC**
 
 کد اصلی برنامه با [مجوز GPL نسخهٔ ۳ یا بالاتر](LICENSE) منتشر شده است. کتابخانه‌ها، قلم‌ها و داده‌های دیگر مجوزهای خود را دارند. اطلاعات کشورها از [DB-IP](IP-DATA.md) و طرح پرچم‌ها از [Twemoji](windows/web/flags/CREDITS.txt) با مجوز [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) است. پرچم ایران به سه رنگ ساده و بدون نشان تغییر داده شده و توضیح آن در همان فایل آمده است. قلم‌های [Inter](licenses/FONT-LICENSE-Inter.txt)، [Dastkhat](licenses/FONT-LICENSE-Dastkhat.txt) و [JetBrains Mono](licenses/FONT-LICENSE-JetBrainsMono.txt) با مجوز SIL Open Font License همراه برنامه توزیع می‌شوند.
 

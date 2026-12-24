@@ -187,10 +187,6 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
                     BrandMark(60.dp)
                 }
                 Spacer(Modifier.height(16.dp))
-                Text("Kasra Borjloo", color = p.text, translate = false, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
-                Spacer(Modifier.height(4.dp))
-                Text("${t("developer")} · Kasra-Borjloo", color = p.muted, fontSize = 14.sp)
-                Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.foundation.Image(
                         androidx.compose.ui.res.painterResource(ir.kasra.kasrang.R.drawable.ensanic), null, Modifier.size(34.dp))

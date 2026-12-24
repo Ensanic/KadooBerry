@@ -203,7 +203,7 @@ class ScreenTest {
     @Test fun about() {
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithContentDescription("About KadooBerry").performClick()
-        compose.onNodeWithText("Developer · Kasra-Borjloo").assertIsDisplayed()
+        compose.onAllNodesWithText("Kasra", substring = true).assertCountEquals(0)
         compose.onNodeWithText("ENSANIC").assertIsDisplayed()
         for (garbled in listOf("â", "Â")) {
             compose.onAllNodesWithText(garbled, substring = true).assertCountEquals(0)
