@@ -15,16 +15,17 @@
   <meta property="og:url" content="https://ensanic.github.io/KadooBerry/">
   <meta property="og:image" content="https://ensanic.github.io/KadooBerry/og.png">
   <meta property="og:image:alt" content="KadooBerry for Android, Windows, macOS and Linux">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter-bold.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="assets/range.svg" as="image">
   <script>
     // Persian browsers start on the Persian page until someone picks a language.
     try {
       const choice = localStorage.getItem("language");
       const wanted = choice || (/^fa\b/i.test(navigator.language) ? "fa" : "en");
-      if (wanted === "fa" && !/\/fa\/(index\.html)?$/.test(document.referrer.split(/[?#]/)[0])) location.replace("fa/" + location.hash);
+      if (wanted === "fa" && !/\/fa\/(index\.html)?$/.test(document.referrer.split(/[?#]/)[0])) location.replace((location.protocol === "file:" ? "fa/index.html" : "fa/") + location.hash);
     } catch {}
     try {
       const theme = localStorage.getItem("theme");
@@ -34,6 +35,7 @@
   </script>
   <link rel="stylesheet" href="style.css">
   <script defer src="site.js"></script>
+  <script defer src="globe.js"></script>
 </head>
 <body id="downloads">
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0">
@@ -56,33 +58,15 @@
   <symbol id="menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
 </svg>
   <a class="skip" href="#packages">Skip to downloads</a>
-  <div class="panorama" aria-hidden="true">
-    <div class="sky">
-      <div class="orb"></div>
-      <img class="range" src="assets/range.svg" fetchpriority="high" alt="">
-      <svg class="connection" viewBox="0 0 1600 600" preserveAspectRatio="none">
-        <defs>
-          <linearGradient id="trail">
-            <stop stop-color="currentColor"/><stop offset=".19" stop-color="currentColor"/>
-            <stop offset=".5" stop-color="var(--crest)"/>
-            <stop offset=".81" stop-color="currentColor"/><stop offset="1" stop-color="currentColor"/>
-          </linearGradient>
-        </defs>
-        <path id="arc" d="M258 414Q735 278 1342 385" fill="none" stroke="url(#trail)" stroke-width="2.5" stroke-dasharray="6 8" stroke-linecap="round"/>
-      </svg>
-      <span class="station start"></span><span class="station end"></span>
-    </div>
-  </div>
-
   <header class="container">
     <a class="brand" href="#downloads"><img src="assets/mark.svg" alt="" width="38" height="38">KadooBerry</a>
     <nav id="navigation" aria-label="Main">
-      <a href="#downloads" aria-current="location">Downloads</a>
+      <a href="#packages">Downloads</a>
       <a href="#features">Features</a>
       <a href="#install">Installation</a>
     </nav>
     <div class="tools">
-      <a class="language" href="fa/" lang="fa" hreflang="fa" data-language="fa">فارسی</a>
+      <a class="language" href="fa/" lang="fa" hreflang="fa" data-language="fa"><svg class="icon" aria-hidden="true"><use href="#globe"/></svg>فارسی</a>
       <a class="repo" href="https://github.com/Ensanic/KadooBerry" aria-label="GitHub repository"><svg class="icon" aria-hidden="true"><use href="#github"/></svg><span>GitHub</span><svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
       <button type="button" class="theme" aria-label="Toggle dark mode"><svg class="icon" aria-hidden="true"><use href="#moon"/></svg><svg class="icon" aria-hidden="true"><use href="#sun"/></svg></button>
       <button type="button" class="menu" aria-label="Navigation menu" aria-controls="navigation" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#menu"/></svg><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
@@ -91,14 +75,34 @@
 
   <main>
     <section class="hero" aria-labelledby="heading">
-      <div class="intro">
-        <a class="release" href="https://github.com/Ensanic/KadooBerry/releases/latest">
-          <span class="status"></span> <span id="releaseLabel">Latest release</span> <strong id="version" hidden></strong><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>
-        </a>
-        <h1 id="heading">Download KadooBerry</h1>
-        <p>An open-source VPN client for Android, Windows, macOS, and Linux.</p>
+      <div class="container stage">
+        <div class="intro">
+          <a class="release" href="https://github.com/Ensanic/KadooBerry/releases/latest">
+            <span class="status"></span> <span id="releaseLabel">Latest release</span> <strong id="version" hidden></strong><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>
+          </a>
+          <h1 id="heading">KadooBerry</h1>
+          <p>A free, open-source VPN client. Connect to your own servers and choose which apps use the VPN.</p>
+          <div class="cta">
+            <a id="primary" href="#packages"><svg class="icon" aria-hidden="true"><use href="#down"/></svg><span>Download</span></a>
+            <a class="explore" href="#features">Explore features <svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></a>
+          </div>
+        </div>
+        <div class="scene">
+          <div class="orbit" aria-hidden="true"></div>
+          <div class="earth" role="img" tabindex="0" aria-label="Sample routes on a globe. Drag or use the left and right arrow keys to rotate. Home resets the view.">
+            <canvas aria-hidden="true"></canvas>
+            <canvas aria-hidden="true"></canvas>
+          </div>
+        </div>
       </div>
       <div class="container" id="packages">
+        <div class="section-heading">
+          <h2>All platforms</h2>
+          <div class="release-links">
+            <a data-asset="sums" href="https://github.com/Ensanic/KadooBerry/releases/latest"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg> SHA-256 checksums</a>
+            <a href="https://github.com/Ensanic/KadooBerry/releases"><svg class="icon" aria-hidden="true"><use href="#history"/></svg> All releases <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+          </div>
+        </div>
         <div class="platforms">
           <article class="platform">
             <div class="platform-info">
@@ -110,6 +114,15 @@
             </div>
             <div class="actions">
               <a class="download" href="https://github.com/Ensanic/KadooBerry/releases/latest" data-asset="apk" aria-label="Download Android APK"><svg class="icon" aria-hidden="true"><use href="#down"/></svg> Download APK</a>
+              <details class="packages" hidden>
+                <summary aria-label="More Android packages" title="More Android packages"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></summary>
+                <div class="package-list">
+                  <a data-asset="arm64" href="https://github.com/Ensanic/KadooBerry/releases/latest"><b dir="ltr">.apk</b> <bdi>arm64-v8a</bdi> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+                  <a data-asset="arm32" href="https://github.com/Ensanic/KadooBerry/releases/latest"><b dir="ltr">.apk</b> <bdi>armeabi-v7a</bdi> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+                  <a data-asset="x86" href="https://github.com/Ensanic/KadooBerry/releases/latest"><b dir="ltr">.apk</b> <bdi>x86_64</bdi> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+                  <a data-asset="wear" href="https://github.com/Ensanic/KadooBerry/releases/latest"><b dir="ltr">.apk</b> <bdi>Wear OS · Experimental</bdi> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+                </div>
+              </details>
             </div>
           </article>
           <article class="platform">
@@ -122,10 +135,11 @@
             </div>
             <div class="actions">
               <a class="download" href="https://github.com/Ensanic/KadooBerry/releases/latest" data-asset="exe" aria-label="Download Windows EXE"><svg class="icon" aria-hidden="true"><use href="#down"/></svg> Download EXE</a>
-              <details class="packages">
-                <summary aria-label="Other Windows installers" title="Offline installer"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></summary>
+              <details class="packages" hidden>
+                <summary aria-label="Other Windows installers" title="Other Windows packages"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></summary>
                 <div class="package-list">
                   <a data-asset="offline" href="https://github.com/Ensanic/KadooBerry/releases/latest"><b>.exe</b> Offline installer <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+                  <a data-asset="portable" href="https://github.com/Ensanic/KadooBerry/releases/latest"><b dir="ltr">.zip</b> <bdi>Portable</bdi> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
                 </div>
               </details>
             </div>
@@ -152,7 +166,7 @@
             </div>
             <div class="actions">
               <a class="download" href="https://github.com/Ensanic/KadooBerry/releases/latest" data-asset="appimage" aria-label="Download Linux AppImage"><svg class="icon" aria-hidden="true"><use href="#down"/></svg> Download AppImage</a>
-              <details class="packages">
+              <details class="packages" hidden>
                 <summary aria-label="Other Linux packages" title="Other Linux packages"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></summary>
                 <div class="package-list">
                   <a data-asset="deb" href="https://github.com/Ensanic/KadooBerry/releases/latest"><b>.deb</b> Debian / Ubuntu <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
@@ -163,10 +177,6 @@
             </div>
           </article>
         </div>
-        <div class="release-links">
-          <a data-asset="sums" href="https://github.com/Ensanic/KadooBerry/releases/latest"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg> SHA-256 checksums</a>
-          <a href="https://github.com/Ensanic/KadooBerry/releases"><svg class="icon" aria-hidden="true"><use href="#history"/></svg> All releases <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
-        </div>
         <p id="release-status" role="status"></p>
       </div>
     </section>
@@ -174,10 +184,10 @@
     <section id="features" class="container feature-section" aria-labelledby="features-title">
       <div class="feature-copy">
         <h2 id="features-title">Inside KadooBerry</h2>
-        <p>Bring your own servers or subscription, or add an HTTP or SOCKS proxy by hand. Use it in English or Persian, with no KadooBerry account required.</p>
+        <p>Manage your servers in English or Persian. No KadooBerry account required.</p>
         <div class="feature-list">
           <div class="feature">
-            <h3><button type="button" aria-expanded="true" aria-controls="info-desktop" data-screen="desktop"><svg class="icon" aria-hidden="true"><use href="#activity"/></svg>Live traffic<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button></h3>
+            <h3><button type="button" aria-expanded="true" aria-controls="info-desktop" data-screen="desktop"><svg class="icon" aria-hidden="true"><use href="#activity"/></svg>Dashboard<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button></h3>
             <div class="feature-detail"><div><p id="info-desktop">See your speed, ping, data use and the address other sites see. Set a budget for each server, or pause from the dashboard.</p></div></div>
           </div>
           <div class="feature">
@@ -218,7 +228,7 @@
           <svg class="icon" aria-hidden="true"><use href="#expand"/></svg>
         </button>
         <button type="button" class="phone" aria-label="Enlarge Android preview" aria-haspopup="dialog">
-          <img src="assets/en/android.webp" alt="KadooBerry traffic dashboard on Android" loading="lazy" width="780" height="1688">
+          <img src="assets/en/android.webp" alt="KadooBerry traffic dashboard on Android" loading="lazy" width="402" height="854">
         </button>
       </div>
     </section>
@@ -227,7 +237,7 @@
       <div class="container install-grid">
         <div>
           <h2 id="install-title">Getting started</h2>
-          <p>You’ll need a server link, a configuration file, or a subscription URL from your provider.</p>
+          <p>KadooBerry doesn’t provide servers. Bring a server link, a configuration file or a subscription URL from your provider.</p>
           <a class="back" href="#packages"><svg class="icon" aria-hidden="true"><use href="#down"/></svg> Choose a download</a>
         </div>
         <div class="guide">

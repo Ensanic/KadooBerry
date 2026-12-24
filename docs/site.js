@@ -22,6 +22,9 @@ const text = persian ? {
   latest: "View latest release"
 };
 
+if (location.protocol === "file:") {
+  $("[data-language]").href = persian ? "../index.html" : "fa/index.html";
+}
 $("[data-language]").addEventListener("click", event => {
   const link = event.currentTarget;
   try { localStorage.setItem("language", link.dataset.language); } catch {}
@@ -93,7 +96,13 @@ document.addEventListener("keydown", event => {
 });
 
 // Keep the screenshot and the feature explanation in sync.
+const mobileLayout = matchMedia("(max-width: 800px)");
+const featureList = $(".feature-list");
 const features = all(".feature button");
+const detail = document.createElement("p");
+detail.className = "mobile-detail";
+detail.setAttribute("aria-live", "polite");
+featureList.after(detail);
 const previews = all(".show-screen .screen");
 function showFeature(button) {
   for (const item of features) {
@@ -102,17 +111,26 @@ function showFeature(button) {
     item.closest(".feature").classList.toggle("expanded", active);
     document.getElementById(item.getAttribute("aria-controls")).inert = !active;
   }
-  if (!button) return;
+
+  detail.textContent = document.getElementById(button.getAttribute("aria-controls")).textContent;
+  detail.hidden = !mobileLayout.matches;
+  if (mobileLayout.matches) {
+    const item = button.getBoundingClientRect();
+    const list = featureList.getBoundingClientRect();
+    featureList.scrollLeft += (item.left + item.right - list.left - list.right) / 2;
+  }
   for (const screen of previews) {
     const active = screen.id === button.dataset.screen;
     screen.classList.toggle("active", active);
     screen.setAttribute("aria-hidden", String(!active));
   }
   $(".phone").inert = button.dataset.screen !== "desktop";
+  $(".preview").classList.toggle("with-phone", button.dataset.screen === "desktop");
 }
 showFeature(features[0]);
+mobileLayout.addEventListener("change", () => showFeature($(".expanded button")));
 features.forEach(item => item.addEventListener("click", () => {
-  showFeature(item.getAttribute("aria-expanded") === "true" ? null : item);
+  showFeature(item);
 }));
 
 const zoom = $("#zoom");
@@ -159,15 +177,25 @@ tabs.forEach((tab, index) => {
   });
 });
 const device = navigator.userAgent;
-choosePlatform(/Android/i.test(device) ? tabs[0] : /Windows/i.test(device) ? tabs[1] :
-  /Macintosh|Mac OS X/i.test(device) ? tabs[2] : /Linux/i.test(device) ? tabs[3] : tabs[0]);
+const appleMobile = /iPad|iPhone|iPod/i.test(device) ||
+  (/Macintosh/i.test(device) && navigator.maxTouchPoints > 1);
+const platform = appleMobile || /CrOS/i.test(device) ? null :
+  /Android/i.test(device) ? "apk" : /Windows/i.test(device) ? "exe" :
+  /Macintosh|Mac OS X/i.test(device) ? "dmg" : /Linux/i.test(device) ? "appimage" : null;
+const systems = ["apk", "exe", "dmg", "appimage"];
+choosePlatform(tabs[systems.indexOf(platform)] || tabs[0]);
 
 document.documentElement.classList.add("js");
 
 const repository = "Ensanic/KadooBerry";
 const releases = "https://github.com/" + repository + "/releases";
 const formats = {
-  apk: /\.apk$/i,
+  apk: /-Android(?:-Universal)?\.apk$/i,
+  arm64: /-Android-arm64-v8a\.apk$/i,
+  arm32: /-Android-armeabi-v7a\.apk$/i,
+  x86: /-Android-x86_64\.apk$/i,
+  wear: /-WearOS\.apk$/i,
+  portable: /-Portable\.zip$/i,
   exe: /-Setup\.exe$/i,
   offline: /-Offline\.exe$/i,
   dmg: /\.dmg$/i,
@@ -217,6 +245,13 @@ async function updateDownloads() {
       link.href = file.browser_download_url;
       if (size) size.textContent = (file.size / 1048576).toFixed(1) + "\u00a0MB";
     }
+  }
+  const preferred = platform && $('[data-asset="' + platform + '"]');
+  if (preferred && !preferred.classList.contains("unavailable")) {
+    const card = preferred.closest(".platform");
+    const name = card.querySelector("h2").textContent;
+    $("#primary").href = preferred.href;
+    $("#primary span").textContent = (persian ? "دانلود برای " : "Download for ") + name;
   }
   for (const group of packages) group.hidden = !group.querySelector(".package-list a:not([hidden])");
   if (missing) $("#release-status").textContent = text.missing;

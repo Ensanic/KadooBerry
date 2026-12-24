@@ -15,10 +15,11 @@
   <meta property="og:url" content="https://ensanic.github.io/KadooBerry/fa/">
   <meta property="og:image" content="https://ensanic.github.io/KadooBerry/og-fa.png">
   <meta property="og:image:alt" content="کدوبری برای اندروید، ویندوز، مک و لینوکس">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="../assets/mark-fa.svg" type="image/svg+xml">
   <link rel="preload" href="../assets/dastkhat.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="../assets/range.svg" as="image">
   <script>
     try {
       const theme = localStorage.getItem("theme");
@@ -28,6 +29,7 @@
   </script>
   <link rel="stylesheet" href="../style.css">
   <script defer src="../site.js"></script>
+  <script defer src="../globe.js"></script>
 </head>
 <body id="downloads">
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0">
@@ -50,33 +52,15 @@
   <symbol id="menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
 </svg>
   <a class="skip" href="#packages">رفتن به بخش دانلود</a>
-  <div class="panorama" aria-hidden="true">
-    <div class="sky">
-      <div class="orb"></div>
-      <img class="range" src="../assets/range.svg" fetchpriority="high" alt="">
-      <svg class="connection" viewBox="0 0 1600 600" preserveAspectRatio="none">
-        <defs>
-          <linearGradient id="trail">
-            <stop stop-color="currentColor"/><stop offset=".19" stop-color="currentColor"/>
-            <stop offset=".5" stop-color="var(--crest)"/>
-            <stop offset=".81" stop-color="currentColor"/><stop offset="1" stop-color="currentColor"/>
-          </linearGradient>
-        </defs>
-        <path id="arc" d="M258 414Q735 278 1342 385" fill="none" stroke="url(#trail)" stroke-width="2.5" stroke-dasharray="6 8" stroke-linecap="round"/>
-      </svg>
-      <span class="station start"></span><span class="station end"></span>
-    </div>
-  </div>
-
   <header class="container">
     <a class="brand" href="#downloads"><img src="../assets/mark-fa.svg" alt="" width="38" height="38">کدوبری</a>
     <nav id="navigation" aria-label="منوی اصلی">
-      <a href="#downloads" aria-current="location">دانلود</a>
+      <a href="#packages">دانلود</a>
       <a href="#features">امکانات</a>
       <a href="#install">راهنمای نصب</a>
     </nav>
     <div class="tools">
-      <a class="language" href="../" lang="en" hreflang="en" data-language="en">English</a>
+      <a class="language" href="../" lang="en" hreflang="en" data-language="en"><svg class="icon" aria-hidden="true"><use href="#globe"/></svg>English</a>
       <a class="repo" href="https://github.com/Ensanic/KadooBerry" aria-label="صفحهٔ گیت‌هاب"><svg class="icon" aria-hidden="true"><use href="#github"/></svg><span>گیت‌هاب</span><svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
       <button type="button" class="theme" aria-label="تغییر حالت روشن و تیره"><svg class="icon" aria-hidden="true"><use href="#moon"/></svg><svg class="icon" aria-hidden="true"><use href="#sun"/></svg></button>
       <button type="button" class="menu" aria-label="منو" aria-controls="navigation" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#menu"/></svg><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
@@ -85,14 +69,34 @@
 
   <main>
     <section class="hero" aria-labelledby="heading">
-      <div class="intro">
-        <a class="release" href="https://github.com/Ensanic/KadooBerry/releases/latest">
-          <span class="status"></span> <span id="releaseLabel">آخرین نسخه</span> <strong id="version" hidden></strong><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>
-        </a>
-        <h1 id="heading">دانلود کدوبری</h1>
-        <p>برنامهٔ متن‌باز VPN برای اندروید، ویندوز، مک و لینوکس</p>
+      <div class="container stage">
+        <div class="intro">
+          <a class="release" href="https://github.com/Ensanic/KadooBerry/releases/latest">
+            <span class="status"></span> <span id="releaseLabel">آخرین نسخه</span> <strong id="version" hidden></strong><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>
+          </a>
+          <h1 id="heading">کدوبری</h1>
+          <p>کلاینت رایگان و متن‌باز VPN برای سرورهای شما. انتخاب کنید کدام برنامه‌ها از VPN استفاده کنند.</p>
+          <div class="cta">
+            <a id="primary" href="#packages"><svg class="icon" aria-hidden="true"><use href="#down"/></svg><span>دانلود کدوبری</span></a>
+            <a class="explore" href="#features">دیدن امکانات <svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></a>
+          </div>
+        </div>
+        <div class="scene">
+          <div class="orbit" aria-hidden="true"></div>
+          <div class="earth" role="img" tabindex="0" aria-label="مسیرهای نمونه روی کره زمین. برای چرخش بکشید یا از کلیدهای چپ و راست استفاده کنید. کلید Home نما را بازنشانی می‌کند.">
+            <canvas aria-hidden="true"></canvas>
+            <canvas aria-hidden="true"></canvas>
+          </div>
+        </div>
       </div>
       <div class="container" id="packages">
+        <div class="section-heading">
+          <h2>دانلود برای همه دستگاه‌ها</h2>
+          <div class="release-links">
+            <a data-asset="sums" href="https://github.com/Ensanic/KadooBerry/releases/latest"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg> کدهای SHA-256</a>
+            <a href="https://github.com/Ensanic/KadooBerry/releases"><svg class="icon" aria-hidden="true"><use href="#history"/></svg> همهٔ نسخه‌ها <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+          </div>
+        </div>
         <div class="platforms">
           <article class="platform">
             <div class="platform-info">
@@ -104,6 +108,15 @@
             </div>
             <div class="actions">
               <a class="download" href="https://github.com/Ensanic/KadooBerry/releases/latest" data-asset="apk" aria-label="دانلود فایل APK اندروید"><svg class="icon" aria-hidden="true"><use href="#down"/></svg> دانلود APK</a>
+              <details class="packages" hidden>
+                <summary aria-label="نسخه‌های دیگر اندروید" title="نسخه‌های دیگر اندروید"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></summary>
+                <div class="package-list">
+                  <a data-asset="arm64" href="https://github.com/Ensanic/KadooBerry/releases/latest"><b dir="ltr">.apk</b> <bdi>arm64-v8a</bdi> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+                  <a data-asset="arm32" href="https://github.com/Ensanic/KadooBerry/releases/latest"><b dir="ltr">.apk</b> <bdi>armeabi-v7a</bdi> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+                  <a data-asset="x86" href="https://github.com/Ensanic/KadooBerry/releases/latest"><b dir="ltr">.apk</b> <bdi>x86_64</bdi> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+                  <a data-asset="wear" href="https://github.com/Ensanic/KadooBerry/releases/latest"><b dir="ltr">.apk</b> <bdi>Wear OS · آزمایشی</bdi> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+                </div>
+              </details>
             </div>
           </article>
           <article class="platform">
@@ -116,10 +129,11 @@
             </div>
             <div class="actions">
               <a class="download" href="https://github.com/Ensanic/KadooBerry/releases/latest" data-asset="exe" aria-label="دانلود فایل نصب ویندوز"><svg class="icon" aria-hidden="true"><use href="#down"/></svg> دانلود EXE</a>
-              <details class="packages">
-                <summary aria-label="فایل‌های نصب دیگر ویندوز" title="نصب آفلاین"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></summary>
+              <details class="packages" hidden>
+                <summary aria-label="فایل‌های نصب دیگر ویندوز" title="نسخه‌های دیگر ویندوز"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></summary>
                 <div class="package-list">
                   <a data-asset="offline" href="https://github.com/Ensanic/KadooBerry/releases/latest"><b dir="ltr">.exe</b> نصب آفلاین <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+                  <a data-asset="portable" href="https://github.com/Ensanic/KadooBerry/releases/latest"><b dir="ltr">.zip</b> <bdi>پرتابل</bdi> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
                 </div>
               </details>
             </div>
@@ -146,7 +160,7 @@
             </div>
             <div class="actions">
               <a class="download" href="https://github.com/Ensanic/KadooBerry/releases/latest" data-asset="appimage" aria-label="دانلود AppImage لینوکس"><svg class="icon" aria-hidden="true"><use href="#down"/></svg> دانلود AppImage</a>
-              <details class="packages">
+              <details class="packages" hidden>
                 <summary aria-label="بسته‌های دیگر لینوکس" title="بسته‌های دیگر لینوکس"><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></summary>
                 <div class="package-list">
                   <a data-asset="deb" href="https://github.com/Ensanic/KadooBerry/releases/latest"><b dir="ltr">.deb</b> دبیان و اوبونتو <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
@@ -157,10 +171,6 @@
             </div>
           </article>
         </div>
-        <div class="release-links">
-          <a data-asset="sums" href="https://github.com/Ensanic/KadooBerry/releases/latest"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg> کدهای SHA-256</a>
-          <a href="https://github.com/Ensanic/KadooBerry/releases"><svg class="icon" aria-hidden="true"><use href="#history"/></svg> همهٔ نسخه‌ها <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
-        </div>
         <p id="release-status" role="status"></p>
       </div>
     </section>
@@ -168,10 +178,10 @@
     <section id="features" class="container feature-section" aria-labelledby="features-title">
       <div class="feature-copy">
         <h2 id="features-title">امکانات کدوبری</h2>
-        <p>سرور یا اشتراک خودتان را اضافه کنید، یا پراکسی HTTP و SOCKS را دستی وارد کنید. برنامه کاملاً فارسی است و حساب کاربری نمی‌خواهد.</p>
+        <p>سرورهایتان را به فارسی یا انگلیسی مدیریت کنید. نیازی به ساخت حساب کاربری ندارید.</p>
         <div class="feature-list">
           <div class="feature">
-            <h3><button type="button" aria-expanded="true" aria-controls="info-desktop" data-screen="desktop"><svg class="icon" aria-hidden="true"><use href="#activity"/></svg>نمایش زندهٔ ترافیک<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button></h3>
+            <h3><button type="button" aria-expanded="true" aria-controls="info-desktop" data-screen="desktop"><svg class="icon" aria-hidden="true"><use href="#activity"/></svg>داشبورد<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button></h3>
             <div class="feature-detail"><div><p id="info-desktop">سرعت، پینگ، مصرف و آدرس IP خودتان را ببینید. برای هر سرور سقف مصرف بگذارید یا از همین صفحه اتصال را موقتاً متوقف کنید.</p></div></div>
           </div>
           <div class="feature">
@@ -212,7 +222,7 @@
           <svg class="icon" aria-hidden="true"><use href="#expand"/></svg>
         </button>
         <button type="button" class="phone" aria-label="بزرگ کردن تصویر نسخهٔ اندروید" aria-haspopup="dialog">
-          <img src="../assets/fa/android.webp" alt="صفحهٔ خانهٔ کدوبری در اندروید" loading="lazy" width="780" height="1688">
+          <img src="../assets/fa/android.webp" alt="صفحهٔ خانهٔ کدوبری در اندروید" loading="lazy" width="402" height="854">
         </button>
       </div>
     </section>
