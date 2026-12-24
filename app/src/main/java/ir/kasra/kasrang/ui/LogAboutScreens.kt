@@ -202,7 +202,7 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
                 Column {
                     ActionButton(t("open_github"), Modifier.fillMaxWidth(), Icons.Filled.Link) {
                         context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Kasra-Borjloo/KadooBerry"))
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Ensanic/KadooBerry"))
                         )
                     }
                     Spacer(Modifier.height(10.dp))

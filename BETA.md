@@ -1,6 +1,6 @@
 # KadooBerry 3.0 Beta 5
 
-[Manual downloads](https://github.com/Kasra-Borjloo/KadooBerry/releases) · [Stable downloads](https://github.com/Kasra-Borjloo/KadooBerry/releases/latest) · [Wear OS setup](WEAR.md)
+[Manual downloads](https://github.com/Ensanic/KadooBerry/releases) · [Stable downloads](https://github.com/Ensanic/KadooBerry/releases/latest) · [Wear OS setup](WEAR.md)
 
 **Back up first.** Export an encrypted backup and keep the password. This beta replaces the installed app and can write new settings. Android uses the same package and signing certificate as 2.1.1. Returning to 2.x can require uninstalling the beta and restoring a backup.
 

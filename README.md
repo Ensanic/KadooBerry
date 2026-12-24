@@ -1,13 +1,13 @@
 <p align="center">
-  <a href="https://kasra-borjloo.github.io/KadooBerry/"><img src="docs/og.png" width="780" alt="KadooBerry — open-source VPN client for Android, Windows and Linux"></a>
+  <a href="https://ensanic.github.io/KadooBerry/"><img src="docs/og.png" width="780" alt="KadooBerry — open-source VPN client for Android, Windows and Linux"></a>
 </p>
 
 <p align="center">
   <a href="BETA.md"><strong>3.0 Beta 5 and known limitations</strong></a> ·
   <a href="README.fa.md" lang="fa" dir="rtl"><strong>راهنمای فارسی</strong></a> ·
-  <a href="https://github.com/Kasra-Borjloo/KadooBerry/releases/latest"><strong>Latest release</strong></a> ·
-  <a href="https://kasra-borjloo.github.io/KadooBerry/#install">Installation guide</a> ·
-  <a href="https://github.com/Kasra-Borjloo/KadooBerry/actions/workflows/build.yml">Builds</a> ·
+  <a href="https://github.com/Ensanic/KadooBerry/releases/latest"><strong>Latest release</strong></a> ·
+  <a href="https://ensanic.github.io/KadooBerry/#install">Installation guide</a> ·
+  <a href="https://github.com/Ensanic/KadooBerry/actions/workflows/build.yml">Builds</a> ·
   <a href="LICENSE">GPL-3.0-or-later</a>
 </p>
 
@@ -19,7 +19,7 @@ KadooBerry is an [Xray-core](https://github.com/XTLS/Xray-core) client for peopl
 
 ## Install
 
-Open the [latest GitHub release](https://github.com/Kasra-Borjloo/KadooBerry/releases/latest) and choose an asset for your device. KadooBerry was previously named **KasraNG**. The desktop profile location and portable backup format are compatible with earlier releases. Android users upgrading from 2.0.1 or earlier can follow the migration steps below.
+Open the [latest GitHub release](https://github.com/Ensanic/KadooBerry/releases/latest) and choose an asset for your device. KadooBerry was previously named **KasraNG**. The desktop profile location and portable backup format are compatible with earlier releases. Android users upgrading from 2.0.1 or earlier can follow the migration steps below.
 
 | Platform | Download | First launch |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ Android 2.0.2 uses the application ID `com.kadooberry.app`. Install the new APK 
 
 KadooBerry checks GitHub for stable releases when opened and about every five minutes while in the foreground. Returning to the app also triggers a check if at least one minute has passed. Choose **Update** to install. When GitHub has a smaller delta for your exact version and the app has the matching original package, KadooBerry downloads the delta and verifies the rebuilt package against the new release. Otherwise it downloads the full package. Android also checks the app signing certificate. On Windows, deltas need the matching Setup file from a prior in-app update. Linux deltas use the installed AppImage. Approve the system installer when prompted.
 
-Dismiss the banner to skip that version. You can still check manually in **About** on Android or **Settings** on desktop. Ultra Low Usage checks at most once every 24 hours while the app is open. Checks and downloads use the direct connection and can fail if GitHub is unreachable on that network. If you have an earlier version, install v1.4.0 from [Releases](https://github.com/Kasra-Borjloo/KadooBerry/releases/latest) first.
+Dismiss the banner to skip that version. You can still check manually in **About** on Android or **Settings** on desktop. Ultra Low Usage checks at most once every 24 hours while the app is open. Checks and downloads use the direct connection and can fail if GitHub is unreachable on that network. If you have an earlier version, install v1.4.0 from [Releases](https://github.com/Ensanic/KadooBerry/releases/latest) first.
 
 ## Make your first connection
 
@@ -158,7 +158,7 @@ Run `./windows/package.ps1` in Windows PowerShell or `bash linux/package.sh` on 
 
 ## Contributing
 
-Include your OS, app version and steps to reproduce when [reporting a bug](https://github.com/Kasra-Borjloo/KadooBerry/issues). Remove subscription URLs, credentials and private server details from logs and screenshots. For changes to routing, include a sample destination and the expected route.
+Include your OS, app version and steps to reproduce when [reporting a bug](https://github.com/Ensanic/KadooBerry/issues). Remove subscription URLs, credentials and private server details from logs and screenshots. For changes to routing, include a sample destination and the expected route.
 
 ## License and credits
 

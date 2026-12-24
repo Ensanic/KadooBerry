@@ -164,7 +164,7 @@ choosePlatform(/Android/i.test(device) ? tabs[0] : /Windows/i.test(device) ? tab
 
 document.documentElement.classList.add("js");
 
-const repository = "Kasra-Borjloo/KadooBerry";
+const repository = "Ensanic/KadooBerry";
 const releases = "https://github.com/" + repository + "/releases";
 const formats = {
   apk: /\.apk$/i,

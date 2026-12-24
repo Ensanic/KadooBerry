@@ -14,7 +14,7 @@ use tokio::{
 };
 
 const APP_ID: &str = "1584853684980813949";
-const DOWNLOAD: &str = "https://kasra-borjloo.github.io/KadooBerry/";
+const DOWNLOAD: &str = "https://ensanic.github.io/KadooBerry/";
 const IO_TIMEOUT: Duration = Duration::from_secs(3);
 const RATE_INTERVAL: Duration = Duration::from_secs(15);
 
