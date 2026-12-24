@@ -250,41 +250,47 @@ h1 {
   letter-spacing: -.024em;
   text-wrap: balance;
 }
-.platforms { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 18px; }
+#packages.container { max-width: 1200px; width: min(1200px, 100% - 2 * var(--gutter)); }
+.platforms { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px; }
 .platform {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 28px 26px 25px;
+  padding: 24px 20px 22px;
   background: var(--paper);
   border: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
   border-radius: 24px;
   box-shadow: var(--shadow);
 }
-.platform-info { gap: 17px; }
-.platform h2 { font-size: 24px; line-height: 1.25; letter-spacing: -.045em; }
-.platform p { font-size: 14px; color: var(--body); margin-top: 4px; line-height: 1.5; }
-.platform p span[aria-hidden] { margin-inline: 3px; }
-.platform [data-size] { white-space: nowrap; }
-.actions { margin-top: 24px; align-items: stretch; }
+.platform-info { gap: 14px; }
+.platform h2 { font-size: 22px; line-height: 1.25; letter-spacing: -.045em; }
+.platform p { font-size: 13.5px; color: var(--body); margin-top: 4px; line-height: 1.5; }
+.platform p span[aria-hidden] { display: none; }
+.platform [data-size] { display: block; white-space: nowrap; }
+.actions { margin-top: 22px; align-items: stretch; }
 .download, .packages summary {
   background: var(--action);
   color: white;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 500;
-  height: 52px;
+  height: 50px;
   transition: background .15s;
 }
 .download {
+  flex: 1;
+  min-width: 0;
   width: 100%;
-  gap: 10px;
+  padding-inline: 10px;
+  gap: 7px;
   justify-content: center;
+  white-space: nowrap;
   border-radius: 14px;
 }
+.download .icon, .packages summary .icon { width: 17px; height: 17px; flex-shrink: 0; }
 .download:hover, .packages summary:hover, .packages[open] summary { background: var(--hover); }
 .download:has(+ .packages:not([hidden])) { border-start-end-radius: 0; border-end-end-radius: 0; }
-.packages { position: relative; }
-.packages summary { width: 50px; border-radius: 0; border-start-end-radius: 14px; border-end-end-radius: 14px; border-inline-start: 1px solid #ffffff5c; }
+.packages { position: relative; flex-shrink: 0; }
+.packages summary { width: 42px; border-radius: 0; border-start-end-radius: 14px; border-end-end-radius: 14px; border-inline-start: 1px solid #ffffff5c; }
 .packages[open] summary .icon, .formats[open] summary .icon { transform: rotate(180deg); }
 .package-list {
   width: 265px;
@@ -473,15 +479,14 @@ html:not(.js) .feature button, html:not(.js) .preview button { pointer-events: n
   .actions { margin-top: 20px; }
   .feature-section { margin-block: 72px 90px; }
 }
+@media (max-width: 1120px) {
+  .platforms { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+}
 @media (min-width: 781px) and (max-width: 1050px) {
   .sky { top: 11%; }
   .orb, [data-theme="dark"] .orb { left: 80%; top: 26%; width: 7.3vw; }
   h1 { font-size: clamp(50px, 6.45vw, 58px); }
   .intro p { font-size: 17px; }
-}
-@media (min-width: 781px) and (max-width: 845px) {
-  .download[data-asset="appimage"] .icon { display: none; }
-  .intro p { font-size: 16px; }
 }
 @media (max-width: 1010px) {
   :root { --header: 84px; --height: 512px; }
@@ -543,7 +548,7 @@ html:not(.js) .feature button, html:not(.js) .preview button { pointer-events: n
   .platform-info img { width: 42px; height: 42px; }
   .platform h2 { font-size: 21px; }
   .platform p span[aria-hidden], .platform [data-size] { display: inline; }
-  .actions { margin: 0; flex: 0 0 222px; }
+  .actions { margin: 0; flex: 0 0 236px; }
   .download, .packages summary { height: 48px; }
   .release-links { margin-top: 19px; }
   .feature-section, .install-grid { grid-template-columns: 1fr; gap: 36px; }
@@ -598,7 +603,7 @@ html:not(.js) .feature button, html:not(.js) .preview button { pointer-events: n
   .release-links { gap: 10px; }
   .release-links a:not([hidden]) + a { padding-inline-start: 10px; }
   .release-links a .icon:last-child { display: none; }
-  .switcher { gap: 22px; }
+  .switcher { gap: 16px; flex-wrap: wrap; }
   .intro p { font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
