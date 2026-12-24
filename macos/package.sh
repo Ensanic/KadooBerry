@@ -59,5 +59,12 @@ ln -s /Applications build/macos/Applications
 # Account for the logical size of cloned and compressed files, HFS+ metadata
 # and the temporary volume's free space before compressing the final image. ULMO needs macOS 10.15.
 payload=$(find build/macos -type f -exec stat -f %z {} + | awk '{sum += $1} END {print int(sum/1048576)+1}')
-hdiutil create -volname KadooBerry -fs HFS+ -size "$((payload + 128))m" -srcfolder build/macos -format ULMO -ov build/dist/KadooBerry-macOS-Universal.dmg
+# macOS can still be scanning the new files, and then hdiutil stops with "Resource busy".
+for attempt in 1 2 3 4 5; do
+  if hdiutil create -volname KadooBerry -fs HFS+ -size "$((payload + 128))m" -srcfolder build/macos -format ULMO -ov build/dist/KadooBerry-macOS-Universal.dmg; then
+    break
+  fi
+  [ "$attempt" -lt 5 ] || exit 1
+  sleep $((attempt * 10))
+done
 hdiutil verify build/dist/KadooBerry-macOS-Universal.dmg
