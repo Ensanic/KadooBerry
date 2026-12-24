@@ -48,6 +48,22 @@ class ScreenTest {
 
     @After fun reset() {
         ConnectionController.session = Session()
+        ir.kasra.kasrang.core.LogBus.privateSession = false
+    }
+
+    @Test fun guideCanBeSkippedAndHomeCanBeReset() {
+        compose.onNodeWithText("Next").performClick()
+        compose.onNodeWithText("Skip").performClick()
+        compose.onNodeWithText("Skip").assertDoesNotExist()
+        compose.onNodeWithText("Home").performClick()
+        compose.onNodeWithContentDescription("Customize home").performClick()
+        compose.onNodeWithText("Focus").performClick()
+        compose.onNodeWithText("Preview").performScrollTo().performClick()
+        compose.onNodeWithText("Back to editor").performClick()
+        compose.onNodeWithText("Reset to default").performScrollTo().performClick()
+        compose.onNodeWithText("Save").performScrollTo().performClick()
+        compose.onNodeWithText("Customize home").assertDoesNotExist()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("3D").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun globeAndPrivateDashboard() {
@@ -76,6 +92,13 @@ class ScreenTest {
         assertEquals("CN", place("1.0.1.0")?.code)
         assertEquals(null, place("127.0.0.1"))
         org.junit.Assert.assertNotNull(place("2606:4700:4700::1111"))
+        // The last address of one range and the first of the next.
+        assertEquals("Lyss", place("83.219.114.255")?.city)
+        assertEquals("Bern", place("83.219.115.0")?.city)
+        assertEquals("Ashburn", place("2600:3aa:d2ff:ffff:ffff:ffff:ffff:ffff")?.city)
+        val newark = place("2600:3aa:d300::")
+        assertEquals("Newark", newark?.city)
+        assertEquals(androidx.compose.ui.geometry.Offset(-74.17f, 40.74f), newark?.point)
     }
 
     @Test fun home() {
@@ -139,11 +162,11 @@ class ScreenTest {
             first.pingError = true
             second.pingMs = 80
             state.subscriptions.add(Subscription("Pro", "https://example.com/sub/a", now,
-                SubscriptionUsage(46 * gb, 50 * gb, now + 2 * day + 1000)))
+                SubscriptionUsage(46 * gb, 50 * gb, now + 2 * day + 120_000)))
             state.subscriptions.add(Subscription("Family", "https://example.com/sub/b", now,
                 SubscriptionUsage(12 * gb, 100 * gb, now + 23 * day + 1000)))
         }
-        compose.onNodeWithText("Expires in 3 days · 4.0 GB left of 50.0 GB").assertIsDisplayed()
+        compose.onNodeWithText("2d 0h left · 4.0 GB left of 50.0 GB").assertIsDisplayed()
         capture("subscription-warning")
         compose.onNodeWithText("Pro").performClick()
         compose.onNodeWithText("88.0 GB left of 100.0 GB").assertIsDisplayed()
@@ -181,7 +204,7 @@ class ScreenTest {
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithContentDescription("About KadooBerry").performClick()
         compose.onNodeWithText("Developer · Kasra-Borjloo").assertIsDisplayed()
-        compose.onNodeWithText("Developer · Sadra-Khosravi").assertIsDisplayed()
+        compose.onNodeWithText("ENSANIC").assertIsDisplayed()
         for (garbled in listOf("â", "Â")) {
             compose.onAllNodesWithText(garbled, substring = true).assertCountEquals(0)
         }
@@ -333,8 +356,11 @@ class ScreenTest {
                 System.currentTimeMillis(), 8192, 262144, 368192, 5662144
             ))
         }
-        compose.onNodeWithText("256.0 KB/s").assertIsDisplayed()
-        compose.onNodeWithText("8.0 KB/s").assertIsDisplayed()
+        compose.waitUntil(2000) {
+            compose.onAllNodesWithText("256.0 KB/s").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("256.0 KB/s").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("8.0 KB/s").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Servers").performClick()
         compose.onNodeWithText("Amsterdam").performClick().assertIsSelected()
         compose.runOnIdle {
@@ -347,6 +373,41 @@ class ScreenTest {
         compose.onNodeWithText("Resume").assertIsDisplayed()
         compose.runOnIdle { ConnectionController.session = Session(Phase.Failed) }
         compose.onNodeWithText("Try again").assertIsDisplayed()
+    }
+
+    @Test fun testsAreInOnePlace() {
+        compose.onNodeWithText("Skip").performClick()
+        compose.onNodeWithText("Tests").performClick()
+        compose.onNodeWithText("Leak test").assertIsNotEnabled()
+        compose.onNodeWithText("Network path").assertIsEnabled()
+        capture("tests-off")
+        compose.runOnIdle {
+            ConnectionController.session = Session(Phase.Connected, first, ConnMode.TUN, System.currentTimeMillis())
+        }
+        capture("tests")
+        for (name in listOf("Leak test", "Connection test", "Speed test")) {
+            compose.onNodeWithText(name).performClick()
+            compose.onNodeWithText("Start test").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Close").performClick()
+        }
+        compose.onNodeWithText("Home").performClick()
+        compose.onNodeWithText("VPN bridge").performScrollTo()
+        capture("mode")
+    }
+
+    @Test fun serverMenuKeepsLessCommonActions() {
+        compose.runOnIdle { state.servers.addAll(listOf(first, second)); first.pingError = true }
+        compose.onNodeWithText("Servers").performClick()
+        compose.onNodeWithText("Find fastest").assertIsEnabled()
+        compose.onNodeWithContentDescription("Manage Amsterdam").performClick()
+        compose.onNodeWithText("Add to favorites").performClick()
+        compose.onNodeWithContentDescription("Unfavorite Amsterdam").assertIsDisplayed()
+        capture("servers-favorite")
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("Connect to first reply").assertIsDisplayed()
+        compose.onNodeWithText("Clean up failed servers").assertIsDisplayed()
+        compose.onNodeWithText("Chain Tunnel").performClick()
+        compose.onNodeWithText("Choose at least two compatible servers.").assertIsDisplayed()
     }
 
     @Test fun connectionProtectionAndItsStates() {

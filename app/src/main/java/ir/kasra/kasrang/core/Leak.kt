@@ -3,6 +3,7 @@ package ir.kasra.kasrang.core
 import android.content.res.AssetManager
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -113,13 +114,16 @@ class Tunnel(
         }
     }
 
-    private fun <T> request(url: URL, read: (status: Int?, body: InputStream) -> T): T {
+    private fun <T> request(url: URL, upload: Int = 0, read: (status: Int?, body: InputStream) -> T): T {
         val host = url.host.trim('[', ']')
         val port = if (url.port > 0) url.port else url.defaultPort
         fun ask(socket: Socket): T {
             // HTTP/1.0 keeps the server from splitting its answer into chunks.
-            socket.getOutputStream().write(("GET ${url.file.ifEmpty { "/" }} HTTP/1.0\r\nHost: ${url.authority}\r\n" +
-                "User-Agent: KadooBerry\r\nAccept: */*\r\nConnection: close\r\n\r\n").toByteArray())
+            val method = if (upload > 0) "POST" else "GET"
+            val header = if (upload > 0) "Content-Length: $upload\r\n" else ""
+            socket.getOutputStream().write(("$method ${url.file.ifEmpty { "/" }} HTTP/1.0\r\nHost: ${url.authority}\r\n" +
+                header + "User-Agent: KadooBerry\r\nAccept: */*\r\nConnection: close\r\n\r\n").toByteArray())
+            if (upload > 0) socket.getOutputStream().write(ByteArray(upload))
             val input = BufferedInputStream(socket.getInputStream())
             return read(input.head().firstOrNull().orEmpty().split(' ').getOrNull(1)?.toIntOrNull(), input)
         }
@@ -132,6 +136,66 @@ class Tunnel(
                 ask(socket)
             }
         }
+    }
+
+    fun streamReachable(service: String): Boolean {
+        val url = when (service) {
+            "YouTube" -> "https://www.youtube.com/generate_204"
+            "Telegram" -> "https://web.telegram.org/"
+            "X" -> "https://x.com/"
+            "Instagram" -> "https://www.instagram.com/"
+            else -> return false
+        }
+        return request(URL(url)) { code, _ ->
+            if (service == "YouTube") code == 204 else code in listOf(200,301,302,303,307,308)
+        }
+    }
+
+    fun pathTest(): List<Long?> {
+        val stages = mutableListOf<Long?>()
+        val host = "www.cloudflare.com"
+        try {
+            var start = System.nanoTime()
+            connect(host, 443).use { plain ->
+                stages.add((System.nanoTime() - start) / 1_000_000)
+                val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+                start = System.nanoTime()
+                (factory.createSocket(plain, host, 443, true) as SSLSocket).use { socket ->
+                    socket.sslParameters = socket.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
+                    socket.startHandshake()
+                    stages.add((System.nanoTime() - start) / 1_000_000)
+                    start = System.nanoTime()
+                    socket.getOutputStream().write(
+                        "GET /cdn-cgi/trace HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n".toByteArray())
+                    val status = BufferedInputStream(socket.getInputStream()).head().firstOrNull()
+                    check(status?.split(' ')?.getOrNull(1) == "200")
+                    stages.add((System.nanoTime() - start) / 1_000_000)
+                }
+            }
+        } catch (_: Exception) {
+            if (stages.size < 3) stages.add(null)
+        }
+        return stages
+    }
+
+    fun speedSample(upload: Boolean): Double {
+        val size = if (upload) 1_000_000 else 4_000_000
+        val url = URL("https://speed.cloudflare.com/" + if (upload) "__up" else "__down?bytes=$size")
+        val start = System.nanoTime()
+        request(url, if (upload) size else 0) { status, input ->
+            check(status in 200..299)
+            if (!upload) {
+                val buffer = ByteArray(64 * 1024)
+                var left = size
+                while (left > 0) {
+                    check(System.nanoTime() - start < 25_000_000_000L)
+                    val n = input.read(buffer, 0, minOf(buffer.size, left))
+                    check(n > 0)
+                    left -= n
+                }
+            }
+        }
+        return size * 8000.0 / (System.nanoTime() - start).coerceAtLeast(1)
     }
 
     fun get(url: URL): String = request(url) { status, body ->
@@ -187,6 +251,8 @@ object Leak {
         val url = URL(address)
         if (tunnel != null) return tunnel.get(url)
         val connection = url.openConnection(Proxy.NO_PROXY) as HttpURLConnection
+        connection.useCaches = false
+        connection.setRequestProperty("Cache-Control", "no-cache")
         connection.connectTimeout = 8_000
         connection.readTimeout = 8_000
         try {
@@ -196,6 +262,26 @@ object Leak {
     }
 
     private fun ask(tunnel: Tunnel?, url: String): PublicIp? = runCatching { parseIp(get(tunnel, url)) }.getOrNull()
+
+    // A slow DNS/TLS path should not hold the Home card hostage. Bound all
+    // attempts to the caller's lifecycle and keep the exact same tunnel.
+    suspend fun quickIp(scope: kotlinx.coroutines.CoroutineScope, tunnel: Tunnel?, originOnly: Boolean = false): PublicIp? {
+        val answers = kotlinx.coroutines.channels.Channel<PublicIp?>(2)
+        val urls = listOf("https://1.1.1.1/cdn-cgi/trace", "https://www.cloudflare.com/cdn-cgi/trace")
+        val jobs = urls.mapIndexed { i, url ->
+            scope.launch(Dispatchers.IO) {
+                if (i > 0) kotlinx.coroutines.delay(750)
+                answers.trySend(ask(tunnel, url))
+            }
+        }
+        try {
+            repeat(jobs.size) { answers.receive()?.let { return it } }
+            return if (originOnly) null else withContext(Dispatchers.IO) { ask(tunnel, "https://checkip.amazonaws.com/") }
+        } finally {
+            jobs.forEach { it.cancel() }
+            answers.close()
+        }
+    }
 
     suspend fun publicIp(tunnel: Tunnel?): PublicIp? = withContext(Dispatchers.IO) {
         listOf("https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace",
@@ -238,7 +324,7 @@ object Leak {
                 }
                 Seen(ip.hostAddress.orEmpty(), (expected ?: own)?.country, "", verdict)
             }
-        return (seen.worst() ?: if (browser.supported) Verdict.SAFE else Verdict.UNKNOWN) to seen
+        return (seen.worst() ?: if (browser.supported && browser.found.isNotEmpty()) Verdict.SAFE else Verdict.UNKNOWN) to seen
     }
 
     internal fun parseResolvers(body: String): List<Resolver> = runCatching {

@@ -9,7 +9,8 @@ const call = (kind, data = {}) => invoke("dispatch", {request: {kind, ...data}})
 const paths = {
   eye:["M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z","M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"],
   eyeOff:["M3 3l18 18","M10.5 6.12C11 6.04 11.5 6 12 6c6.4 0 10 6 10 6a16 16 0 0 1-3.37 3.71M6.35 7.89A16 16 0 0 0 2 12s3.6 6 10 6c1.39 0 2.65-.29 3.77-.74"],
-  more:["M4 12h.2M12 12h.2M20 12h.2"],
+  more:["M5 12h.01M12 12h.01M19 12h.01"],
+  tune:["M4 7h9M17 7h3M4 17h3M11 17h9","M15 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z","M9 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"],
   profiles:["M3 7l9-4 9 4-9 4Z","M3 12l9 4 9-4M3 17l9 4 9-4"],
   mini:["M3 4h18v16H3z","M11 11h7v6h-7z"],
   home: ["M3.5 10.8 12 3.8l8.5 7", "M5.5 9.2V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.2", "door@M10 20v-5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"],
@@ -117,7 +118,7 @@ function info(name, detail) {
 }
 let model, draft, catalog = [], runningApps = [], page = "home", locked = false, toastTimer;
 const delays = new Map(), pending = new Set();
-const titles = {home:"Home",servers:"Servers",split:"Split tunneling",resolver:"DNS",settings:"Settings",log:"Activity"};
+const titles = {home:"Home",servers:"Servers",split:"Split tunneling",resolver:"DNS",tests:"Tests",settings:"Settings",log:"Activity"};
 const osDark = matchMedia("(prefers-color-scheme: dark)");
 const isLive = () => model.status.phase === "Connected";
 const current = () => model.servers.find(s => s.id === model.selected);
@@ -219,6 +220,7 @@ function renderStatus() {
 function theme() {
   const t = model?.preferences.theme || "system";
   document.documentElement.dataset.theme = t === "system" ? (osDark.matches?"dark":"light") : t;
+  window.applyStyle?.();
 }
 osDark.onchange = theme;
 function pressed(selector,key,value) {
@@ -227,6 +229,12 @@ function pressed(selector,key,value) {
 }
 function render() {
   theme();
+  $("chain-status").hidden=!model.chain?.length || privacyEnabled();
+  if(model.chain?.length)$("chain-status").textContent=i18n.tr("Chain Tunnel")+" · "+model.chain.length;
+  if(isLive()&&!$("guide").hidden){
+    $("guide").hidden=true;
+    localStorage.setItem("guideSeen","1");
+  }
   renderStatus();
   const server = current(), prefs = model.preferences;
   $("power").hidden=privacyEnabled() && !server && !isLive();
@@ -234,7 +242,12 @@ function render() {
   $("server-name").setAttribute("translate", server ? "no" : "yes");
   $("server-info").textContent = server ? detail(server) : "Choose a configuration";
   $("current").onclick = server ? ()=>go("servers") : openImport;
-  pressed("[data-mode]","mode",prefs.tun?"tun":"proxy");
+  const bridge=!prefs.tun && prefs.vpnBridge;
+  pressed("[data-mode]","mode",prefs.tun?"tun":bridge?"bridge":prefs.systemProxy?"system":"proxy");
+  $("bridge-details").hidden=!bridge;
+  $("bridge-socks").textContent="SOCKS5 · 127.0.0.1:"+prefs.port;
+  $("bridge-http").textContent="HTTP · 127.0.0.1:"+(prefs.port+1);
+  $("localLan").disabled=$("systemProxy").disabled=!!bridge;
   pressed("[data-theme-choice]","themeChoice",prefs.theme);
   const proxyOn=!prefs.tun || prefs.tunProxy;
   const lan=proxyOn && (prefs.tun ? prefs.tunLan : prefs.localLan);
@@ -243,10 +256,11 @@ function render() {
   $("lan").hidden=!lan;
   $("proxy-summary").textContent=proxySummary;
   $("session-summary").textContent=(prefs.autoConnect?"Connect on launch":"Manual start")+" · "+(prefs.timer?"Stop after "+prefs.timer+" min":"No timer");
+  $("firewall-warning").hidden=model.status.rulesPresent!==false;
   $("protection-summary").textContent="Kill Switch "+(prefs.killSwitch?"on":"off")+" · Auto Reconnect "+(prefs.autoReconnect?"on":"off");
   $("data-summary").textContent=prefs.ultraLowUsage ? "Ultra Low Usage · Tracking paused" :
     (prefs.autoFailover?"Failover on":"Failover off")+" · "+(prefs.subAutoRefreshHours?"Refresh every "+prefs.subAutoRefreshHours+" h":"Manual refresh");
-  $("dns-summary").textContent="DNS "+prefs.dns+" · "+(prefs.urlTest?"HTTPS through the server":"TCP handshake");
+  $("dns-summary").textContent="DNS "+(prefs.vpnDoq?"AdGuard · DoQ":prefs.vpnDoh?prefs.dns+" · DoH":prefs.dns)+" · "+(prefs.urlTest?"HTTPS through the server":"TCP handshake");
   $("tun-lan-row").hidden=!prefs.tunProxy;
   for(const id of ["tunProxy","tunLan","localLan"]) $(id).checked=!!prefs[id];
   $("save-proxy-port").textContent=isLive() && proxyOn ? "Save port and reconnect" : "Save port";
@@ -262,7 +276,8 @@ function render() {
   $("method").value=prefs.urlTest?"url":"tcp";
   $("latency-label").textContent=prefs.urlTest?"URL latency":"TCP latency";
   $("url").value=prefs.pingUrl;
-  for(const key of ["ipv6","blockQuic","autoConnect","login","tray","killSwitch","autoReconnect"]) $(key).checked=prefs[key];
+  if(model.status.rulesPresent===true)$("protection-summary").textContent+=" · "+i18n.tr("Firewall rules verified");
+  for(const key of ["ipv6","vpnDoh","vpnDoq","blockQuic","udpPriority","autoConnect","login","tray","trayServers","hotkeys","killSwitch","autoReconnect"]) $(key).checked=prefs[key];
   $("timer").value=prefs.timer;
   $("logLevel").value=prefs.logLevel;
   $("save-port").textContent = isLive() ? "Save and reconnect" : "Save";
@@ -275,6 +290,9 @@ function render() {
 async function go(next) {
   if (!model || locked || (privacyEnabled() && next!=="home")) return;
   if (page === "split" && next !== page && dirty() && !await ask("Discard unsaved routing changes?","Discard")) return;
+  if (next==="settings" && page!==next && localStorage.getItem("settings-pin")) {
+    if (!await unlockPreferences() || locked || privacyEnabled() || document.hidden) return;
+  }
   if (next === "split" && page !== next) draft = normalizeRules(model.preferences.rules);
   page = next;
   $("page-title").textContent = titles[page];
@@ -360,17 +378,44 @@ function byPing(a,b) {
   const x=pingRank.get(a.id)??Number.MAX_SAFE_INTEGER, y=pingRank.get(b.id)??Number.MAX_SAFE_INTEGER;
   return x===y?0:x<y?-1:1;
 }
+function serverTags(s){
+  const legacy=Array.from(String(s.notes||"").matchAll(/(?:^|\s)#([\p{L}\p{N}_\u200c-]{1,32})(?=\s|$)/gu),m=>m[1].toLowerCase());
+  return [...new Set([...legacy,...(s.tags||"").split(" ").filter(Boolean)])];
+}
 function matches() {
   const q = $("server-search").value.toLowerCase().trim();
   const group=$("group-filter").value;
-  const found=model.servers.filter(s=>(!group||group===s.group)&&(!favorites||s.favorite)&&(s.name+" "+detail(s)).toLowerCase().includes(q));
+  const country=$("country-filter").value, protocol=$("protocol-filter").value;
+  const words=q.split(/\s+/).filter(Boolean);
+  const found=model.servers.filter(s=>{
+    if((group && group!==s.group)||(favorites && !s.favorite)||(protocol && s.protocol!==protocol))return false;
+    if($("tag-filter").value&&!serverTags(s).includes($("tag-filter").value))return false;
+    const code=serverCountry(s.name);
+    if(country && code!==country)return false;
+    if(!words.length)return true;
+    const tagText=(s.tags||"").split(" ").filter(Boolean).map(t=>"#"+t).join(" ");
+    const text=[s.name,detail(s),s.group,s.notes,s.tags,tagText,code,catalog.find(c=>c.code===code)?.name].join(" ").toLowerCase();
+    return words.every(word=>text.includes(word));
+  });
   return sortByPing?found.sort(byPing):found;
 }
+function updateFilter(id,values,title,label){
+  const field=$(id), prior=field.value;
+  const keys=[...new Set(values.filter(Boolean))].sort((a,b)=>label(a).localeCompare(label(b)));
+  field.replaceChildren(new Option(i18n.tr(title),""),...keys.map(k=>new Option(label(k),k)));
+  if(keys.includes(prior))field.value=prior;
+  // A single choice filters nothing.
+  field.hidden=keys.length<2 && !field.value;
+}
 function listServers() {
+  updateFilter("tag-filter",model.servers.flatMap(serverTags),"All tags",tag=>"#"+tag);
+  updateFilter("country-filter",model.servers.map(s=>serverCountry(s.name)),"All countries",c=>catalog.find(item=>item.code===c)?.name||c);
+  updateFilter("protocol-filter",model.servers.map(s=>s.protocol),"All protocols",p=>p);
   const filter=$("group-filter"), prior=filter.value;
   const groups=new Set([...model.subscriptions,...model.servers.map(s=>s.group).filter(Boolean)]);
   filter.replaceChildren(new Option("All groups",""),...Array.from(groups,name=>new Option(name,name)));
   if(groups.has(prior)) filter.value=prior;
+  filter.hidden=!groups.size;
   $("feed-history").hidden=$("refresh-feed").hidden=$("remove-feed").hidden=!model.subscriptions.includes(filter.value);
   $("favorites").setAttribute("aria-pressed",String(favorites));
   $("sort-ping").setAttribute("aria-pressed",String(sortByPing));
@@ -401,7 +446,7 @@ function listServers() {
     if(flag) badge.append(flag);
     else if (active) badge.append(icon("check"));
     else badge.textContent = protocolMark(server.protocol);
-    select.append(badge,verbatim(info(cleanLabel(name),detail(server)+(server.notes?" · "+server.notes:""))));
+    select.append(badge,verbatim(info(cleanLabel(name),detail(server)+(server.tags?" · "+server.tags.split(" ").filter(Boolean).map(t=>"#"+t).join(" "):"")+(server.notes?" · "+server.notes:""))));
     const ms = node("span","pill");
     ms.id = "ping-"+id;
     showLatency(ms, pending.has(id)?"Testing…":delays.get(id)||"");
@@ -418,10 +463,13 @@ function listServers() {
     fragment.append(row);
   }
   $("server-list").replaceChildren(fragment);
-  $("fastest").disabled=$("test-all").disabled=batch||!visible.length||model.preferences.ultraLowUsage;
+  $("first-reply").hidden=!visible.length||model.preferences.ultraLowUsage||!["Disconnected","Connection failed"].includes(model.status.phase);
+  $("stream-country").hidden=!$("country-filter").value||model.preferences.ultraLowUsage||!["Disconnected","Connection failed"].includes(model.status.phase);
+  $("stream-country").disabled=batch||!visible.length;
+  $("first-reply").disabled=$("fastest").disabled=$("test-all").disabled=batch||!visible.length||model.preferences.ultraLowUsage;
 }
 $("server-search").oninput=listServers;
-$("group-filter").onchange=listServers;
+$("tag-filter").onchange=$("country-filter").onchange=$("protocol-filter").onchange=$("group-filter").onchange=listServers;
 $("favorites").onclick=()=>{ favorites=!favorites;listServers(); };
 $("sort-ping").onclick=()=>{
   sortByPing=!sortByPing;
@@ -460,6 +508,16 @@ $("remove-feed").onclick=async()=>{
   const group=$("group-filter").value;
   if(await ask("Delete "+group+" and all its servers?","Delete"))change("unsubscribe",{group});
 };
+const failures=new Map();
+const cleanup=$("cleanup");
+cleanup.setAttribute("aria-pressed",String(localStorage.getItem("autoClean")==="1"));
+cleanup.onclick=async()=>{
+  const enable=localStorage.getItem("autoClean")!=="1";
+  if(enable&&!await ask("Permanently remove manual servers after three failed batches in this session. Each batch needs a successful reply. Favorites, grouped and selected servers are kept.","Enable cleanup"))return;
+  failures.clear();
+  cleanup.setAttribute("aria-pressed",String(enable));
+  localStorage.setItem("autoClean",enable?"1":"0");
+};
 async function ping(id) {
   if (!id || pending.has(id)) return;
   pending.add(id);
@@ -469,30 +527,84 @@ async function ping(id) {
     if(id===model.selected) showLatency($("latency"),text);
   };
   update("Testing…");
-  try { const ms=await invoke("ping",{id}); delays.set(id,ms+" ms"); return ms; }
+  try { const ms=await invoke("ping",{id}); delays.set(id,ms+" ms"); failures.delete(id); return ms; }
   catch { delays.set(id,"Timeout"); }
   finally { pending.delete(id); update(delays.get(id)); }
 }
 $("test-one").onclick=()=>ping(model.selected);
-async function testVisible(pick) {
-  if(batch) return;
+let testRun=0;
+$("cancel-batch").onclick=()=>{
+  testRun++;batch=false;$("batch-progress").hidden=true;listServers();
+};
+async function testVisible(pick,quick=false,stream=false) {
+  if(batch || locked || model.preferences.ultraLowUsage)return;
+  const targets=matches().filter(s=>!pending.has(s.id));
+  if(!targets.length)return;
+  const country=$("country-filter").value;
+  const run=++testRun, queue=targets.values();
   batch=true;
-  const queue=matches().values();
-  $("fastest").disabled=$("test-all").disabled=true;
-  let best;
+  $("first-reply").disabled=$("fastest").disabled=$("test-all").disabled=true;
+  $("batch-progress").hidden=false;
+  $("batch-bar").max=targets.length;
+  let best,done=0;
+  function report(){
+    $("batch-bar").value=done;
+    $("batch-count").textContent=done+" / "+targets.length;
+  }
+  report();
   try {
     await Promise.all(Array.from({length:model.preferences.urlTest?3:6},async()=>{
       for(const s of queue) {
+        if(run!==testRun || model.preferences.ultraLowUsage || (quick&&best))break;
         const ms=await ping(s.id);
-        if(Number.isFinite(ms)&&(!best||ms<best.ms)) best={...s,ms};
+        if(run!==testRun||model.preferences.ultraLowUsage)return;
+        done++;report();
+        if(!Number.isFinite(ms)||!model.servers.some(x=>x.id===s.id))continue;
+        if(quick){
+          if(best||locked||page!=="servers"||privacyEnabled()||!["Disconnected","Connection failed"].includes(model.status.phase))return;
+          best=s;$("batch-progress").hidden=true;
+          if(await change("select",{id:s.id}) && run===testRun && model.selected===s.id && !isLive())await change("connect");
+          return;
+        }
+        if(!best||ms<best.ms)best={...s,ms};
       }
     }));
-    if(pick){
-      if(!best) notice("None of these servers responded");
-      else if(await change("select",{id:best.id})) notice("Fastest • "+best.name+" • "+best.ms+" ms");
+    if(run!==testRun || model.preferences.ultraLowUsage || page!=="servers" || privacyEnabled())return;
+    if(best&&!pick&&!quick&&done===targets.length&&localStorage.getItem("autoClean")==="1"){
+      const ids=[];
+      for(const s of targets){
+        if(!model.servers.includes(s)||s.group||s.favorite||model.selected===s.id||delays.get(s.id)!=="Timeout"){
+          failures.delete(s.id);continue;
+        }
+        const count=(failures.get(s.id)||0)+1;
+        failures.set(s.id,count);
+        if(count>=3)ids.push(s.id);
+      }
+      if(ids.length&&await change("cleanFailed",{ids})){
+        ids.forEach(id=>failures.delete(id));
+        notice("Removed "+ids.length+" failed servers");
+      }
     }
-  } finally { batch=false;listServers(); }
+    if((pick||quick)&&!best)notice("None of these servers responded");
+    else if(stream){
+      if(!country||country!==$("country-filter").value||locked||!["Disconnected","Connection failed"].includes(model.status.phase))return;
+      if(matches().some(s=>s.id===best.id)&&await change("select",{id:best.id})&&run===testRun&&model.selected===best.id&&!isLive())await change("connect");
+    }
+    else if(pick && await change("select",{id:best.id}))notice("Fastest • "+best.name+" • "+best.ms+" ms");
+  } finally {
+    if(run===testRun){batch=false;$("batch-progress").hidden=true;listServers();}
+  }
 }
+$("stream-country").onclick=()=>testVisible(true,false,true);
+$("first-reply").onclick=()=>testVisible(false,true);
+const serverMenu=$("server-menu");
+document.addEventListener("click",e=>{
+  if(serverMenu.open && (!serverMenu.contains(e.target) || e.target.closest("#server-menu button")))serverMenu.open=false;
+});
+serverMenu.onkeydown=e=>{
+  if(e.key!=="Escape" || !serverMenu.open)return;
+  serverMenu.open=false;serverMenu.querySelector("summary").focus();
+};
 $("test-all").onclick=()=>testVisible(false);
 $("fastest").onclick=()=>testVisible(true);
 
@@ -533,8 +645,18 @@ for(const field of rpcInputs)field.onchange=async()=>{
 function configure(changes) {
   return change("configure",{preferences:{...model.preferences,...changes}});
 }
-document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>configure({tun:b.dataset.mode==="tun"}));
+document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{
+  const mode=b.dataset.mode;
+  return configure({tun:mode==="tun",vpnBridge:mode==="bridge",systemProxy:mode==="system",
+    localLan:mode==="proxy"||mode==="tun"?model.preferences.localLan:false});
+});
+for(const [id,offset] of [["bridge-http",1],["bridge-socks",0]])$(id).onclick=async()=>{
+  try{await navigator.clipboard.writeText("127.0.0.1:"+(model.preferences.port+offset));notice("Copied");}
+  catch{notice("Copy failed");}
+};
 document.querySelectorAll("[data-theme-choice]").forEach(b=>b.onclick=()=>configure({theme:b.dataset.themeChoice}));
+$("vpnDoq").onchange=()=>{if($("vpnDoq").checked)$("vpnDoh").checked=false;};
+$("vpnDoh").onchange=()=>{if($("vpnDoh").checked)$("vpnDoq").checked=false;};
 function updateHttpPort() {
   $("http-port").textContent=$("port").validity.valid
     ? "HTTP uses port "+(Number($("port").value)+1)+". Both modes use the same pair of ports."
@@ -557,13 +679,14 @@ $("port-form").onsubmit=async e=>{
   e.preventDefault();
   if(await configure({dns:$("dns").value.trim(),
     urlTest:$("method").value==="url",pingUrl:$("url").value.trim(),
-    ipv6:$("ipv6").checked,logLevel:$("logLevel").value,blockQuic:$("blockQuic").checked})) {
+    ipv6:$("ipv6").checked,udpPriority:$("udpPriority").checked,vpnDoh:$("vpnDoh").checked,vpnDoq:$("vpnDoq").checked,blockQuic:$("blockQuic").checked})) {
     delays.clear();notice("Network settings saved");
   }
 };
+$("logLevel").onchange=()=>configure({logLevel:$("logLevel").value});
 $("dns-add").onclick=()=>dnsEditor();
 $("dns-stop").onclick=()=>change("disconnectDns");
-for (const key of ["autoConnect","login","tray","killSwitch","autoReconnect"]) $(key).onchange=()=>configure({[key]:$(key).checked});
+for (const key of ["autoConnect","login","tray","trayServers","hotkeys","killSwitch","autoReconnect"]) $(key).onchange=()=>configure({[key]:$(key).checked});
 $("timer").onchange=()=>configure({timer:Number($("timer").value)});
 
 function showTab(next) {
@@ -720,6 +843,25 @@ $("app-form").onsubmit=e=>{
   if(item) toggleApp(item, true);
   $("app").value="";
 };
+$("services").onclick=async()=>{
+  const area=panel("Service rules","Direct traffic exposes your regular IP. Reconnect to apply.");
+  const groups=await fetch("i18n/services.json").then(r=>r.json());
+  const service=node("select"), domains=node("p","note");
+  for(const key of Object.keys(groups))service.append(new Option(i18n.tr(key),key));
+  service.onchange=()=>domains.textContent=groups[service.value].join(" · ");
+  service.onchange();
+  area.append(service,domains);
+  for(const [key,title] of [["direct","Direct"],["blocked","Block"],["remove","Remove rules"]]){
+    area.append(action(title,()=>{
+      const group=groups[service.value];
+      for(const target of ["direct","blocked"]){
+        draft[target]=draft[target].filter(x=>!group.includes(x));
+        if(key===target)draft[target].push(...group);
+      }
+      $("sheet").close();renderSplit();
+    }));
+  }
+};
 $("domain-form").onsubmit=e=>{
   e.preventDefault();
   const key=$("domain-action").value, other=key==="direct"?"blocked":"direct";
@@ -808,7 +950,7 @@ async function watch() {
     try {
       const status=await call("status");
       if(prior===model && !locked) {
-        const changed=status.phase!==model.status.phase || status.blocked!==model.status.blocked || JSON.stringify(status.dns)!==JSON.stringify(model.dns);
+        const changed=status.rulesPresent!==model.status.rulesPresent || status.connectionId!==model.status.connectionId || status.phase!==model.status.phase || status.blocked!==model.status.blocked || JSON.stringify(status.dns)!==JSON.stringify(model.dns);
         model.dns=status.dns;
         model.status=status;
         model.budget=status.budget;
@@ -883,7 +1025,7 @@ function syncThumbs() {
 addEventListener("resize", ()=>{ moveIndicator(); syncThumbs(); });
 document.fonts?.addEventListener("loadingdone", ()=>{ moveIndicator(); syncThumbs(); });
 function showLanguage() {
-  invoke("set_language",{persian:i18n.lang === "fa"}).catch(()=>{});
+  invoke("set_language",{persian:i18n.lang === "fa",logo:localStorage.getItem("logo")||"auto"}).catch(()=>{});
   if (!model) return;
   pressed("[data-language]","language",i18n.choice);
   if (page === "split") renderSplit();
@@ -910,5 +1052,5 @@ Promise.all([call("load"),invoke("countries"),i18n.ready]).then(([initial,countr
     brand.classList.add("launch");
     setTimeout(()=>brand.classList.remove("launch"),410);
   }
-  go("home");showLanguage();watch();checkClipboard();autoCheck();
+  go("home");showLanguage();watch();checkClipboard();autoCheck();window.startGuide?.();
 }).catch(e=>{ $("phase").textContent="Startup failed"; $("subtitle").textContent=String(e); });

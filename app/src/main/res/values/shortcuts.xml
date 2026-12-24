@@ -1,0 +1,5 @@
+<resources>
+    <string name="open_servers">Servers</string>
+    <string name="open_import">Import</string>
+    <string name="open_split">Routing</string>
+</resources>

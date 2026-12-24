@@ -258,7 +258,7 @@ pub fn lookup(host: &str, servers: &[String]) -> Vec<IpAddr> {
             "[::]:0"
         };
         let socket = UdpSocket::bind(bind).ok()?;
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(target_os = "linux")]
         {
             use std::os::fd::AsRawFd;
             let mark = crate::killswitch::MARK;

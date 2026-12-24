@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="BETA.md"><strong>2.5 features and known limitations</strong></a> ·
   <a href="README.fa.md" lang="fa" dir="rtl"><strong>راهنمای فارسی</strong></a> ·
   <a href="https://github.com/Kasra-Borjloo/KadooBerry/releases/latest"><strong>Latest release</strong></a> ·
   <a href="https://kasra-borjloo.github.io/KadooBerry/#install">Installation guide</a> ·
@@ -25,6 +26,8 @@ Open the [latest GitHub release](https://github.com/Kasra-Borjloo/KadooBerry/rel
 | Android 8 or later | `.apk` | Install the APK and approve the VPN prompt when connecting. Allow notifications for pause and disconnect controls. |
 | Windows 10 or 11, x64 | `Setup.exe` or `Offline.exe` | Both include Xray and Wintun. Setup fetches WebView2 only if missing. Offline includes it. Select the desktop shortcut during setup if you want one. |
 | Linux, x86-64 | `.deb`, `.rpm`, `.AppImage` or `.tar.gz` | Use your package manager, make the AppImage executable, or extract the archive. The desktop UI uses GTK 3 and WebKitGTK 4.1. |
+| macOS, Intel and Apple Silicon | `.dmg` | System-proxy mode, no TUN. See [BETA.md](BETA.md). |
+| Wear OS | `KadooBerry-WearOS.apk` | Experimental. See [WEAR.md](WEAR.md) for pairing and installation. |
 
 Each release includes `SHA256SUMS.txt`. Compare the hash of your download with its entry using `Get-FileHash` in PowerShell or `sha256sum` on Linux.
 
@@ -45,7 +48,7 @@ Dismiss the banner to skip that version. You can still check manually in **About
 3. Choose **TUN** to route device traffic, or **Local proxy** for apps you configure to use the HTTP or SOCKS proxy.
 4. Select **Connect**. The dashboard shows the active server, your public IP address and country, session time and traffic. Pause stops the tunnel, so traffic can go directly until you resume.
 
-Supported imports include VLESS, VMess, Trojan, Shadowsocks, HTTP, SOCKS, Hysteria 2 and WireGuard links, plus supported entries in Clash YAML, Xray JSON and sing-box JSON.
+Supported imports include VLESS, VMess, Trojan, Shadowsocks, HTTP, SOCKS, Hysteria 2, WireGuard and TUIC v5 links, WireGuard configuration files, plus supported entries in Clash YAML, Xray JSON and sing-box JSON.
 
 ### Connect through an HTTP or SOCKS proxy
 
@@ -124,6 +127,10 @@ For contributors: the English text in the code is the translation key. Add its P
 - Control a session from Android’s notification, Quick Settings tile or widget, or use the desktop tray and mini dashboard.
 - Export an encrypted backup to move profiles and routing rules between devices. Keep the backup password somewhere safe.
 
+### New in 2.5
+
+Version **2.5.0** adds a Wear OS app with phone/watch linking, sync and a shared widget, a macOS universal DMG (system-proxy mode), ordered multi-hop chain tunnels, local VPN bridge and system proxy modes, TUIC v5, WireGuard file import, server tags and global search, encrypted WebDAV backup and session sync, a leak and IP quality tab, automation and scheduling, appearance controls and dashboard layouts. Android APKs are split by ABI, and updates can use smaller delta packages. Details and limitations are in [BETA.md](BETA.md); back up before updating.
+
 ## Build from source
 
 Run commands from the repository root. The [build workflow](.github/workflows/build.yml) lists the tools and checks used to package each platform. The [download site](docs/) is served directly from this repository.
@@ -157,7 +164,8 @@ Include your OS, app version and steps to reproduce when [reporting a bug](https
 
 KadooBerry’s original code is licensed under the [GNU GPL version 3 or later](LICENSE). Third-party code, fonts and data retain their own licenses.
 
-- Developed by [Kasra Borjloo](https://github.com/Kasra-Borjloo) and [Sadra Khosravi](https://github.com/Sadra-Khosravi).
+- Developed by [Kasra Borjloo](https://github.com/Kasra-Borjloo) and <img src="docs/assets/ensanic.svg" alt="" width="18"> **ENSANIC**.
+- [sing-box](https://github.com/SagerNet/sing-box/tree/v1.14.11) provides TUIC v5 via the [transport helper](transport/). Its [license](licenses/SING-BOX.txt) is included in the app packages. Building the helper requires Go 1.26 and, for Android, a Linux host with ANDROID_NDK_HOME set. Run `bash transport/build.sh android` before Gradle when packaging manually.
 - [Xray-core](https://github.com/XTLS/Xray-core) and [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite) power the network engine.
 - [DB-IP](https://db-ip.com/) provides the [country data](IP-DATA.md). [Twemoji contributors](windows/web/flags/CREDITS.txt) provide the flag artwork. Both use [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The Iran flag is modified to plain stripes, as described in the flag notes.
 - [Inter](licenses/FONT-LICENSE-Inter.txt), [Dastkhat](licenses/FONT-LICENSE-Dastkhat.txt) and [JetBrains Mono](licenses/FONT-LICENSE-JetBrainsMono.txt) are bundled under the SIL Open Font License.

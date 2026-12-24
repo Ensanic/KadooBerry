@@ -8,11 +8,59 @@ import org.json.JSONObject
 
 object XrayConfig {
 
+    // Convert the runtime copy only. Saved share links and backups stay portable.
+    internal fun runtimeOutbound(raw: String): JSONObject {
+        val outbound = JSONObject(raw).put("tag", "proxy")
+        val key = when (outbound.optString("protocol")) {
+            "vless", "vmess" -> "vnext"
+            "socks", "http", "trojan", "shadowsocks" -> "servers"
+            else -> return outbound
+        }
+        val settings = outbound.optJSONObject("settings") ?: return outbound
+        for (field in listOf(key, "users")) {
+            val rows = settings.remove(field) as? JSONArray ?: continue
+            val row = rows.optJSONObject(0) ?: continue
+            row.keys().forEach { settings.put(it, row.get(it)) }
+        }
+        return outbound
+    }
+
+    internal fun withDoq(raw:String,forward:Int,local:Int):String {
+        val config=JSONObject(raw)
+        config.getJSONObject("dns").put("servers",JSONArray().put("tcp+local://127.0.0.1:$local"))
+        config.getJSONArray("inbounds").put(JSONObject().apply {
+            put("tag","encrypted-dns")
+            put("listen","127.0.0.1")
+            put("port",forward)
+            put("protocol","dokodemo-door")
+            put("settings",JSONObject().put("network","udp").put("address","94.140.14.14").put("port",853))
+        })
+        val routing=config.getJSONObject("routing")
+        val rules=routing.getJSONArray("rules")
+        val updated=JSONArray().put(JSONObject().put("type","field")
+            .put("inboundTag",JSONArray().put("encrypted-dns")).put("outboundTag","proxy"))
+        for(i in 0 until rules.length()) updated.put(rules.get(i))
+        routing.put("rules",updated)
+        return config.toString()
+    }
+
+    fun chainCompatible(server: ServerConfig): Boolean = runCatching {
+        val out=JSONObject(server.outboundJson)
+        val stream=out.optJSONObject("streamSettings")
+        val network=stream?.optString("network")?.lowercase(java.util.Locale.ROOT)
+        val alpn=stream?.optJSONObject("tlsSettings")?.optJSONArray("alpn")
+        val hasH3=alpn!=null && (0 until alpn.length()).any { alpn.optString(it).equals("h3", ignoreCase = true) }
+        out.optString("protocol") in setOf("vmess","vless","trojan","shadowsocks","http","socks") &&
+            network !in setOf("kcp","mkcp","quic","hysteria") && !hasH3 &&
+            !out.has("proxySettings") && stream?.optJSONObject("sockopt")?.has("dialerProxy") != true
+    }.getOrDefault(false)
+
     fun build(server: ServerConfig, settings: Settings, mode: ConnMode, forPing: Boolean = false,
-              dns: List<String> = settings.vpnDns, pingPort: Int = 0): String {
+              dns: List<String> = settings.vpnDns, pingPort: Int = 0, chain: List<ServerConfig> = emptyList()): String {
         val socksPort = if (forPing) pingPort else settings.proxyPort
         val inbounds = JSONArray()
-        val direct = if (forPing || !settings.ipRulesEnabled) emptyList() else
+        val bridge = !forPing && mode == ConnMode.LOCAL_PROXY && settings.vpnBridge
+        val direct = if (forPing || bridge || !settings.ipRulesEnabled) emptyList() else
             settings.directCountries.sorted().map { "geoip:${it.lowercase()}" } +
                 settings.directNetworks.sorted()
         // Preserve the actual destination IP for range matching. Hostnames from
@@ -63,7 +111,7 @@ object XrayConfig {
             }
         }
 
-        val proxyOut = JSONObject(server.outboundJson).put("tag", "proxy")
+        val proxyOut = runtimeOutbound(server.outboundJson)
         val outbounds = JSONArray()
             .put(proxyOut)
             .put(JSONObject().put("tag", "direct").put("protocol", "freedom")
@@ -73,8 +121,32 @@ object XrayConfig {
             .put(JSONObject().put("tag", "dns-out").put("protocol", "dns")
                 .put("settings", JSONObject()))
 
+        chain.forEachIndexed { index, hop ->
+            require(chainCompatible(hop)) { "Choose distinct TCP-compatible servers." }
+            val out = runtimeOutbound(hop.outboundJson)
+            if (index > 0) {
+                val stream = out.optJSONObject("streamSettings") ?: JSONObject()
+                val socket = stream.optJSONObject("sockopt") ?: JSONObject()
+                socket.put("dialerProxy","hop-$index")
+                out.put("streamSettings",stream.put("sockopt",socket))
+            }
+            if (index == chain.lastIndex) outbounds.put(0,out.put("tag","proxy"))
+            else outbounds.put(out.put("tag","hop-${index+1}"))
+        }
+
+        if (settings.udpPriority && !forPing) {
+            // Linux SO_PRIORITY 6 is the highest unprivileged queue priority.
+            val physical = if(chain.isEmpty()) proxyOut else outbounds.getJSONObject(4)
+            val stream = physical.optJSONObject("streamSettings") ?: JSONObject()
+            val sock = stream.optJSONObject("sockopt") ?: JSONObject()
+            val options = sock.optJSONArray("customSockopt") ?: JSONArray()
+            options.put(JSONObject().put("network","udp").put("level","1").put("opt","12")
+                .put("type","int").put("value","6"))
+            physical.put("streamSettings",stream.put("sockopt",sock.put("customSockopt",options)))
+        }
+
         val rules = JSONArray()
-        if (direct.isNotEmpty() || domains) {
+        if (direct.isNotEmpty() || domains || settings.vpnDoh) {
             // Keep resolver traffic out of recursive hostname lookups. A user
             // bypass also takes precedence over the tunnel's UDP/443 block.
             rules.put(JSONObject().apply {
@@ -95,6 +167,7 @@ object XrayConfig {
         }
         if (domains) {
             for ((names, tag) in listOf(settings.blockedDomains to "block", settings.directDomains to "direct")) {
+                if (bridge && tag == "direct") continue
                 if (names.isNotEmpty()) rules.put(JSONObject().apply {
                     put("type", "field")
                     put("domain", JSONArray(names.sorted().map { "domain:$it" }))
@@ -118,7 +191,7 @@ object XrayConfig {
         rules.put(JSONObject().apply {
             put("type", "field")
             put("ip", JSONArray(listOf("geoip:private")))
-            put("outboundTag", "direct")
+            put("outboundTag", if (bridge) "block" else "direct")
         })
         rules.put(JSONObject().apply {
             put("type", "field"); put("network", "tcp,udp"); put("outboundTag", "proxy")
@@ -130,6 +203,15 @@ object XrayConfig {
                 put("access", "none")
             })
             put("dns", JSONObject().apply {
+                if (domains) {
+                    val blocked = JSONObject()
+                    fun sink(pattern: String) {
+                        blocked.put(pattern, JSONArray(listOf("0.0.0.0", "::")))
+                    }
+                    if (ads) sink("geosite:category-ads-all")
+                    settings.blockedDomains.forEach { sink("domain:$it") }
+                    if (blocked.length() > 0) put("hosts", blocked)
+                }
                 put("servers", JSONArray(dns))
                 put("queryStrategy", if (settings.ipv6) "UseIP" else "UseIPv4")
                 put("tag", "dns-in")
@@ -157,7 +239,12 @@ object XrayConfig {
                 }
             })
         }
-        if (ServerTools.isProxy(server)) dnsWithoutUdp(root.getJSONObject("dns"))
+        if (settings.vpnDoh) {
+            root.getJSONObject("dns").put("servers", JSONArray(dns.map { ip ->
+                val host = if (':' in ip) "[$ip]" else ip
+                "https://$host/dns-query"
+            }))
+        } else if ((!server.protocol.equals("TUIC", true) && ServerTools.isProxy(server)) || chain.any { ServerTools.isProxy(it) }) dnsWithoutUdp(root.getJSONObject("dns"))
         return root.toString()
     }
 
@@ -192,6 +279,8 @@ object XrayConfig {
                 "WireGuard: modern encrypted tunnel over UDP."
             server.protocol == "HYSTERIA2" -> "Looks secure" to
                 "Hysteria2: encrypted QUIC-based tunnel, fast on lossy networks."
+            server.protocol == "TUIC" -> "Looks secure" to
+                "TUIC v5: encrypted QUIC-based tunnel."
             server.protocol == "SS" -> "Encrypted" to
                 "Shadowsocks (${server.summary}): encrypted, but no TLS camouflage."
             server.protocol == "HTTP" || server.protocol == "SOCKS" -> "Not encrypted" to

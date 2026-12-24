@@ -1,0 +1,12 @@
+<!-- The ENSANIC logo: docs/assets/ensanic.svg as a vector drawable. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="480" android:viewportHeight="480">
+    <path android:fillColor="#FF3B1D"
+        android:pathData="M108,0H372A108,108 0 0 1 480,108V372A108,108 0 0 1 372,480H108A108,108 0 0 1 0,372V108A108,108 0 0 1 108,0Z" />
+    <group android:translateX="116.5" android:translateY="92" android:scaleX="1.5417" android:scaleY="1.5417">
+        <path android:fillColor="#0B0B0C"
+            android:pathData="M88,0L144,0L144,64L52,64L32,84L144,84L168,116L144,116L144,128L104,128L88,144L144,144L96,192L0,192L0,88Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M96,64L128,64L108,84L76,84Z" />
+    </group>
+</vector>

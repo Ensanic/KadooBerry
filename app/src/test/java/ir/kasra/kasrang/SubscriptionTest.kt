@@ -58,8 +58,15 @@ class SubscriptionTest {
         fun until(ms: Long) = SubscriptionUsage(expiresAtMs = now + ms)
         assertEquals(listOf(Level.OK, Level.WARN, Level.ENDED),
             listOf(4 * day, 3 * day, 0L).map { until(it).level(now) })
-        assertEquals("Expires in 3 days", until(2 * day + 1).warning(now))
-        assertEquals("Expires within 24 hours", until(day).warning(now))
+        assertEquals("2d 0h left", until(2 * day + 1).warning(now))
+        assertEquals("1d 0h left", until(day).warning(now))
+        assertEquals("23h 59m left", until(day - 1).warning(now))
+        assertEquals("1m left", until(60_000).warning(now))
+        assertEquals("Less than a minute left", until(59_999).warning(now))
+        val restored = Subscription("test", "https://example.com", now - day).copy(updatedAt = now)
+        assertTrue(Subscription.fromJson(restored.toJson()).refreshDue(now, 6))
+        assertFalse(restored.refreshDue(now, 0))
+        assertFalse(restored.copy(fetchedAt = now).refreshDue(now, 6))
         assertNull(SubscriptionUsage().warning(now))
         val gb = 1L shl 30
         assertEquals("5.0 GB left of 50.0 GB", SubscriptionUsage(45 * gb, 50 * gb).warning(now))

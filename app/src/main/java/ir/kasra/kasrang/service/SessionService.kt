@@ -331,14 +331,17 @@ internal class SessionService(
                         val total = stats.upBytes + stats.downBytes
                         val delta = (total - prevTotal).coerceAtLeast(0L)
                         prevTotal = total
-                        if ((state.settings.autoReconnect || state.settings.autoFailover) &&
+                        if ((state.settings.autoReconnect || (state.settings.autoFailover && state.settings.chain.isEmpty())) &&
                             health.due(SystemClock.elapsedRealtime(), stats.upBytes, stats.downBytes, power.isInteractive)
                         ) checkJob = scope.launch {
                             val ok = responds(state.settings.pingUrl)
                             if (token != generation || !ownsSession) return@launch
                             if (health.result(SystemClock.elapsedRealtime(), ok)) lost("The server stopped answering")
                         }
-                        if (++widgetTicks % 3 == 0) KasraWidgetProvider.updateAll(service)
+                        if (++widgetTicks % 3 == 0) {
+                            KasraWidgetProvider.updateAll(service)
+                            Notifications.refreshSpeed(service, session, stats.downBps, stats.upBps)
+                        }
                         val sid = session.server?.id
                         if (sid != null && delta > 0L) {
                             when (state.features.recordBudgetDelta(sid, delta)) {

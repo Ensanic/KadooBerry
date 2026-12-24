@@ -49,6 +49,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,11 +84,25 @@ fun SettingsScreen(
     onLog: () -> Unit,
     onAbout: () -> Unit,
     onAppLock: (Boolean) -> Unit,
+    onGuide: () -> Unit = {},
+    confirmSettings: (() -> Unit) -> Unit = {},
+    searchTarget: String? = null, consumed: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val s = state.settings
     val scope = rememberCoroutineScope()
+    val protection = remember { context.getSharedPreferences("security", 0) }
+    var guard by remember { mutableStateOf(protection.getBoolean("lockSettings", false)) }
+    var verified by remember { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { verified = false }
+    if (guard && !verified) {
+        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
+            Hint("Confirm your Android screen lock to open settings.")
+            ActionButton("Unlock settings", primary = true) { confirmSettings { verified = true } }
+        }
+        return
+    }
 
     var pingUrl by remember(s.pingUrl) { mutableStateOf(s.pingUrl) }
     var port by remember(s.proxyPort) { mutableStateOf(s.proxyPort.toString()) }
@@ -95,6 +111,17 @@ fun SettingsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var detail by rememberSaveable(Language.persian) { mutableStateOf<String?>(null) }
     androidx.activity.compose.BackHandler(detail != null) { detail = null }
+    LaunchedEffect(searchTarget) {
+        if (searchTarget != null) {
+            detail = searchTarget.takeUnless { it.isEmpty() || it == "Appearance" || it.startsWith("?") }
+            query = when {
+                searchTarget.startsWith("?") -> searchTarget.drop(1)
+                searchTarget == "Appearance" -> "Appearance"
+                else -> ""
+            }
+            consumed()
+        }
+    }
     val listScroll = rememberScrollState()
     val detailScroll = rememberScrollState()
     val filter = SettingsFilter(query.trim(), detail) { detail = it }
@@ -123,10 +150,14 @@ fun SettingsScreen(
                 SegmentedControl(listOf("System", "English", "فارسی"), s.language.ordinal) {
                     (context.applicationContext as KasraApp).applyLanguage(AppLanguage.entries[it])
                 }
+                StyleOptions()
             }
         } else {
             ScreenTitle("Settings", onBack = { detail = null })
         }
+        // The rows cover the background and leave one pixel of it between them as a divider.
+        Column(Modifier.padding(horizontal = 16.dp).panel(p, Corners.card).background(p.hairline),
+            verticalArrangement = Arrangement.spacedBy(1.dp)) {
         val start = if (s.connectAutomatically) "Connect on launch" else "Manual start"
         val stop = if (s.timerMinutes == 0) "No timer" else "Stop after ${s.timerMinutes} min"
         filter.SettingsGroup(Icons.Outlined.PowerSettingsNew, "Start & stop", "$start · $stop") {
@@ -136,6 +167,7 @@ fun SettingsScreen(
             ToggleRow(t("start_on_boot"), t("start_on_boot_desc"), s.startOnBoot) {
                 s.updateStartOnBoot(it)
             }
+            ScheduleOptions()
             Spacer(Modifier.height(16.dp))
             SettingTitle("Disconnect timer", style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
             Spacer(Modifier.height(10.dp))
@@ -169,9 +201,25 @@ fun SettingsScreen(
         filter.SettingsGroup(Icons.Outlined.Sync, "Data & automation",
             if (s.ultraLowUsage) "Ultra Low Usage · Tracking paused" else "$failover · $refresh") {
             DataControls(state, onMessage)
+            LocalPrivacyOptions()
+            var paused by remember { mutableStateOf(ir.kasra.kasrang.core.LogBus.paused) }
+            ToggleRow("Pause activity history", "Clear the local log, timeline and server tests. Data budgets continue to work.", paused) { enabled ->
+                ir.kasra.kasrang.core.LogBus.pause(enabled)
+                if (enabled) { state.features.timeline.clear(); state.features.clearHealth() }
+                context.getSharedPreferences("dashboard", 0).edit().putBoolean("noHistory", enabled).apply()
+                paused = enabled
+            }
+            DataReport(state, onMessage)
         }
         filter.SettingsGroup(Icons.Outlined.PhoneAndroid, "Android controls",
             "Shortcuts, notifications & permissions") {
+            Hint("For Always-on VPN, open Android VPN settings, tap the gear next to KadooBerry and enable Always-on VPN. Use TUN mode.")
+            Spacer(Modifier.height(10.dp))
+            ActionButton("Open VPN settings", Modifier.fillMaxWidth()) {
+                runCatching { context.startActivity(Intent(AndroidSettings.ACTION_VPN_SETTINGS)) }
+                    .onFailure { onMessage("Open VPN settings") }
+            }
+            PeerControls(state, onMessage)
             WidgetButton(onMessage)
             ToggleRow(t("pinned_notif"), t("pinned_notif_desc"), s.pinnedNotification) { v ->
                 s.updatePinnedNotification(v)
@@ -216,6 +264,13 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(8.dp))
             Hairline()
+            PermissionRow("App battery usage", "Open Battery in Android app info for the system estimate.", t("open")) {
+                runCatching {
+                    context.startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:${context.packageName}")))
+                }.onFailure { onMessage("Device unavailable") }
+            }
+            Hairline()
             PermissionRow(t("battery"), t("battery_desc"), t("allow")) {
                 val pm = context.getSystemService(PowerManager::class.java)
                 if (!pm.isIgnoringBatteryOptimizations(context.packageName)) {
@@ -239,6 +294,8 @@ fun SettingsScreen(
                     context.startActivity(Intent(AndroidSettings.ACTION_SETTINGS))
                 }
             }
+            Hairline()
+            LinkRow("Replay guide", showDivider = false, onClick = onGuide)
         }
         val access = when (s.proxyAddress(s.mode)) {
             null -> "TUN · Proxy off"
@@ -271,7 +328,7 @@ fun SettingsScreen(
                     applyProxyChange { s.updateProxyAccess(true, it, s.localLan) }
                 }
             }
-            ToggleRow("Share in Local proxy mode", "Allow LAN access when Local proxy is selected on Home.", s.localLan) {
+            if (!s.vpnBridge && !s.wifiProxy) ToggleRow("Share in Local proxy mode", "Allow LAN access when Local proxy is selected on Home.", s.localLan) {
                 applyProxyChange { s.updateProxyAccess(s.tunProxy, s.tunLan, it) }
             }
             Spacer(Modifier.height(14.dp))
@@ -293,7 +350,12 @@ fun SettingsScreen(
             Text(t("port_desc"), color = p.muted, fontSize = 13.sp, lineHeight = 19.sp)
             if (s.proxyAddress(s.mode) == "0.0.0.0") LanButton(state, onMessage)
         }
-        filter.SettingsGroup(Icons.Outlined.Dns, "DNS & network", "DNS ${s.dnsServer} · IPv6 ${if (s.ipv6) "on" else "off"}") {
+        val dnsLabel = when {
+            s.vpnDoq -> "AdGuard · DoQ"
+            s.vpnDoh -> "${s.dnsServer} · DoH"
+            else -> s.dnsServer
+        }
+        filter.SettingsGroup(Icons.Outlined.Dns, "DNS & network", "DNS $dnsLabel · IPv6 ${if (s.ipv6) "on" else "off"}") {
             SettingTitle(t("dns_server"), style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
             Spacer(Modifier.height(3.dp))
             Text(t("dns_desc"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
@@ -312,6 +374,12 @@ fun SettingsScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
+            ToggleRow("Refresh map origin", "Check your public IP directly with Cloudflare while connected. Disabled with Kill Switch or Ultra Low Usage.", s.originCheck) { s.updateOriginCheck(it) }
+            ToggleRow("DNS over QUIC via AdGuard DNS", "Uses AdGuard DNS through your tunnel instead of the selected resolver. Requires UDP support.", s.vpnDoq) { s.updateVpnDoq(it) }
+            ToggleRow("DNS over HTTPS", "For tunnel DNS only. Each resolver must support HTTPS at its IP on /dns-query. Reconnect after changing this.", s.vpnDoh) { s.updateVpnDoh(it) }
+            ToggleRow("Prioritize UDP traffic","Gaming enables local UDP priority on compatible transports. Reconnect to apply.",s.udpPriority) {
+                s.updateUdpPriority(it)
+            }
             ToggleRow(t("block_quic"), t("block_quic_desc"), s.blockQuic) { s.updateBlockQuic(it) }
             ToggleRow(t("ipv6"), t("ipv6_desc"), s.ipv6) { s.updateIpv6(it) }
             Spacer(Modifier.height(13.dp))
@@ -356,8 +424,27 @@ fun SettingsScreen(
         }
         filter.SettingsGroup(Icons.Outlined.Lock, "Backups & security",
             if (s.encryptServers) "Saved servers are encrypted" else "Saved servers are unencrypted") {
+            ToggleRow("Lock settings", "Use your device PIN, screen lock or biometrics before opening Settings.", guard) { value ->
+                confirmSettings {
+                    verified = true
+                    guard = value
+                    protection.edit().putBoolean("lockSettings", value).apply()
+                }
+            }
             ToggleRow("App lock", "Ask for your fingerprint, face or screen lock when you open KadooBerry.",
                 s.appLock, onChange = onAppLock)
+            if (s.encryptServers) {
+                val hardware by produceState<Boolean?>(null) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        ir.kasra.kasrang.data.Store(context).hardwareBacked()
+                    }
+                }
+                Hint(when (hardware) {
+                    true -> "Hardware-backed Android Keystore"
+                    false -> "Software-backed Android Keystore"
+                    null -> "Key protection level unavailable"
+                })
+            }
             ToggleRow(t("encrypt"), t("encrypt_desc"), s.encryptServers) { v ->
                 s.updateEncryptServers(v)
                 scope.launch {
@@ -371,6 +458,7 @@ fun SettingsScreen(
                 }
             }
             BackupControls(state, onMessage)
+        }
         }
     }
 }
@@ -398,7 +486,7 @@ private fun SettingsFilter.SettingsGroup(icon: ImageVector, title: String, summa
     val open = selected == title
     if (!open && (selected != null || !matches(title, summary))) return
     val angle by animateFloatAsState(if (open) 180f else 0f, label = "Group indicator")
-    Card(contentPadding = 0.dp) {
+    Column(Modifier.fillMaxWidth().background(p.card)) {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button) { select(if (open) null else title) }
                 .semantics { stateDescription = Language.tr(if (open) "Expanded" else "Collapsed") }

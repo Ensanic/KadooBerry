@@ -27,15 +27,26 @@ import androidx.compose.ui.unit.dp
 import ir.kasra.kasrang.core.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.SystemClock
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.*
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 
 /** Kept outside the screen, so changing tabs does not ask again. */
 internal object Address {
     var home by mutableStateOf<Place?>(null)
     var exit by mutableStateOf<Place?>(null)
     var revealed by mutableStateOf(false)
-    var key: Any? = null
+    var key by mutableStateOf<Any?>(null)
+    var refresh by mutableIntStateOf(0)
+    var checkedAt = 0L
+    var homeAt = 0L
+    var homeNetwork: Network? = null
     var found by mutableStateOf<PublicIp?>(null)
     var status by mutableStateOf("Checking…")
 }
@@ -49,52 +60,123 @@ internal fun countryNames(): Map<String, String> {
     return names
 }
 
-/** The address others see. Looked up once for each connection, never in Ultra Low Usage. */
+/** Follow the default route, including another VPN. KadooBerry is excluded
+ * from its own VpnService, so the default network changes on VPN handoff. */
 @Composable
-internal fun AddressCard(state: AppState, visible: Boolean = true) {
+private fun currentNetwork(): Network? {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val manager = remember(context) { context.getSystemService(ConnectivityManager::class.java) }
+    var network by remember { mutableStateOf(manager.activeNetwork) }
+    DisposableEffect(manager, owner) {
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(next: Network) { network = next }
+            override fun onLost(lost: Network) { if (network == lost) network = null }
+        }
+        val registered = runCatching { manager.registerDefaultNetworkCallback(callback, handler) }.isSuccess
+        onDispose { if (registered) runCatching { manager.unregisterNetworkCallback(callback) } }
+    }
+    LifecycleResumeEffect(manager) {
+        network = manager.activeNetwork
+        onPauseOrDispose { }
+    }
+    return network
+}
+
+private data class AddressKey(val network: Network?, val phase: Phase, val since: Long, val id: String?,
+                              val low: Boolean, val origin: Boolean)
+
+@Composable
+internal fun WatchAddress(state: AppState, onHome: Boolean) {
     val assets = LocalContext.current.assets
+    val active by rememberUpdatedState(onHome)
+    val session = ConnectionController.session
+    val connected = session.phase == Phase.Connected
+    val low = state.settings.ultraLowUsage || ir.kasra.kasrang.core.LocalDiagnostics.savingData
+
+    val again = Address.refresh
+    var answered by remember { mutableIntStateOf(again) }
+
+    val network = currentNetwork()
+    val owner = LocalLifecycleOwner.current
+    val origin = state.settings.originCheck && !state.settings.killSwitch && !low
+    val key = AddressKey(network, session.phase, if (connected) session.since else 0L, session.server?.id.takeIf { connected }, low, origin)
+
+    LaunchedEffect(key, again, owner) {
+        var manual = again != answered
+        answered = again
+        if (key != Address.key || manual) {
+            Address.revealed = false
+            Address.found = null
+            Address.exit = null
+            Address.key = null
+        }
+        if (network != Address.homeNetwork || low || (connected && !origin &&
+            SystemClock.elapsedRealtime() - Address.homeAt > 300_000)) Address.home = null
+        if (session.busy || session.wanted && !connected || network == null || low && !manual) {
+            Address.status = if (low) "Not checked" else "Not connected"
+            return@LaunchedEffect
+        }
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (isActive) {
+                // Let an active lookup complete across tab changes. Never start a poll off Home.
+                snapshotFlow { active }.first { it }
+                val now = SystemClock.elapsedRealtime()
+                val ttl = if (Address.found == null) 45_000L else 300_000L
+                if (!manual && key == Address.key && now - Address.checkedAt < ttl) {
+                    delay(ttl - (now - Address.checkedAt))
+                    continue
+                }
+                val askOrigin = connected && origin &&
+                    (manual || Address.home == null || now - Address.homeAt >= 300_000)
+                manual = false
+                Address.status = "Checking…"
+                if (askOrigin) launch {
+                    for (attempt in 0..1) {
+                        if (attempt > 0) delay(2200)
+                        val ip = Leak.quickIp(this, null, originOnly = true) ?: continue
+                        val place = withContext(Dispatchers.IO) { lookupPlace(assets, ip) } ?: continue
+                        Address.homeNetwork = network
+                        Address.homeAt = SystemClock.elapsedRealtime()
+                        Address.home = place
+                        break
+                    }
+                }
+                val tunnel = CoreManager.tunnel
+                val result = if (connected && tunnel == null) null else Leak.quickIp(this, tunnel.takeIf { connected })
+                val place = result?.let { withContext(Dispatchers.IO) { lookupPlace(assets, it) } }
+                if (connected) Address.exit = place else {
+                    Address.homeNetwork = network
+                    Address.homeAt = SystemClock.elapsedRealtime()
+                    Address.home = place
+                }
+                if (Address.found?.text != result?.text) Address.revealed = false
+                Address.found = result?.copy(country = place?.code ?: result.country)
+                Address.status = "Unavailable"
+                Address.key = key
+                Address.checkedAt = SystemClock.elapsedRealtime()
+                if (low) break
+                delay(if (result == null) 45_000 else 300_000)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AddressCard(visible: Boolean = true) {
     val p = LocalPalette.current
     val session = ConnectionController.session
     val connected = session.phase == Phase.Connected
-    val low = state.settings.ultraLowUsage
     val names = countryNames()
-    var again by remember { mutableIntStateOf(0) }
-    var answered by remember { mutableIntStateOf(0) }
     var testing by remember { mutableStateOf(false) }
-    val key = if (connected) session.since else "regular"
     if (testing) LeakDialog(names) { testing = false }
-    LaunchedEffect(key, session.busy, session.wanted, again, low) {
-        val asked = again != answered
-        answered = again
-        if (session.busy || (key == Address.key && !asked && connected == session.wanted)) return@LaunchedEffect
-        Address.key = null
-        Address.found = null
-        Address.revealed = false
-        if (connected) Address.exit = null else if (session.phase == Phase.Idle) {
-            Address.home = null
-            Address.exit = null
-        }
-        if (low && !asked) {
-            Address.status = "Not checked"
-            return@LaunchedEffect
-        }
-        if (session.wanted && !connected) {
-            // The regular address would only be confusing here, and Kill Switch may be holding traffic back.
-            Address.status = "Not connected"
-            return@LaunchedEffect
-        }
-        Address.status = "Checking…"
-        val tunnel = CoreManager.tunnel
-        val found = if (connected && tunnel == null) null else Leak.publicIp(tunnel.takeIf { connected })
-        val place = found?.let { withContext(Dispatchers.IO) { lookupPlace(assets, it) } }
-        if (connected) Address.exit = place else Address.home = place
-        Address.found = found?.copy(country = place?.code ?: found.country)
-        Address.status = "Unavailable"
-        if (found != null) Address.key = key
+    val found = Address.found.takeIf {
+        val key = Address.key as? AddressKey
+        key?.phase == session.phase && !session.busy && (!connected || key.since == session.since && key.id == session.server?.id)
     }
-    val found = Address.found.takeIf { key == Address.key && !session.busy }
     var revealed by Address::revealed
-    LifecycleResumeEffect(key) {
+    LifecycleResumeEffect(Address.key) {
         onPauseOrDispose { revealed = false }
     }
     if (!visible) return
@@ -129,11 +211,61 @@ internal fun AddressCard(state: AppState, visible: Boolean = true) {
                     tint = p.muted,
                 ) { revealed = !revealed }
             }
-            ToolbarButton(Icons.Rounded.Refresh, "Look up IP address", tint = p.muted) { again++ }
+            ToolbarButton(Icons.Rounded.Refresh, "Look up IP address", tint = p.muted) { Address.refresh++ }
         }
         if (connected) {
             Spacer(Modifier.height(10.dp))
             ActionButton("Leak test", Modifier.fillMaxWidth().padding(end = 8.dp), Icons.Outlined.Shield) { testing = true }
+        }
+    }
+}
+
+@Composable
+internal fun PathDialog(close: () -> Unit) {
+    val session = ConnectionController.session
+    ToolDialog("Connection test", close) {
+        Hint("Measures tunnel setup, certificate verification and the first HTTP response from Cloudflare.")
+        var results by remember(session.since) { mutableStateOf(emptyList<Long?>()) }
+        var busy by remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        results.forEachIndexed { index, value ->
+            Hint(listOf("TCP + CONNECT", "TLS", "HTTP")[index] + " · " +
+                (value?.let { "$it ms" } ?: Language.tr("Failed")), translate = false)
+        }
+        ActionButton(if (busy) "Testing…" else "Start test", enabled = !busy, primary = true) {
+            busy = true
+            scope.launch {
+                try {
+                    results = withContext(Dispatchers.IO) { CoreManager.tunnel?.pathTest() ?: listOf(null) }
+                } finally { busy = false }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SpeedDialog(close: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var result by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    ToolDialog("Speed test", close) {
+        Hint("Uses about 5 MB through the current tunnel. Measures a 4 MB download and a 1 MB upload to Cloudflare, including connection time.")
+        if (result.isNotEmpty()) Hint(result)
+        ActionButton(if (busy) "Testing…" else "Start test", enabled = !busy, primary = true) {
+            busy = true
+            result = "Testing…"
+            scope.launch {
+                try {
+                    val tunnel = requireNotNull(CoreManager.tunnel)
+                    val down = withContext(Dispatchers.IO) { tunnel.speedSample(false) }
+                    result = "↓ %.1f Mbps".format(java.util.Locale.US,down)
+                    check(tunnel === CoreManager.tunnel)
+                    val up = withContext(Dispatchers.IO) { tunnel.speedSample(true) }
+                    result += "    ↑ %.1f Mbps".format(java.util.Locale.US,up)
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { result = "Speed test failed" }
+                finally { busy = false }
+            }
         }
     }
 }
@@ -159,13 +291,18 @@ internal fun LeakResult(title: String, webrtc: Boolean, verdict: Verdict, seen: 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), color = p.text, style = KasraTypography.titleMedium)
             when {
-                verdict == Verdict.SAFE || (webrtc && verdict == Verdict.UNKNOWN) -> RuleLabel("No leak found", p.success)
+                verdict == Verdict.SAFE -> RuleLabel("No leak found", p.success)
                 verdict == Verdict.LEAK -> RuleLabel("Leak found", p.danger)
                 verdict == Verdict.CHECK -> RuleLabel("Worth a look", p.warning)
                 else -> RuleLabel("No answer", p.warning)
             }
         }
+        if (verdict == Verdict.UNKNOWN) { Hint("Test unavailable"); return@Column }
         Hint(advice(webrtc, verdict))
+        var reveal by remember(seen) { mutableStateOf(false) }
+        LifecycleResumeEffect(seen) { onPauseOrDispose { reveal = false } }
+        if (seen.isNotEmpty()) ActionButton(if (reveal) "Hide IP address" else "Show IP address") { reveal = !reveal }
+        if (!reveal) return@Column
         for (item in seen) Column {
             Text(item.ip, color = tint(item.verdict), style = KasraTypography.bodyMedium, fontFamily = JetBrainsMono)
             val place = listOfNotNull(item.country?.let { Language.country(it, names[it] ?: it) }, item.network.ifEmpty { null }).joinToString(" · ")
@@ -175,7 +312,7 @@ internal fun LeakResult(title: String, webrtc: Boolean, verdict: Verdict, seen: 
 }
 
 @Composable
-private fun LeakDialog(names: Map<String, String>, close: () -> Unit) {
+internal fun LeakDialog(names: Map<String, String>, close: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -200,19 +337,22 @@ private fun LeakDialog(names: Map<String, String>, close: () -> Unit) {
         ) {
             val tunnel = CoreManager.tunnel
             if (tunnel == null) error = "Connect to a server first." else {
-                running = true; error = null; link = null
+                running = true; error = null; link = null; report = null
                 scope.launch {
                     try {
-                        report = Leak.test(context.assets, tunnel) { url ->
+                        val checked = Leak.test(context.assets, tunnel) { url ->
                             withContext(Dispatchers.Main) {
                                 link = url
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                             }
                         }
+                        if (CoreManager.tunnel !== tunnel || (checked.dns == Verdict.UNKNOWN && checked.webrtc == Verdict.UNKNOWN))
+                            error = "Test unavailable"
+                        else report = checked
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        error = e.message ?: "The test failed. Try again."
+                        error = "Test unavailable"
                     } finally { running = false }
                 }
             }

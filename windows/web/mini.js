@@ -4,8 +4,10 @@ const invoke=window.__TAURI__.core.invoke;
 let busy=false, catalog=[], lastName, atlas;
 function miniPrivacy(){
   const enabled=localStorage.getItem("privacy")==="1";
-  $("name").hidden=enabled;
-  $("mini-map").hidden=enabled;
+  $("name").hidden=enabled||localStorage.getItem("hideMiniName")==="1";
+  $("mini-map").hidden=enabled||localStorage.getItem("hideMiniMap")==="1";
+  if(localStorage.getItem("trafficFirst")==="1")$("mini-map").before($("traffic"));
+  else $("name").after($("traffic"));
   document.body.classList.toggle("private",enabled);
 }
 miniPrivacy();

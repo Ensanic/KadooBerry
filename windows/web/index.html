@@ -14,6 +14,8 @@
   <script defer src="globe.js"></script>
   <script defer src="world.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="chain.js"></script>
+  <script defer src="guard.js"></script>
   <script defer src="workspace.js"></script>
   <script defer src="help.js"></script>
 </head>
@@ -41,11 +43,11 @@
       <button data-go="servers"><i data-icon="servers"></i>Servers</button>
       <button data-go="split"><i data-icon="route"></i>Split tunneling</button>
       <button data-go="resolver"><i data-icon="globe"></i>DNS</button>
+      <button data-go="tests"><i data-icon="shield"></i>Tests</button>
       <button data-go="settings"><i data-icon="settings"></i>Settings</button>
     </nav>
     <div class="bottom">
       <button id="privacy" aria-pressed="false"><i data-icon="eyeOff"></i>Privacy mode</button>
-      <button id="commands" class="secondary"><i data-icon="search"></i>Ctrl K</button>
       <button data-go="log"><i data-icon="log"></i>Activity</button>
       <div class="statusline"><span class="dot"></span><span id="side-status">Disconnected</span></div>
     </div>
@@ -55,14 +57,21 @@
       <header>
         <h1 id="page-title">Home</h1>
         <div class="tools" id="header-actions">
-          <button id="customize" class="bare" aria-label="Customize home" title="Customize home"><i data-icon="settings"></i></button>
+          <button id="customize" class="bare" aria-label="Customize home" title="Customize home"><i data-icon="tune"></i></button>
           <button id="mini" class="bare" title="Floating dashboard" aria-label="Floating dashboard"><i data-icon="mini"></i></button>
           <button id="profiles" class="secondary"><i data-icon="profiles"></i>Profiles</button>
           <button data-import class="secondary"><i data-icon="plus"></i>Import</button>
         </div>
       </header>
+      <p role="alert" id="firewall-warning" hidden>Could not verify Kill Switch rules. Traffic may be exposed.</p>
+      <button class="secondary" id="chain-status" hidden></button>
+      <div id="guide" class="between" hidden></div>
+      <div id="layout-preview" class="tools" hidden></div>
       <div id="update-notice" class="between" hidden>
-        <span role="status" id="update-label" class="grow"></span>
+        <div class="grow"><span role="status" id="update-label"></span>
+          <progress id="update-bar" hidden></progress>
+          <span id="update-stats" dir="ltr" translate="no" hidden></span>
+        </div>
         <button id="install-update" class="primary">Update</button>
         <button id="dismiss-update" class="bare" aria-label="Dismiss this version" title="Dismiss this version"><i data-icon="close"></i></button>
       </div>
@@ -73,7 +82,7 @@
       </div>
       <section id="home">
         <div class="scene">
-          <div class="map">
+          <div id="route-map" class="map">
             <button id="projection" class="secondary" aria-pressed="false">3D</button>
             <canvas id="world" role="button" aria-label="Zoom route"></canvas>
             <div class="places"><span id="from"></span><span aria-hidden="true">→</span><span id="to"></span></div>
@@ -92,14 +101,14 @@
         <div class="metrics" id="readings">
           <div class="metric"><span class="medal"><i data-icon="clock"></i></span><div><span>Session time</span><strong id="elapsed">00:00:00</strong></div></div>
           <div class="metric"><span class="medal"><i data-icon="signal"></i></span><div class="grow"><span id="latency-label">TCP latency</span><strong id="latency">— ms</strong></div><button class="bare" id="test-one" title="Test latency" aria-label="Test latency"><i data-icon="refresh"></i></button></div>
-          <div class="metric address">
+        </div>
+        <div id="home-address" class="metric address">
             <span class="medal" id="ip-flag"><i data-icon="globe"></i></span>
             <div class="grow"><span id="ip-label">IP address</span><strong id="ip" aria-live="polite">—</strong></div>
             <span class="pill" id="ip-country"></span>
             <button class="bare" id="ip-visibility" title="Show IP address" aria-label="Show IP address" aria-pressed="false"><i data-icon="eye"></i></button>
             <button class="bare" id="ip-refresh" title="Look up IP address" aria-label="Look up IP address"><i data-icon="refresh"></i></button>
             <button class="secondary" id="leak-test"><i data-icon="shield"></i>Leak test</button>
-          </div>
         </div>
         <section id="meter" class="panel" hidden>
           <div class="between"><div class="rates">
@@ -114,38 +123,59 @@
           <div class="between chart-info"><span id="totals"></span><span id="peaks"></span></div>
         </section>
         <button class="wide" id="home-budget" hidden></button>
-        <div id="connection-card"><div class="pair">
-          <div>
+        <div id="connection-card">
             <h3>Server</h3>
             <button id="current" class="row wide">
               <span class="badge"><i data-icon="globe"></i></span>
               <span class="grow"><b id="server-name"></b><small id="server-info"></small></span><i data-icon="arrow"></i>
             </button>
           </div>
-          <div>
+        <div id="mode-card">
             <h3>Connection mode</h3>
             <div class="segments" id="modes">
               <button data-mode="tun"><i data-icon="shield"></i>TUN</button>
               <button data-mode="proxy"><i data-icon="router"></i>Local proxy</button>
+              <button data-mode="system"><i data-icon="settings"></i>System proxy</button>
+              <button data-mode="bridge"><i data-icon="route"></i>VPN bridge</button>
             </div>
-          </div>
-        </div>
-        <div class="between"><p class="note" id="mode-help"></p><button id="lan" class="plain">LAN details</button></div></div>
+        <div class="between"><p class="note" id="mode-help"></p><button id="lan" class="plain">LAN details</button></div>
+        <div id="bridge-details" hidden>
+          <p class="note">Connect here first. In a compatible VPN client, choose a manual proxy below. Exclude KadooBerry and Xray from that VPN to prevent routing loops. Other apps keep their usual route.</p>
+          <div class="tools"><button class="secondary" id="bridge-socks"></button><button class="secondary" id="bridge-http"></button></div>
+        </div></div>
+        <div id="home-tools" class="tools"></div>
       </section>
 
       <section id="servers" hidden>
         <div class="tools">
           <label class="search"><i data-icon="search"></i><input type="search" id="server-search" placeholder="Search servers" aria-label="Search servers"></label>
           <button class="secondary" id="test-all"><i data-icon="signal"></i>Test all</button>
+          <button class="primary" id="fastest"><i data-icon="bolt"></i>Find fastest</button>
+          <details class="menu" id="server-menu">
+            <summary class="secondary" title="More actions" aria-label="More actions"><i data-icon="more"></i></summary>
+            <div>
+              <button id="first-reply"><i data-icon="play"></i>Connect to first reply</button>
+              <button id="chain-open"><i data-icon="route"></i>Chain Tunnel</button>
+              <button id="cleanup" aria-pressed="false"><i data-icon="trash"></i>Clean up failed servers</button>
+            </div>
+          </details>
         </div>
         <div class="tools filters">
-          <select id="group-filter" aria-label="Server group"></select>
           <button class="secondary" id="favorites"><i data-icon="star"></i>Favorites</button>
           <button class="secondary" id="sort-ping" aria-pressed="false"><i data-icon="signal"></i>Sort by ping</button>
-          <button class="secondary" id="fastest"><i data-icon="bolt"></i>Find fastest</button>
+          <select id="group-filter" aria-label="Server group"></select>
+          <select id="country-filter" aria-label="Country"></select>
+          <select id="protocol-filter" aria-label="Protocol"></select>
+          <select id="tag-filter" aria-label="All tags" hidden></select>
+          <button class="secondary" id="stream-country" hidden><i data-icon="play"></i>Stream in country</button>
           <button class="bare" id="feed-history" title="Subscription history" aria-label="Subscription history" hidden><i data-icon="clock"></i></button>
           <button class="bare" id="refresh-feed" title="Refresh subscription" aria-label="Refresh subscription" hidden><i data-icon="refresh"></i></button>
           <button class="bare remove" id="remove-feed" title="Delete subscription" aria-label="Delete subscription" hidden><i data-icon="trash"></i></button>
+        </div>
+        <div id="batch-progress" class="tools" hidden>
+          <progress id="batch-bar" aria-label="Testing servers"></progress>
+          <span id="batch-count"></span>
+          <button id="cancel-batch" class="secondary">Stop</button>
         </div>
         <div id="feeds" class="feeds" hidden></div>
         <p id="server-count" class="note"></p>
@@ -188,7 +218,10 @@
             <label class="tools switch"><input type="checkbox" id="domains-enabled" aria-label="Enable domain routing"></label>
           </div>
           <div id="domains-body">
-            <label class="tools switch"><input id="block-ads" type="checkbox">Block ads and trackers</label>
+            <div class="panel lines">
+              <label class="tools switch"><input id="block-ads" type="checkbox">Block ads and trackers</label>
+              <button type="button" class="link-row" id="services">Service rules</button>
+            </div>
             <form id="domain-form" class="tools">
               <input id="domain" placeholder="example.com" aria-label="Domain" required>
               <select id="domain-action" aria-label="Rule"><option value="direct">Direct</option><option value="blocked">Block</option></select>
@@ -248,6 +281,21 @@
         <p class="note">On its own, a DNS changes only name lookups. Your IP address stays the same and traffic is not encrypted. It stops when KadooBerry closes.</p>
       </section>
 
+      <section id="tests" hidden>
+        <p id="test-access" class="hint"></p>
+        <div class="panel lines">
+          <button id="tests-leak" class="test-row"><span class="medal"><i data-icon="shield"></i></span><span class="grow"><b>Leak test</b><small>Compare browser DNS and WebRTC with your tunnel.</small></span><i data-icon="arrow"></i></button>
+          <button id="path-test" class="test-row"><span class="medal"><i data-icon="route"></i></span><span class="grow"><b>Connection test</b><small>Time the tunnel, certificate check and first response.</small></span><i data-icon="arrow"></i></button>
+          <button id="speed-test" class="test-row"><span class="medal"><i data-icon="bolt"></i></span><span class="grow"><b>Speed test</b><small>Uses about 5 MB through the current tunnel.</small></span><i data-icon="arrow"></i></button>
+          <button id="network-probe" class="test-row" hidden><span class="medal"><i data-icon="signal"></i></span><span class="grow"><b>Network path</b><small>Packet loss, route and MTU outside the VPN.</small></span><i data-icon="arrow"></i></button>
+        </div>
+        <div class="panel">
+          <h3>IP &amp; connection quality</h3>
+          <p class="note">Three checks via Cloudflare or Amazon measure IP stability and response time. Access checks only test the selected website.</p>
+          <div class="tools"><button class="primary" data-check="quality">Check quality</button><button class="secondary" data-check="YouTube">YouTube</button><button class="secondary" data-check="Telegram">Telegram</button><button class="secondary" data-check="X">X</button><button class="secondary" data-check="Instagram">Instagram</button></div>
+          <div id="quality-result" class="stack" role="status" aria-live="polite"></div>
+        </div>
+      </section>
       <section id="settings" hidden>
         <input id="find-settings" type="search" class="wide" placeholder="Search settings" aria-label="Search settings">
         <div class="panel appearance">
@@ -258,7 +306,19 @@
             <div class="segments tabs"><button data-language="system"><i data-icon="monitor"></i>System</button><button data-language="en" translate="no" lang="en">English</button><button data-language="fa" translate="no" lang="fa">فارسی</button></div>
           </div>
         </div>
-        <details class="panel preference">
+        <div class="panel groups">
+        <details class="preference">
+          <summary>
+            <i data-icon="eye"></i>
+            <span><strong>Display &amp; accessibility</strong><small>Color, text size, contrast and motion</small></span>
+          </summary>
+          <div class="preference-body">
+            <button type="button" class="link-row" id="style-options">Color &amp; text size</button>
+            <label class="tools switch"><input id="contrast-mode" type="checkbox">High contrast</label>
+            <label class="tools switch"><input id="reduce-motion" type="checkbox">Reduce motion</label>
+          </div>
+        </details>
+        <details class="preference">
           <summary>
             <i data-icon="power"></i>
             <span><strong>Start &amp; stop</strong><small><span id="session-summary"></span></small></span>
@@ -266,12 +326,16 @@
           <div class="preference-body">
             <label class="tools switch"><input type="checkbox" id="autoConnect">Connect when KadooBerry opens</label>
           <label class="tools switch"><input type="checkbox" id="login">Open at sign-in</label>
+          <label class="tools switch"><input type="checkbox" id="trayServers">Quick server selection in the tray</label>
+          <label class="tools switch" id="hotkey-row"><input type="checkbox" id="hotkeys">Global shortcuts</label>
+          <p class="note" id="hotkey-note">Ctrl + Alt + F9 connects, F10 disconnects and F11 picks the next server.</p>
           <label class="tools switch"><input type="checkbox" id="tray">Keep running in the tray when closed</label>
           <div class="tools"><label for="timer">Disconnect timer</label><select id="timer"><option value="0">Off</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option></select></div>
           <p class="note">The timer resets when you connect or resume. Traffic may go directly when it ends.</p>
+          <button type="button" class="link-row" id="schedule">Connection schedule</button>
           </div>
         </details>
-        <details class="panel preference">
+        <details class="preference">
           <summary>
             <i data-icon="shield"></i>
             <span><strong>Connection protection</strong><small><span id="protection-summary"></span></small></span>
@@ -283,7 +347,7 @@
             <p class="note">Checks that the server still answers and connects again if it stops. Ultra Low Usage pauses the checks.</p>
           </div>
         </details>
-        <details class="panel preference">
+        <details class="preference">
           <summary>
             <i data-icon="refresh"></i>
             <span><strong>Data &amp; automation</strong><small><span id="data-summary"></span></small></span>
@@ -297,7 +361,7 @@
           </div>
           </div>
         </details>
-        <details class="panel preference">
+        <details class="preference">
           <summary>
             <i data-icon="router"></i>
             <span><strong>Proxy access</strong><small><span id="proxy-summary"></span></small></span>
@@ -315,7 +379,7 @@
             </form>
           </div>
         </details>
-        <details class="panel preference">
+        <details class="preference">
           <summary>
             <i data-icon="globe"></i>
             <span><strong>Network &amp; latency</strong><small><span id="dns-summary"></span></small></span>
@@ -323,27 +387,53 @@
           <div class="preference-body">
             <form id="port-form">
             <div class="tools"><label for="dns">DNS server inside the VPN</label><input id="dns" required></div>
-            <div class="tools"><label for="method">Latency test</label><select id="method"><option value="tcp">TCP connection</option><option value="url">URL through server</option></select></div>
-            <div class="tools"><label for="url">Test URL</label><input id="url" type="url" required></div>
+            <label class="tools switch"><input type="checkbox" id="vpnDoh">DNS over HTTPS</label>
+            <p class="note">For tunnel DNS only. Each resolver must support HTTPS at its IP on /dns-query. Reconnect after changing this.</p>
+            <label class="tools switch"><input type="checkbox" id="vpnDoq">DNS over QUIC via AdGuard DNS</label>
+            <p class="note">Uses AdGuard DNS through your tunnel instead of the selected resolver. Requires UDP support.</p>
             <label class="tools switch"><input type="checkbox" id="ipv6">Enable IPv6</label>
             <label class="tools switch"><input type="checkbox" id="blockQuic">Block QUIC on UDP port 443</label>
-            <div class="tools"><label for="logLevel">Log level</label><select id="logLevel"><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option><option value="debug">Debug</option></select></div>
-            <p class="note">How much Xray writes to the activity log. Info and Debug can include the addresses you visit.</p>
+            <label id="udp-priority-row" class="tools switch"><input type="checkbox" id="udpPriority">Prioritize UDP traffic</label>
+            <p id="udp-priority-note" class="note">Gaming enables temporary UDP priority. Windows requires administrator access. Networks may ignore priority markings.</p>
+            <div class="tools"><label for="method">Latency test</label><select id="method"><option value="tcp">TCP connection</option><option value="url">URL through server</option></select></div>
+            <div class="tools"><label for="url">Test URL</label><input id="url" type="url" required></div>
             <button class="primary" id="save-port">Save</button>
           </form>
+            <label class="tools switch"><input type="checkbox" id="origin-check">Refresh map origin</label>
+            <p class="note">Check your public IP directly with Cloudflare while connected. Disabled with Kill Switch or Ultra Low Usage.</p>
           </div>
         </details>
-        <details class="panel preference">
+        <details class="preference">
+          <summary>
+            <i data-icon="eyeOff"></i>
+            <span><strong>Privacy &amp; activity</strong><small>History, PIN and diagnostics</small></span>
+          </summary>
+          <div class="preference-body">
+            <label class="tools switch"><input type="checkbox" id="noHistory">Pause activity history</label>
+            <p class="note">Clear the local log, timeline and server tests. Data budgets continue to work.</p>
+            <label class="tools switch"><input id="hourly-clear" type="checkbox">Clear activity hourly</label>
+            <label class="tools switch"><input id="dns-warning" type="checkbox">DNS change warning</label>
+            <p class="note">Warn when the configured tunnel resolver changes, including after a restore.</p>
+            <div class="tools"><label for="logLevel">Log level</label><select id="logLevel"><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option><option value="debug">Debug</option></select></div>
+            <p class="note">How much Xray writes to the activity log. Info and Debug can include the addresses you visit.</p>
+            <button type="button" class="link-row" id="settings-pin">Settings PIN</button>
+            <button type="button" class="link-row" id="local-control">Browser &amp; local control</button>
+            <button type="button" class="link-row" id="report">Data &amp; diagnostics</button>
+          </div>
+        </details>
+        <details class="preference">
           <summary>
             <i data-icon="shield"></i>
             <span><strong>Encrypted backup</strong><small>Transfer your setup between devices</small></span>
           </summary>
           <div class="preference-body">
             <p>Move servers, subscriptions, routing rules, profiles and budgets between Android, Windows and Linux. Restoring a backup turns off TUN proxy and LAN sharing.</p>
-          <div class="tools"><button id="backup" class="secondary">Save backup</button><button id="restore" class="plain">Restore from file</button></div>
+          <div class="tools"><button id="backup" class="primary">Save backup</button><button id="restore" class="secondary">Restore from file</button></div>
+          <button type="button" class="link-row" id="webdav">Encrypted cloud backup</button>
+          <div class="tools"><span id="sync-state" role="status"></span><button type="button" id="stop-sync" class="plain" hidden>Stop sync</button></div>
           </div>
         </details>
-        <details class="panel preference" id="presence">
+        <details class="preference" id="presence">
           <summary><i data-icon="signal"></i><span><strong>Discord Rich Presence</strong><small id="rpc-status">Off</small></span></summary>
           <div class="preference-body">
             <label class="tools switch"><input type="checkbox" data-rpc="enabled"><strong>Share my connection on Discord</strong></label>
@@ -374,6 +464,7 @@
             <p class="note">Country comes from the server label. Latency appears after a successful test. Ultra Low Usage hides latency and traffic.</p>
           </div>
         </details>
+        </div>
         <div class="panel about">
           <svg class="logo" viewBox="0 0 64 64" width="44" height="44" fill="none" aria-hidden="true">
             <rect class="logo-bg" x="2" y="2" width="60" height="60" rx="14" fill="#10101B"/>
@@ -389,12 +480,18 @@
             </g>
           </svg>
           <div>
-            <h3>KadooBerry Desktop <span id="app-version"></span></h3>
+            <h3>KadooBerry Desktop <span id="app-version" dir="ltr"></span></h3>
             <p>Profiles are encrypted on this device. KadooBerry uses a local Xray executable and is licensed under GPL v3 or later.</p>
-            <p class="note">Approximate cities by DB-IP.com (CC BY 4.0), December 2026. Country boundaries by Natural Earth.</p>
-            <p class="note">IP geolocation by DB-IP.com, CC BY 4.0. December 2026 data converted to CIDR ranges. Flags by Twemoji contributors, CC BY 4.0.</p>
-            <p class="note" id="core-version" hidden></p>
-            <button class="secondary" id="updates">Check for updates</button>
+            <div class="tools"><button class="primary" id="updates">Check for updates</button><button class="secondary" id="beta-updates">Check beta separately</button><button class="plain" id="replay-guide">Replay guide</button></div>
+            <label class="tools switch"><input type="checkbox" id="background-download">Download stable updates in the background</label>
+            <p class="note">Verify downloads automatically. Installation still requires your approval. Paused in Ultra Low Usage.</p>
+            <label class="tools switch" hidden id="quiet-setup-row"><input type="checkbox" id="quiet-setup">Skip the setup wizard after I click Update (stable only)</label>
+            <p class="developers"><span>Developers</span> <bdi>Kasra Borjloo</bdi> <bdi class="ensanic"><img src="ensanic.svg" alt="" width="20" height="20">ENSANIC</bdi></p>
+            <div class="credits">
+              <p id="core-version" hidden></p>
+              <p>Approximate cities by DB-IP.com (CC BY 4.0), December 2026. Country boundaries by Natural Earth.</p>
+              <p>IP geolocation by DB-IP.com, CC BY 4.0. December 2026 data converted to CIDR ranges. Flags by Twemoji contributors, CC BY 4.0.</p>
+            </div>
           </div>
         </div>
       </section>
@@ -429,7 +526,7 @@
       <div class="dialog-head"><span class="medal"><i data-icon="import"></i></span><h2>Import servers</h2></div>
       <div class="segments tabs"><button type="button" data-import-mode="text">Links or file</button><button type="button" data-import-mode="proxy">Manual proxy</button></div>
       <fieldset id="import-text">
-        <p>Paste share links, HTTP or SOCKS proxy links, an HTTPS subscription URL, Xray or sing-box JSON, or Clash YAML.</p>
+        <p>Paste share links, HTTP or SOCKS proxy links, an HTTPS subscription URL, Xray or sing-box JSON, Clash YAML, or a WireGuard file.</p>
         <textarea id="source" class="wide" placeholder="One link per line" spellcheck="false" aria-label="Server configurations" required></textarea>
       </fieldset>
       <fieldset id="import-proxy" hidden disabled>

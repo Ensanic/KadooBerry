@@ -1,13 +1,18 @@
 name: Build installers
 on:
   push:
-    branches: [main]
+    branches: [main, beta]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# A newer push replaces the build of an older one, which also frees its place in the macOS queue.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   core:
@@ -54,7 +59,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ env.ROBOLECTRIC_ANDROID }}
+          key: robolectric-${{ env.ROBOLECTRIC_ANDROID }}-sdk35-v1
       - name: Download the Android jar for Robolectric
         if: steps.robolectric.outputs.cache-hit != 'true'
         run: |
@@ -66,23 +71,47 @@ jobs:
           echo "$ROBOLECTRIC_ANDROID_SHA512  $jar" | sha512sum --check
           mkdir -p "$HOME/.m2/repository/$(dirname "$path")"
           mv "$jar" "$HOME/.m2/repository/$path"
+          # Robolectric also loads the compile SDK to resolve binary resources.
+          sdk=15-robolectric-12650502-i7
+          path="org/robolectric/android-all-instrumented/$sdk/android-all-instrumented-$sdk.jar"
+          curl -fsSL --retry 3 -o "$jar" "https://repo.maven.apache.org/maven2/$path" ||
+            curl -fsSL --retry 3 -o "$jar" "https://maven-central.storage-download.googleapis.com/maven2/$path"
+          echo "87bdd0341838f5f630e1ff412ab29cb2f06e0f8cb7751f14679d11b4ee6084873001f8f6a8581ae6e139fa7c9a654b632412827430f984ebecc3c2588674f7e7  $jar" | sha512sum --check
+          mkdir -p "$HOME/.m2/repository/$(dirname "$path")"
+          mv "$jar" "$HOME/.m2/repository/$path"
       # Saved before the tests, so that a failing test does not lose it.
       - name: Save the Android jar for Robolectric
         if: steps.robolectric.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ env.ROBOLECTRIC_ANDROID }}
+          key: robolectric-${{ env.ROBOLECTRIC_ANDROID }}-sdk35-v1
       - name: Check that all version numbers match
         run: bash scripts/check-version.sh
       - name: Fetch verified core and test Android
         run: |
           bash scripts/download-core.sh
-          bash gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+          bash transport/build.sh android
+          bash gradlew --no-daemon -PabiApks=true :app:testDebugUnitTest :app:lintRelease :app:assembleRelease :app:assembleWatch :app:lintWatch
+          cd app/build/outputs/apk/release
+          cp ../watch/app-universal-watch-unsigned.apk app-watch-unsigned.apk
+          for variant in universal arm64-v8a armeabi-v7a x86_64; do
+            file=app-$variant-release-unsigned.apk
+            test -s "$file"
+            for abi in arm64-v8a armeabi-v7a x86_64; do
+              if [[ "$variant" = universal || "$variant" = "$abi" ]]; then
+                unzip -tq "$file" "lib/$abi/libgojni.so" "lib/$abi/libkbtransport.so"
+              elif unzip -Z1 "$file" "lib/$abi/*" >/dev/null 2>&1; then
+                echo "Unexpected architecture $abi in $file"; exit 1
+              fi
+            done
+            unzip -tq "$file" assets/places.idx assets/cities.idx
+            stat -c '%n %s bytes' "$file"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-apk
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          path: app/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
   sign:
     needs: android
@@ -104,15 +133,25 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s' "$KS" | base64 --decode > "$key"
           unset KS
-          "$tools/zipalign" -c -P 16 4 app-release-unsigned.apk
-          "$tools/apksigner" sign --ks "$key" --ks-key-alias kasrang --ks-pass env:PASS --out KadooBerry-Android-Universal.apk app-release-unsigned.apk
-          "$tools/apksigner" verify --verbose --print-certs KadooBerry-Android-Universal.apk
-          badging=$("$tools/aapt" dump badging KadooBerry-Android-Universal.apk)
-          grep -F "package: name='com.kadooberry.app' " <<< "$badging"
+          for variant in universal arm64-v8a armeabi-v7a x86_64 watch; do
+            input="app-$variant-release-unsigned.apk"
+            output="KadooBerry-Android-$variant.apk"
+            case "$variant" in
+              universal) output=KadooBerry-Android-Universal.apk ;;
+              watch) input=app-watch-unsigned.apk; output=KadooBerry-WearOS.apk ;;
+            esac
+            "$tools/zipalign" -c -P 16 4 "$input"
+            "$tools/apksigner" sign --ks "$key" --ks-key-alias kasrang --ks-pass env:PASS --out "$output" "$input"
+            "$tools/apksigner" verify --verbose --print-certs "$output"
+            badging=$("$tools/aapt" dump badging "$output")
+            grep -F "package: name='com.kadooberry.app' " <<< "$badging"
+          done
+          watch=$("$tools/aapt" dump badging KadooBerry-WearOS.apk)
+          grep -F "android.hardware.type.watch" <<< "$watch"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android
-          path: KadooBerry-Android-Universal.apk
+          path: KadooBerry-*.apk
           compression-level: 0
 
   windows:
@@ -146,7 +185,7 @@ jobs:
           if ($setup.ExitCode) { throw "Setup failed $($setup.ExitCode)" }
           $desktop = [Environment]::GetFolderPath("CommonDesktopDirectory")
           if (!(Test-Path "$desktop/KadooBerry.lnk")) { throw "Desktop shortcut missing" }
-          foreach ($file in 'kadooberry.exe','xray.exe','wintun.dll') {
+          foreach ($file in 'kadooberry.exe','xray.exe','kb-transport.exe','wintun.dll') {
             if (!(Test-Path "$env:ProgramFiles/KadooBerry/$file")) { throw "Missing $file" }
           }
           & "$env:ProgramFiles/KadooBerry/xray.exe" version
@@ -156,7 +195,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows
-          path: build/dist/*.exe
+          path: |
+            build/dist/*.exe
+            build/dist/*.zip
           compression-level: 0
           if-no-files-found: error
 
@@ -196,9 +237,113 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
+  macos:
+    # Only build macOS for releases; branch pushes must not sit in the
+    # long macOS runner queue and fail the whole run when cancelled.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            windows/target
+          key: kadooberry-mac-v1-${{ hashFiles('windows/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: kadooberry-mac-v1-${{ hashFiles('windows/Cargo.lock') }}-
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+      - name: Build and verify universal macOS app
+        run: bash macos/package.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos
+          path: build/dist/KadooBerry-macOS-Universal.dmg
+          if-no-files-found: error
+
+  # A queued macOS runner must not delay signed beta downloads.
+  beta-release:
+    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-beta.')
     needs: [core, windows, linux, sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: '{android,windows,linux}'
+          merge-multiple: true
+      - name: Build optional deltas from previous beta release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          previous=$(gh release list --limit 20 --json tagName,isPrerelease,isDraft --jq "[.[] | select(.isPrerelease and (.isDraft | not) and .tagName != \"$GITHUB_REF_NAME\")][0].tagName") || exit 0
+          [[ -n "$previous" && "$previous" != "null" ]] || exit 0
+          sudo apt-get update -qq && sudo apt-get install -y -qq bsdiff || exit 0
+          mkdir -p previous deltas
+          for asset in KadooBerry-Android-Universal.apk KadooBerry-Android-arm64-v8a.apk KadooBerry-Android-armeabi-v7a.apk KadooBerry-Android-x86_64.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Linux-x86_64.AppImage; do
+            base="previous/$asset"
+            delta="deltas/$asset.from-$previous.kdp.gz"
+            if gh release download "$previous" --pattern "$asset" --dir previous &&
+               timeout 180 bsdiff "$base" "$asset" previous/diff &&
+               bspatch "$base" previous/rebuilt previous/diff &&
+               cmp -s "$asset" previous/rebuilt &&
+               python3 scripts/pack_update_delta.py "$base" previous/diff "$delta" &&
+               [[ $(stat -c '%s' "$delta") -lt $(( $(stat -c '%s' "$asset") * 8 / 10 )) ]]; then
+              mv "$delta" .
+            else
+              rm -f "$delta"
+            fi
+          done
+      - name: Publish signed Android and desktop beta packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          shopt -s nullglob
+          deltas=(*.kdp.gz)
+          files=(KadooBerry-Android-Universal.apk KadooBerry-Android-arm64-v8a.apk KadooBerry-Android-armeabi-v7a.apk KadooBerry-Android-x86_64.apk KadooBerry-WearOS.apk
+            KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe
+            KadooBerry-Windows-x64-Portable.zip KadooBerry-Linux-amd64.deb
+            KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage
+            KadooBerry-Linux-x86_64.tar.gz)
+          sha256sum "${files[@]}" "${deltas[@]}" > SHA256SUMS.txt
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" "${deltas[@]}" SHA256SUMS.txt --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false --generate-notes --notes "The macOS DMG and its checksum are uploaded separately after the macOS build succeeds." "${files[@]}" "${deltas[@]}" SHA256SUMS.txt
+          fi
+
+  beta-macos:
+    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-beta.')
+    needs: [beta-release, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: macos
+      - name: Attach verified macOS beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          dmg=KadooBerry-macOS-Universal.dmg
+          sha256sum "$dmg" > "$dmg.sha256"
+          gh release upload "$GITHUB_REF_NAME" "$dmg" "$dmg.sha256"
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-beta.')
+    needs: [core, windows, linux, macos, sign]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -208,19 +353,25 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: '{android,windows,linux}'
+          pattern: '{android,windows,linux,macos}'
           merge-multiple: true
-      - name: Build optional deltas from previous stable release
+      - name: Build optional deltas from previous matching release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 0
-          previous=$(gh release view --json tagName --jq .tagName) || exit 0
-          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$GITHUB_REF_NAME" ]] || exit 0
+          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            previous=$(gh release view --json tagName --jq .tagName) || exit 0
+            [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$GITHUB_REF_NAME" ]] || exit 0
+          elif [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
+            previous=$(gh release list --limit 20 --json tagName,isPrerelease,isDraft --jq "[.[] | select(.isPrerelease and (.isDraft | not) and .tagName != \"$GITHUB_REF_NAME\")][0].tagName") || exit 0
+            [[ -n "$previous" && "$previous" != "null" ]] || exit 0
+          else
+            exit 0
+          fi
           sudo apt-get update -qq && sudo apt-get install -y -qq bsdiff || exit 0
           mkdir -p previous deltas
-          for asset in KadooBerry-Android-Universal.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Linux-x86_64.AppImage; do
+          for asset in KadooBerry-Android-Universal.apk KadooBerry-Android-arm64-v8a.apk KadooBerry-Android-armeabi-v7a.apk KadooBerry-Android-x86_64.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Linux-x86_64.AppImage; do
             base="previous/$asset"
             delta="deltas/$asset.from-$previous.kdp.gz"
             if gh release download "$previous" --pattern "$asset" --dir previous &&
@@ -241,7 +392,7 @@ jobs:
         run: |
           shopt -s nullglob
           deltas=(*.kdp.gz)
-          sha256sum KadooBerry-Android-Universal.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz "${deltas[@]}" > SHA256SUMS.txt
+          sha256sum KadooBerry-Android-Universal.apk KadooBerry-Android-arm64-v8a.apk KadooBerry-Android-armeabi-v7a.apk KadooBerry-Android-x86_64.apk KadooBerry-WearOS.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Windows-x64-Portable.zip KadooBerry-macOS-Universal.dmg KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz "${deltas[@]}" > SHA256SUMS.txt
           flags=()
-          [[ "$GITHUB_REF_NAME" != *-* ]] || flags+=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --generate-notes KadooBerry-Android-Universal.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz SHA256SUMS.txt "${deltas[@]}"
+          [[ "$GITHUB_REF_NAME" != *-* ]] || flags+=(--prerelease --latest=false)
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --generate-notes KadooBerry-Android-Universal.apk KadooBerry-Android-arm64-v8a.apk KadooBerry-Android-armeabi-v7a.apk KadooBerry-Android-x86_64.apk KadooBerry-WearOS.apk KadooBerry-Windows-x64-Setup.exe KadooBerry-Windows-x64-Offline.exe KadooBerry-Windows-x64-Portable.zip KadooBerry-macOS-Universal.dmg KadooBerry-Linux-amd64.deb KadooBerry-Linux-x86_64.rpm KadooBerry-Linux-x86_64.AppImage KadooBerry-Linux-x86_64.tar.gz SHA256SUMS.txt "${deltas[@]}"

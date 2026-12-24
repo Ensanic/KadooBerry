@@ -53,6 +53,7 @@ import ir.kasra.kasrang.service.Notifications
 import ir.kasra.kasrang.ui.*
 
 class MainActivity : ComponentActivity() {
+    private var shortcut by mutableStateOf<String?>(null)
     private var pendingImportText by mutableStateOf<String?>(null)
     private var copiedConfig by mutableStateOf<String?>(null)
     private var importingCopied by mutableStateOf(false)
@@ -61,7 +62,8 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var appLock: AppLock
 
-    private var downloading by mutableStateOf(false)
+    private var progress by mutableStateOf<ir.kasra.kasrang.core.UpdateProgress?>(null)
+    private val downloading get() = progress != null
     private var pendingUpdate: UpdateInfo? = null
 
     private val installPermission = registerForActivityResult(
@@ -86,10 +88,10 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        downloading = true
+        progress = ir.kasra.kasrang.core.UpdateProgress()
         lifecycleScope.launch {
             try {
-                val file = downloadUpdate(applicationContext, info)
+                val file = downloadUpdate(applicationContext, info) { progress = it }
                 val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.updates", file)
                 startActivity(Intent(Intent.ACTION_VIEW)
                     .setDataAndType(uri, "application/vnd.android.package-archive")
@@ -99,7 +101,7 @@ class MainActivity : ComponentActivity() {
             } catch (_: Exception) {
                 toast("Couldn’t download or verify the update. Open the release from About.")
             } finally {
-                downloading = false
+                progress = null
             }
         }
     }
@@ -181,6 +183,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleImportIntent(intent: Intent?) {
+        shortcut = intent?.action?.takeIf { it.startsWith("com.kadooberry.app.open.") }?.substringAfterLast('.')
         val data = intent?.dataString
         if (!data.isNullOrBlank() && data.contains("://")) {
             pendingImportText = data
@@ -231,14 +234,24 @@ class MainActivity : ComponentActivity() {
 
     private fun connect(server: ServerConfig) {
         val state = (application as KasraApp).state
-        val prepare = ConnectionController.connect(this, server, state.settings.mode)
-        if (prepare != null) {
-            requestedServerId = server.id
-            vpnPermissionLauncher.launch(prepare)
+        if (state.settings.chain.isNotEmpty() && state.settings.chain.last() != server.id) {
+            toast("Turn off Chain Tunnel before switching servers.")
+            return
+        }
+        runCatching {
+            val prepare = ConnectionController.connect(this, server, state.settings.mode)
+            if (prepare != null) {
+                requestedServerId = server.id
+                vpnPermissionLauncher.launch(prepare)
+            }
+        }.onFailure {
+            requestedServerId = null
+            toast("VPN permission is unavailable on this device.")
         }
     }
 
     private fun toggleConnect() {
+        window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
         val current = ConnectionController.session
         when {
             current.busy -> return
@@ -252,9 +265,33 @@ class MainActivity : ComponentActivity() {
     private fun KasraRoot() {
         val app = application as KasraApp
         val state = app.state
+        var searchTarget by rememberSaveable { mutableStateOf<String?>(null) }
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
         var detail by rememberSaveable { mutableStateOf<Detail?>(null) }
         var showImport by rememberSaveable { mutableStateOf(false) }
+        val guidePrefs = getSharedPreferences("guide", MODE_PRIVATE)
+        var replay by rememberSaveable { mutableStateOf(false) }
+        var guide by rememberSaveable { mutableStateOf(if (guidePrefs.getBoolean("seen", false) ||
+            state.servers.isNotEmpty() || shortcut != null) -1 else 0) }
+        fun guideTo(index: Int) {
+            guide = index
+            detail = null
+            if (index < 0) guidePrefs.edit().putBoolean("seen", true).apply()
+            else tab = listOf(Tab.Home, Tab.Servers, Tab.Split, Tab.Home)[index]
+        }
+        LaunchedEffect(shortcut) {
+            val target = shortcut ?: return@LaunchedEffect
+            shortcut = null
+            detail = null
+            showImport = target == "import"
+            tab = when (target) { "servers" -> Tab.Servers; "split" -> Tab.Split; else -> Tab.Home }
+        }
+        LaunchedEffect(ConnectionController.session.active, state.servers.isNotEmpty()) {
+            if (!replay && guide >= 0 && (ConnectionController.session.active || state.servers.isNotEmpty())) {
+                guide = -1
+                guidePrefs.edit().putBoolean("seen", true).apply()
+            }
+        }
         val screens = rememberSaveableStateHolder()
         val openImport = { showImport = true }
         val goBack = { detail = null }
@@ -274,13 +311,14 @@ class MainActivity : ComponentActivity() {
             ) {
                 Box(Modifier.fillMaxSize().background(LocalPalette.current.background), contentAlignment = Alignment.TopCenter) {
                     Column(
-                        Modifier.safeDrawingPadding().imePadding().widthIn(max = 640.dp).fillMaxSize(),
+                        Modifier.safeDrawingPadding().imePadding().widthIn(max = if (tab == Tab.Home) 720.dp else 920.dp).fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         if (appLock.locked) {
                             LockScreen(appLock::unlock)
                             return@Column
                         }
+                        WatchBackup(state)
                         if (app.privacy) {
                             PrivateDashboard(state, ::toggleConnect) { app.changePrivacy(false) }
                             return@Column
@@ -293,7 +331,13 @@ class MainActivity : ComponentActivity() {
                             )
                             return@Column
                         }
-                        UpdateNotice(this@MainActivity, state.settings.ultraLowUsage, downloading, ::installUpdate)
+                        if (ir.kasra.kasrang.service.Peer.watch(this@MainActivity)) {
+                            WatchDashboard(state, ::toggleConnect, ::connect, ::toast, openImport)
+                            return@Column
+                        }
+                        WatchAddress(state, tab == Tab.Home && detail == null)
+                        UpdateNotice(this@MainActivity, state.settings.ultraLowUsage || ir.kasra.kasrang.core.LocalDiagnostics.savingData, progress, ::installUpdate)
+                        if (guide >= 0 && detail == null) QuickGuide(guide, ::guideTo)
                         copiedConfig?.let {
                             CopiedNotice(it, importingCopied, ::importCopied) { copiedConfig = null }
                         }
@@ -309,14 +353,18 @@ class MainActivity : ComponentActivity() {
                                             onServers = { tab = Tab.Servers },
                                             onLog = { detail = Detail.Log },
                                         )
-                                        Tab.Servers -> ServersScreen(state, openImport, ::toast, ::connect)
+                                        Tab.Servers -> ServersScreen(state, openImport, ::toast, ::connect, searchTarget) { searchTarget = null }
                                         Tab.Split -> SplitScreen(state)
+                                        Tab.Tests -> TestsScreen(state)
                                         Tab.DNS -> DnsScreen(state, ::toast)
                                         Tab.Settings -> SettingsScreen(
                                             state, onMessage = ::toast,
                                             onLog = { detail = Detail.Log },
                                             onAbout = { detail = Detail.About },
+                                            onGuide = { replay = true; guideTo(0) },
                                             onAppLock = { appLock.change(it, ::toast) },
+                                            confirmSettings = appLock::confirmSettings,
+                                            searchTarget = searchTarget, consumed = { searchTarget = null },
                                         )
                                     }
                                 }

@@ -58,6 +58,23 @@ impl Tunnel {
         }
     }
 
+    /// An independent authenticated loopback listener for the map. Only the
+    /// fixed HTTPS trace endpoint is reachable. No arbitrary destinations.
+    pub fn add_origin_route(&self, config: &mut Value) {
+        self.add_inbound(config, "origin-in");
+        if let Some(rules) = config["routing"]["rules"].as_array_mut() {
+            rules.insert(
+                0,
+                json!({"type":"field","inboundTag":["origin-in"],"outboundTag":"block"}),
+            );
+            rules.insert(
+                0,
+                json!({"type":"field","inboundTag":["origin-in"],"ip":["1.1.1.1"],
+                "port":443,"network":"tcp","outboundTag":"direct"}),
+            );
+        }
+    }
+
     /// Only the updater's authenticated loopback connection gets this direct route.
     pub fn add_update_route(&self, config: &mut Value) {
         self.add_inbound(config, "updates-in");
@@ -158,6 +175,32 @@ impl Tunnel {
             .map_err(|e| e.to_string())
     }
 
+    /// One verified HTTPS exchange over the current VPN, never a direct fallback.
+    pub fn path_test(&self) -> [Option<u64>; 3] {
+        let mut result = [None; 3];
+        let mut test = || -> Option<()> {
+            let start = Instant::now();
+            let socket = self.connect("www.cloudflare.com:443").ok()?;
+            result[0] = Some(start.elapsed().as_millis() as u64);
+            let tls = native_tls::TlsConnector::new().ok()?;
+            let start = Instant::now();
+            let mut socket = tls.connect("www.cloudflare.com", socket).ok()?;
+            result[1] = Some(start.elapsed().as_millis() as u64);
+            let start = Instant::now();
+            socket.write_all(b"GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n").ok()?;
+            let mut status = String::new();
+            BufReader::new(socket.take(1024))
+                .read_line(&mut status)
+                .ok()?;
+            if status.split_whitespace().nth(1)? == "200" {
+                result[2] = Some(start.elapsed().as_millis() as u64);
+            }
+            Some(())
+        };
+        let _ = test();
+        result
+    }
+
     /// Whether the VPN server still passes traffic on.
     pub fn works(&self, url: &str) -> bool {
         self.proxy().is_ok_and(|proxy| {
@@ -186,6 +229,7 @@ fn get(tunnel: Option<&Tunnel>, url: &str) -> Result<String, String> {
     let mut body = String::new();
     client
         .get(url)
+        .header(reqwest::header::CACHE_CONTROL, "no-cache")
         .send()
         .and_then(|response| response.error_for_status())
         .map_err(|_| "No answer.".to_owned())?
@@ -220,15 +264,38 @@ fn country(code: &str) -> Option<String> {
         .then_some(code)
 }
 
+pub fn origin(route: Option<&Tunnel>) -> Result<PublicIp, String> {
+    parse_ip(&get(route, "https://1.1.1.1/cdn-cgi/trace")?)
+        .ok_or_else(|| "No origin address.".into())
+}
+
 pub fn public_ip(tunnel: Option<&Tunnel>) -> Result<PublicIp, String> {
-    [
-        "https://www.cloudflare.com/cdn-cgi/trace",
+    let (tx, rx) = std::sync::mpsc::channel();
+    let urls = [
         "https://1.1.1.1/cdn-cgi/trace",
-        "https://checkip.amazonaws.com/",
-    ]
-    .into_iter()
-    .find_map(|url| parse_ip(&get(tunnel, url).ok()?))
-    .ok_or_else(|| "Could not look up your IP address.".into())
+        "https://www.cloudflare.com/cdn-cgi/trace",
+    ];
+    for (idx, url) in urls.into_iter().enumerate() {
+        let tx = tx.clone();
+        let tunnel = tunnel.cloned();
+        std::thread::spawn(move || {
+            if idx > 0 {
+                std::thread::sleep(Duration::from_millis(750));
+            }
+            let found = get(tunnel.as_ref(), url)
+                .ok()
+                .and_then(|body| parse_ip(&body));
+            let _ = tx.send(found);
+        });
+    }
+    drop(tx);
+    for _ in 0..2 {
+        if let Ok(Some(found)) = rx.recv() {
+            return Ok(found);
+        }
+    }
+    parse_ip(&get(tunnel, "https://checkip.amazonaws.com/")?)
+        .ok_or_else(|| "Could not look up your IP address.".into())
 }
 
 /// The IPv4 and the IPv6 address, as far as the connection has them.
@@ -342,7 +409,7 @@ fn judge_webrtc(browser: &Browser, vpn: &[PublicIp], regular: &[PublicIp]) -> (V
         });
     }
     let worst = seen.iter().map(|s| s.verdict).max();
-    let missing = if browser.supported {
+    let missing = if browser.supported && !browser.found.is_empty() {
         Verdict::Safe
     } else {
         Verdict::Unknown
@@ -593,6 +660,24 @@ mod tests {
         assert_eq!(rules[2]["inboundTag"], json!(["updates-in"]));
         assert_eq!(rules[2]["outboundTag"], "block");
         assert_eq!(rules[3]["outboundTag"], "proxy");
+    }
+
+    #[test]
+    fn map_origin_route_allows_only_the_trace_ip_on_https() {
+        let route = Tunnel::new().unwrap();
+        let mut cfg = json!({"inbounds":[], "routing":{"rules":[{"outboundTag":"proxy"}]}});
+        route.add_origin_route(&mut cfg);
+        let rules = &cfg["routing"]["rules"];
+        assert_eq!(cfg["inbounds"][0]["listen"], "127.0.0.1");
+        assert_eq!(
+            cfg["inbounds"][0]["settings"]["accounts"][0]["pass"],
+            route.password
+        );
+        assert_eq!(rules[0]["ip"], json!(["1.1.1.1"]));
+        assert_eq!(rules[0]["port"], 443);
+        assert_eq!(rules[0]["inboundTag"], json!(["origin-in"]));
+        assert_eq!(rules[1]["outboundTag"], "block");
+        assert_eq!(rules[1]["inboundTag"], rules[0]["inboundTag"]);
     }
 
     #[test]

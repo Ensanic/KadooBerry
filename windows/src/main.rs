@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod atlas;
+mod automation;
 mod dns;
 mod engine;
 mod features;
@@ -8,9 +9,13 @@ mod killswitch;
 mod leak;
 mod logs;
 mod presence;
+mod probe;
 mod profile;
 mod proxy;
+#[cfg(windows)]
+mod qos;
 mod recovery;
+mod remote_backup;
 mod session;
 mod storage;
 mod subscriptions;
@@ -58,6 +63,12 @@ type Shared = Arc<Mutex<Desktop>>;
 enum Request {
     Load,
     Status,
+    SetChain {
+        ids: Vec<String>,
+    },
+    CleanFailed {
+        ids: Vec<String>,
+    },
     Connect,
     Disconnect,
     Pause,
@@ -107,6 +118,10 @@ enum Request {
     },
     Favorite {
         id: String,
+    },
+    EditOutbound {
+        id: String,
+        data: String,
     },
     EditServer {
         edit: profile::ServerEdit,
@@ -158,14 +173,45 @@ enum Request {
 }
 
 impl Desktop {
-    fn commit(&mut self, next: Profile) -> Result<(), String> {
+    // Check before persisting a selection or stopping the protected session.
+    fn check_transport_change(&self, next: &Profile) -> Result<(), String> {
+        if cfg!(windows) && next.preferences.kill_switch && next.preferences.tun {
+            if let Some(guard) = &self.lock {
+                let chain = next.chain_servers()?;
+                let entry = chain.first().copied().unwrap_or(next.current()?);
+                if guard.1 != (entry.outbound["protocol"] == "tuic") {
+                    return Err("Disconnect before changing the protected transport.".into());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn commit(&mut self, mut next: Profile) -> Result<(), String> {
+        if next.preferences.no_history {
+            next.health.clear();
+        }
         storage::save(&self.folder, &next)?;
         self.profile = next;
+        self.pause_history();
         self.revision += 1;
         Ok(())
     }
 
+    fn pause_history(&mut self) {
+        let paused = self.profile.preferences.no_history;
+        self.engine.pause_log(paused);
+        self.resolver.pause_log(paused);
+        if paused {
+            self.timeline.clear();
+            self.profile.health.clear();
+        }
+    }
+
     pub fn record_timeline(&mut self, kind: &str, detail: &str) {
+        if self.profile.preferences.no_history || system::private_session() {
+            return;
+        }
         let (sid, sname) = self
             .profile
             .current()
@@ -180,6 +226,7 @@ impl Desktop {
             if let Some(sid) = self.profile.selected.clone() {
                 if let Some(budget) = self.profile.budgets.get_mut(&sid) {
                     let event = budget.record_delta(delta);
+                    self.revision += 1;
                     let _ = storage::save(&self.folder, &self.profile);
                     match event {
                         features::BudgetEvent::Warn80 => {
@@ -419,19 +466,29 @@ impl Desktop {
                     .find(|p| p.id == id)
                     .ok_or("Unknown profile.")?;
                 if let Some(sid) = &preset.server_id {
-                    if next.servers.iter().any(|s| &s.id == sid) {
+                    if next.servers.iter().any(|s| &s.id == sid)
+                        && (next.chain.is_empty() || next.chain.last() == Some(sid))
+                    {
                         next.selected = Some(sid.clone());
                     }
                 }
                 next.preferences.tun = preset.tun;
+                next.preferences.vpn_bridge = false;
+                if preset.tun {
+                    next.preferences.system_proxy = false;
+                }
                 next.preferences.ultra_low_usage = preset.ultra_low_usage;
                 next.preferences.block_quic = preset.block_quic;
+                next.preferences.udp_priority = preset.id == "preset-gaming";
                 next.preferences.ipv6 = preset.ipv6;
                 next.preferences.dns = preset.dns;
+                next.preferences.vpn_doq = false;
+                next.preferences.vpn_doh = false;
                 next.preferences.timer = preset.timer;
                 next.preferences.rules = preset.rules;
                 next.preferences.rules.block_ads = preset.block_ads;
                 next.preferences.rules.validate()?;
+                self.check_transport_change(&next)?;
                 self.commit(next)?;
                 if self.engine.running() {
                     self.engine.stop(false);
@@ -468,19 +525,45 @@ impl Desktop {
                 self.commit(next)?;
             }
             Request::ImportBackup { password, data } => {
-                let payload = features::import_backup(&password, &data)?;
+                if self.in_session() || self.holding_back() {
+                    return Err("Disconnect before restoring.".into());
+                }
+                let mut payload = features::import_backup(&password, &data)?;
                 let mut next = self.profile.clone();
+                let local = &self.profile.preferences;
                 next.health.clear();
+                next.chain.clear();
                 next.subscriptions = payload.subscriptions;
                 next.subscription_history.clear();
                 next.usage.clear();
+                next.subscription_fetched_at.clear();
                 next.servers = payload.servers;
                 next.selected = payload.selected;
+                // Keep device-local security and startup preferences instead of
+                // letting another device's backup overwrite them silently.
+                payload.preferences.kill_switch = local.kill_switch;
+                payload.preferences.login = local.login;
+                payload.preferences.hotkeys = local.hotkeys;
+                payload.preferences.no_history = local.no_history;
+                payload.preferences.log_level = local.log_level.clone();
+                payload.preferences.system_proxy = local.system_proxy;
+                payload.preferences.vpn_bridge = local.vpn_bridge;
+                payload.preferences.auto_connect = local.auto_connect;
+                payload.preferences.vpn_doh = local.vpn_doh;
+                payload.preferences.tray = local.tray;
+                payload.preferences.tray_servers = local.tray_servers;
+                payload.preferences.vpn_doq = false;
+                payload.preferences.udp_priority = false;
+                payload.preferences.tun_proxy = false;
+                payload.preferences.tun_lan = false;
+                payload.preferences.local_lan = false;
+                if payload.preferences.tun {
+                    payload.preferences.vpn_bridge = false;
+                }
+                if payload.preferences.vpn_bridge {
+                    payload.preferences.system_proxy = false;
+                }
                 next.preferences = payload.preferences;
-                // Restoring another device's backup cannot grant LAN access here.
-                next.preferences.tun_proxy = false;
-                next.preferences.tun_lan = false;
-                next.preferences.local_lan = false;
                 next.profiles = payload.profiles;
                 next.budgets = payload.budgets;
                 if next.current().is_err() {
@@ -488,10 +571,6 @@ impl Desktop {
                 }
                 self.commit(next)?;
                 self.stop_dns();
-                if self.engine.running() {
-                    self.engine.stop(false);
-                    let _ = self.start();
-                }
             }
             Request::Import { .. } | Request::Refresh { .. } => {
                 return Err("Invalid import state.".into())
@@ -512,11 +591,22 @@ impl Desktop {
             Request::Prepared(import) => {
                 let mut next = self.profile.clone();
                 added = import.apply(&mut next)?;
-                if self.profile.selected.is_some()
-                    && self.profile.selected != next.selected
-                    && self.in_session()
-                {
-                    return Err("Disconnect before replacing the active server.".into());
+                if self.in_session() {
+                    if self.profile.selected.is_some() && self.profile.selected != next.selected {
+                        return Err("Disconnect before replacing the active server.".into());
+                    }
+                    if !self.profile.chain.is_empty() {
+                        let old_hops = self.profile.chain_servers()?;
+                        let new_hops = next.chain_servers()?;
+                        if old_hops.len() != new_hops.len()
+                            || old_hops
+                                .iter()
+                                .zip(new_hops.iter())
+                                .any(|(a, b)| a.id != b.id || a.outbound != b.outbound)
+                        {
+                            return Err("Disconnect before replacing a chain hop.".into());
+                        }
+                    }
                 }
                 self.commit(next)?;
             }
@@ -530,9 +620,39 @@ impl Desktop {
                 server.favorite = !server.favorite;
                 self.commit(next)?;
             }
+            Request::EditOutbound { id, data } => {
+                if self.in_session()
+                    && (self.profile.selected.as_ref() == Some(&id)
+                        || self.profile.chain.contains(&id))
+                {
+                    return Err("Disconnect before editing this server.".into());
+                }
+                if data.len() > 131072 {
+                    return Err("Invalid outbound".into());
+                }
+                let mut next = self.profile.clone();
+                let old = next
+                    .servers
+                    .iter_mut()
+                    .find(|s| s.id == id)
+                    .ok_or("Unknown server.")?;
+                let raw: Value = serde_json::from_str(&data).map_err(|_| "Invalid outbound")?;
+                if ["outbounds", "inbounds", "routing", "api", "dns", "policy", "stats"]
+                    .iter()
+                    .any(|key| raw.get(*key).is_some())
+                {
+                    return Err("Edit a single outbound object only.".into());
+                }
+                let parsed = profile::outbound(raw, &old.name)?;
+                old.outbound = parsed.outbound;
+                old.host = parsed.host;
+                old.port = parsed.port;
+                self.commit(next)?;
+            }
             Request::EditServer { edit } => {
                 let mut next = self.profile.clone();
-                let is_active = next.selected.as_deref() == Some(edit.id.as_str());
+                let is_active = next.selected.as_deref() == Some(edit.id.as_str())
+                    || next.chain.iter().any(|id| id == &edit.id);
                 let server = next
                     .servers
                     .iter_mut()
@@ -572,6 +692,18 @@ impl Desktop {
                     {
                         return Err("Disconnect before replacing the active server.".into());
                     }
+                    if !self.profile.chain.is_empty() {
+                        let old_hops = self.profile.chain_servers()?;
+                        let new_hops = next.chain_servers()?;
+                        if old_hops.len() != new_hops.len()
+                            || old_hops
+                                .iter()
+                                .zip(new_hops.iter())
+                                .any(|(a, b)| a.id != b.id || a.outbound != b.outbound)
+                        {
+                            return Err("Disconnect before replacing a chain hop.".into());
+                        }
+                    }
                 }
                 self.commit(next)?;
             }
@@ -581,8 +713,15 @@ impl Desktop {
                     .remove(&group)
                     .ok_or("Unknown subscription.")?;
                 next.usage.remove(&group);
+                next.subscription_fetched_at.remove(&group);
                 next.subscription_history.remove(&group);
                 next.servers.retain(|s| s.group != group);
+                if self.in_session()
+                    && !next.chain.is_empty()
+                    && next.chain_servers().is_err()
+                {
+                    return Err("Disconnect before removing a chain hop.".into());
+                }
                 if next.current().is_err() {
                     if self.in_session() {
                         return Err("Disconnect before removing the active server.".into());
@@ -591,13 +730,29 @@ impl Desktop {
                 }
                 self.commit(next)?;
             }
+            Request::SetChain { ids } => {
+                if self.in_session() || self.holding_back() {
+                    return Err("Disconnect before editing the chain.".into());
+                }
+                let mut next = self.profile.clone();
+                if let Some(last) = ids.last() {
+                    next.selected = Some(last.clone());
+                }
+                next.chain = ids;
+                next.chain_servers()?;
+                self.commit(next)?;
+            }
             Request::Select { id } => {
+                if !self.profile.chain.is_empty() && self.profile.chain.last() != Some(&id) {
+                    return Err("Turn off Chain Tunnel before switching servers.".into());
+                }
                 if !self.profile.servers.iter().any(|s| s.id == id) {
                     return Err("Server no longer exists.".into());
                 }
                 if self.profile.selected.as_ref() != Some(&id) {
                     let mut next = self.profile.clone();
                     next.selected = Some(id);
+                    self.check_transport_change(&next)?;
                     self.commit(next)?;
                     if self.engine.running() {
                         self.record_timeline("switched", "Switched active server");
@@ -606,9 +761,25 @@ impl Desktop {
                     }
                 }
             }
+            Request::CleanFailed { ids } => {
+                let mut next = self.profile.clone();
+                let ids: std::collections::HashSet<_> = ids.into_iter().collect();
+                let selected = next.selected.clone();
+                let chain: std::collections::HashSet<_> = next.chain.iter().cloned().collect();
+                next.servers.retain(|s| {
+                    s.favorite
+                        || !s.group.is_empty()
+                        || selected.as_ref() == Some(&s.id)
+                        || chain.contains(&s.id)
+                        || !ids.contains(&s.id)
+                });
+                self.commit(next)?;
+            }
             Request::Remove { id } => {
                 let mut next = self.profile.clone();
-                if next.selected.as_ref() == Some(&id) && self.in_session() {
+                if self.in_session()
+                    && (next.selected.as_ref() == Some(&id) || next.chain.contains(&id))
+                {
                     return Err("Disconnect before deleting the active server.".into());
                 }
                 next.servers.retain(|s| s.id != id);
@@ -618,6 +789,16 @@ impl Desktop {
                 self.commit(next)?;
             }
             Request::Configure { mut preferences } => {
+                if preferences.vpn_doq {
+                    preferences.vpn_doh = false;
+                }
+                if preferences.tun {
+                    preferences.vpn_bridge = false;
+                }
+                if preferences.vpn_bridge {
+                    preferences.local_lan = false;
+                    preferences.system_proxy = false;
+                }
                 if !(1024..=65534).contains(&preferences.port) {
                     return Err("Use a port from 1024 to 65534.".into());
                 }
@@ -647,12 +828,16 @@ impl Desktop {
                 dns::clean(&mut preferences.dns_servers);
                 let restart = previous.tun != preferences.tun
                     || previous.ipv6 != preferences.ipv6
+                    || previous.vpn_doh != preferences.vpn_doh
+                    || previous.vpn_doq != preferences.vpn_doq
                     || previous.block_quic != preferences.block_quic
+                    || previous.udp_priority != preferences.udp_priority
                     || previous.log_level != preferences.log_level
                     || previous.vpn_dns() != preferences.vpn_dns()
                     || previous.proxy_address() != preferences.proxy_address()
                     || previous.port != preferences.port
                     || previous.ultra_low_usage != preferences.ultra_low_usage
+                    || previous.vpn_bridge != preferences.vpn_bridge
                     || previous.system_proxy != preferences.system_proxy
                     || previous.rules != preferences.rules;
                 if previous.kill_switch != preferences.kill_switch {
@@ -677,7 +862,7 @@ impl Desktop {
             .map(|s| {
                 let (username, password) = s.account();
                 json!({
-                    "username":username,"password":password,"id":s.id,"name":s.name,"notes":s.notes,"favorite":s.favorite,"group":s.group,
+                    "chainCompatible":profile::chain_compatible(&s.outbound),"username":username,"password":password,"id":s.id,"name":s.name,"notes":s.notes,"tags":s.tags,"favorite":s.favorite,"group":s.group,
                     "host":s.host,"port":s.port,"sni":s.sni(),"fingerprint":s.fingerprint(),
                     "protocol":s.outbound["protocol"]
                 })
@@ -691,7 +876,8 @@ impl Desktop {
                     .collect::<Vec<_>>())
             }).collect::<std::collections::BTreeMap<_, _>>(),
             "usage":profile.usage,
-            "servers":servers, "selected":profile.selected, "preferences":profile.preferences,
+            "subscriptionFetchedAt":profile.subscription_fetched_at,
+            "servers":servers, "chain":profile.chain, "selected":profile.selected, "preferences":profile.preferences,
             "discord":profile.discord, "dns":dns,
             "status":status, "added":added, "revision":self.revision,
             "budget":profile.selected.as_ref().and_then(|id|profile.budgets.get(id))
@@ -741,11 +927,18 @@ async fn dispatch(request: Request, state: State<'_, Shared>) -> Result<Value, S
                         return Err("Wait for the VPN to reconnect, or disconnect it first.".into());
                     }
                     if client.engine.running() && prefs.tun {
+                        let chain: Vec<profile::Server> = client
+                            .profile
+                            .chain_servers()?
+                            .into_iter()
+                            .cloned()
+                            .collect();
                         Some((
                             client.folder.clone(),
                             client.profile.current()?.clone(),
                             prefs.clone(),
                             client.find_dns(&id)?,
+                            chain,
                         ))
                     } else {
                         None
@@ -756,11 +949,11 @@ async fn dispatch(request: Request, state: State<'_, Shared>) -> Result<Value, S
                         id,
                         leave_vpn: false,
                     },
-                    Some((folder, server, prefs, dns)) => Request::VpnDns {
+                    Some((folder, server, prefs, dns, chain)) => Request::VpnDns {
                         id,
                         verdict: match dns.vpn_block(prefs.ipv6) {
                             Some(reason) => Err(reason.into()),
-                            None => engine::probe_dns(&folder, &server, &prefs, &dns),
+                            None => engine::probe_dns(&folder, &server, &prefs, &dns, &chain),
                         },
                     },
                 }
@@ -856,6 +1049,7 @@ fn export_server(id: String, state: State<'_, Shared>) -> Result<Value, String> 
         "qr":qr,
         "id": server.id,
         "name": server.name,
+        "outbound": server.outbound,
         "shareLink": link,
         "qrPayload": link,
     }))
@@ -1011,13 +1205,171 @@ fn export_backup(password: String, state: State<'_, Shared>) -> Result<String, S
 }
 
 #[tauri::command]
-async fn check_update(state: State<'_, Shared>) -> Result<Value, String> {
+async fn check_update(state: State<'_, Shared>, beta: Option<bool>) -> Result<Value, String> {
     let route = updates::direct_route(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        updates::check(route.as_ref()).map(|info| json!(info))
+        updates::check(route.as_ref(), beta.unwrap_or(false)).map(|info| json!(info))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn quality_check(state: State<'_, Shared>, service: String) -> Result<Value, String> {
+    let error = "Test unavailable";
+    let tunnel = {
+        let client = state.lock().map_err(|_| error)?;
+        if client.profile.preferences.ultra_low_usage || system::private_session() {
+            return Err(error.into());
+        }
+        client.engine.tunnel().ok_or(error)?
+    };
+    tauri::async_runtime::spawn_blocking(move || -> Result<Value,String> {
+        if service=="quality" {
+            let mut samples=Vec::new();
+            let mut exits=Vec::new();
+            let mut country=None;
+            for _ in 0..3 {
+                let start=std::time::Instant::now();
+                let answer=leak::public_ip(Some(&tunnel)).map_err(|_|error)?;
+                samples.push(start.elapsed().as_millis() as u64);
+                exits.push(answer.ip);
+                country=answer.country;
+            }
+            let stable=exits.windows(2).all(|pair|pair[0]==pair[1]);
+            let variation=(samples[1].abs_diff(samples[0])+samples[2].abs_diff(samples[1]))/2;
+            samples.sort_unstable();
+            return Ok(json!({"country":country,"median":samples[1],"variation":variation,"stable":stable}));
+        }
+        let (url,expected)=match service.as_str() {
+            "Telegram"=>("https://web.telegram.org/",200),
+            "X"=>("https://x.com/",200),
+            "Instagram"=>("https://www.instagram.com/",200),
+            "YouTube"=>("https://www.youtube.com/generate_204",204),
+            _=>return Err(error.into())
+        };
+        let status=reqwest::blocking::Client::builder().proxy(tunnel.proxy()?)
+            .redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(10))
+            .build().map_err(|_|error)?.get(url).send().map_err(|_|error)?.status();
+        if status.as_u16()!=expected && !(expected==200 && matches!(status.as_u16(),301|302|303|307|308)){return Err(error.into());}
+        Ok(json!({"reachable":true}))
+    }).await.map_err(|_|error)?
+}
+
+#[tauri::command]
+async fn path_test(state: State<'_, Shared>) -> Result<[Option<u64>; 3], String> {
+    let tunnel = {
+        let client = state.lock().map_err(|_| "Session unavailable.")?;
+        if client.profile.preferences.ultra_low_usage {
+            return Err("Disabled in Ultra Low Usage mode.".into());
+        }
+        client.engine.tunnel().ok_or("Connect to a server first.")?
+    };
+    tauri::async_runtime::spawn_blocking(move || tunnel.path_test())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn speed_sample(upload: bool, state: State<'_, Shared>) -> Result<f64, String> {
+    let tunnel = {
+        let client = state.lock().map_err(|_| "Session unavailable.")?;
+        if client.profile.preferences.ultra_low_usage {
+            return Err("Disabled in Ultra Low Usage mode.".into());
+        }
+        client.engine.tunnel().ok_or("Connect to a server first.")?
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::Read;
+        let client = reqwest::blocking::Client::builder()
+            .proxy(tunnel.proxy()?)
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(25))
+            .build()
+            .map_err(|_| "Test unavailable")?;
+        let size = if upload { 1_000_000 } else { 4_000_000 };
+        let request = if upload {
+            client
+                .post("https://speed.cloudflare.com/__up")
+                .body(vec![0u8; size])
+        } else {
+            client.get("https://speed.cloudflare.com/__down?bytes=4000000")
+        };
+        let start = Instant::now();
+        let response = request.send().map_err(|_| "Speed test failed")?;
+        if !response.status().is_success() {
+            return Err("Speed test failed".to_string());
+        }
+        if !upload {
+            let copied = std::io::copy(&mut response.take(size as u64 + 1), &mut std::io::sink())
+                .map_err(|_| "Download interrupted.")?;
+            if copied != size as u64 {
+                return Err("Download interrupted.".into());
+            }
+        }
+        Ok(size as f64 * 8.0 / start.elapsed().as_secs_f64().max(0.001) / 1e6)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn map_origin(state: State<'_, Shared>) -> Result<Value, String> {
+    let route = {
+        let client = state.lock().map_err(|_| "Session unavailable.")?;
+        let prefs = &client.profile.preferences;
+        if !client.engine.running()
+            || client.engine.recovering
+            || client.holding_back()
+            || prefs.kill_switch
+            || prefs.ultra_low_usage
+        {
+            return Err("Origin unavailable.".into());
+        }
+        if prefs.tun {
+            Some(
+                client
+                    .engine
+                    .origin_route
+                    .clone()
+                    .ok_or("Origin unavailable.")?,
+            )
+        } else {
+            None
+        }
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let found = leak::origin(route.as_ref())?;
+        let place = atlas::lookup(found.ip);
+        let country = found
+            .country
+            .or_else(|| Some(place.as_ref()?["code"].as_str()?.to_owned()));
+        // The source IP itself stays out of the webview.
+        Ok(json!({"country":country,"place":place}))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// A UDP connect only asks the OS for the route. No datagrams are sent.
+// Report a change counter, never a LAN address.
+#[tauri::command]
+fn network_epoch() -> u64 {
+    use std::{net::UdpSocket, sync::Mutex};
+    static LAST: Mutex<(Option<std::net::IpAddr>, u64)> = Mutex::new((None, 0));
+    let local = UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            s.connect("1.1.1.1:443")?;
+            s.local_addr()
+        })
+        .ok()
+        .map(|addr| addr.ip());
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.0 != local {
+        last.0 = local;
+        last.1 = last.1.wrapping_add(1);
+    }
+    last.1
 }
 
 #[tauri::command]
@@ -1120,7 +1472,7 @@ async fn ping(id: String, state: State<'_, Shared>) -> Result<u64, String> {
                     .iter()
                     .find(|s| s.id == id)
                     .ok_or("Unknown server.")?;
-                if client.profile.preferences.url_test {
+                if client.profile.preferences.url_test || server.outbound["protocol"] == "tuic" {
                     let (folder, server, prefs) = (
                         client.folder.clone(),
                         server.clone(),
@@ -1143,6 +1495,9 @@ async fn ping(id: String, state: State<'_, Shared>) -> Result<u64, String> {
             Err("Timeout".to_owned())
         })();
         if let Ok(mut client) = shared.lock() {
+            if client.profile.preferences.no_history || system::private_session() {
+                return result;
+            }
             client
                 .profile
                 .health
@@ -1158,8 +1513,16 @@ async fn ping(id: String, state: State<'_, Shared>) -> Result<u64, String> {
 }
 
 #[tauri::command]
-fn set_language(app: tauri::AppHandle, persian: bool) {
-    system::set_language(&app, persian);
+fn set_language(app: tauri::AppHandle, persian: bool, logo: Option<String>) {
+    system::set_language(&app, persian, logo.as_deref());
+}
+
+fn portable_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    dir.join("portable.flag")
+        .is_file()
+        .then(|| dir.join("KadooBerryData"))
 }
 
 fn main() {
@@ -1169,7 +1532,13 @@ fn main() {
     }
     tauri::Builder::default()
         .setup(|app| {
-            let folder = app.path().app_local_data_dir()?;
+            let folder = match portable_dir() {
+                Some(dir) => {
+                    std::fs::create_dir_all(&dir)?;
+                    dir
+                }
+                None => app.path().app_local_data_dir()?,
+            };
             let engine = Engine::default();
             match proxy::SystemProxy::recover(&folder) {
                 Ok(true) => {
@@ -1206,6 +1575,7 @@ fn main() {
                 regular_ips: Vec::new(),
                 leak_test: None,
             }));
+            client.lock().unwrap().pause_history();
             app.manage(client.clone());
             system::tray(app.handle())?;
             system::monitor(client, startup, dns);
@@ -1252,8 +1622,17 @@ fn main() {
             export_backup,
             save_backup,
             set_language,
+            system::tray_privacy,
             check_update,
             public_ip,
+            map_origin,
+            network_epoch,
+            remote_backup::webdav_backup,
+            probe::network_echo,
+            automation::local_control,
+            path_test,
+            quality_check,
+            speed_sample,
             start_leak_test,
             finish_leak_test,
             core_version,

@@ -35,7 +35,7 @@ object Parser {
     }
 
     private val LINK_SCHEMES = listOf(
-        "vless://", "vmess://", "trojan://", "ss://", "hysteria2://", "hy2://", "wireguard://"
+        "vless://", "vmess://", "trojan://", "ss://", "hysteria2://", "hy2://", "tuic://", "wireguard://"
     )
 
     /** scheme, credentials, host, port, trailing slash or query, name */
@@ -89,6 +89,10 @@ object Parser {
         val t = text.trim()
         if (t.isEmpty()) return Result(emptyList(), "empty")
 
+        if (t.lineSequence().firstOrNull { it.substringBefore('#').isNotBlank() }
+                ?.substringBefore('#')?.trim().equals("[Interface]", true)) {
+            return Result(listOfNotNull(runCatching { wireGuardFile(t, group) }.getOrNull()), "wireguard")
+        }
         // JSON (Xray or sing-box)
         if (t.startsWith("{") || t.startsWith("[")) {
             runCatching { parseJsonConfig(t, group) }.getOrNull()?.let { if (it.isNotEmpty()) return Result(it, "json") }
@@ -120,6 +124,7 @@ object Parser {
                 t.startsWith("vmess://") -> parseVmess(t, group)
                 t.startsWith("ss://") -> parseShadowsocks(t, group)
                 t.startsWith("hysteria2://") || t.startsWith("hy2://") -> parseHysteria2(t, group)
+                t.startsWith("tuic://") -> parseTuic(t, group)
                 t.startsWith("wireguard://") -> parseWireGuard(t, group)
                 else -> parseProxy(t, group)
             }
@@ -156,7 +161,7 @@ object Parser {
             if (i > 0) params[dec(kv.substring(0, i))] = dec(kv.substring(i + 1))
             else if (kv.isNotEmpty()) params[dec(kv)] = ""
         }
-        return LinkParts(dec(uri.rawUserInfo), host, port, params, dec(uri.rawFragment))
+        return LinkParts(dec(uri.rawUserInfo?.replace("+", "%2B")), host, port, params, dec(uri.rawFragment))
     }
 
     private fun streamSettings(p: Map<String, String>, defaultSecurity: String): JSONObject {
@@ -358,6 +363,27 @@ object Parser {
             streamSettings(mapOf("security" to "tls", "sni" to tlsName), "tls"))
     }
 
+    private fun parseTuic(link: String, group: String): ServerConfig? {
+        val part = splitLink(link) ?: return null
+        val uuid = part.userInfo.substringBefore(':')
+        val password = part.userInfo.substringAfter(':',"")
+        require(java.util.UUID.fromString(uuid).toString().equals(uuid,true) && password.isNotEmpty())
+        val host = part.host.removeSurrounding("[","]")
+        val params = part.params
+        val congestion = params["congestion_control"] ?: params["congestion"] ?: "cubic"
+        val relay = params["udp_relay_mode"] ?: "native"
+        require(congestion in listOf("cubic","new_reno","bbr") && relay in listOf("native","quic"))
+        require(part.port in 1..65535)
+        val settings = JSONObject().put("address",host).put("port",part.port)
+            .put("uuid",uuid).put("password",password)
+            .put("sni",params["sni"] ?: params["server_name"] ?: host)
+            .put("congestion",congestion).put("relay",relay)
+            .put("alpn",JSONArray((params["alpn"] ?: "h3").split(',').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("h3") }))
+        val out = JSONObject().put("protocol","tuic").put("settings",settings)
+        return ServerConfig(name=part.name.ifBlank { host }, protocol="TUIC", address=host,
+            port=part.port, summary="TUIC v5 · QUIC", outboundJson=out.toString(), group=group, raw=link)
+    }
+
     private fun parseHysteria2(link: String, group: String): ServerConfig? {
         val normalized = link.replaceFirst("hy2://", "hysteria2://")
         val parts = splitLink(normalized) ?: return null
@@ -392,6 +418,80 @@ object Parser {
         )
     }
 
+    // Preserve each peer and its allowed routes. Never run wg-quick hooks or apply OS routing instructions.
+    private fun wireGuardFile(text: String, group: String): ServerConfig {
+        var section = 0
+        val iface = mutableMapOf<String,String>()
+        val peerFields = mutableListOf<MutableMap<String,String>>()
+        var values = iface
+        for (raw in text.lineSequence()) {
+            val line = raw.substringBefore('#').trim()
+            if (line.isEmpty()) continue
+            when (line.lowercase()) {
+                "[interface]" -> { require(section == 0); section = 1 }
+                "[peer]" -> {
+                    require(section >= 1 && peerFields.size < 128)
+                    section = 2
+                    values = mutableMapOf()
+                    peerFields.add(values)
+                }
+                else -> {
+                    require('=' in line)
+                    val key = line.substringBefore('=').trim().lowercase()
+                    val value = line.substringAfter('=').trim()
+                    if (key in listOf("dns","table","saveconfig","preup","postup","predown","postdown","listenport","fwmark")) continue
+                    require(if (section == 1) key in listOf("address","privatekey","mtu")
+                        else key in listOf("publickey","endpoint","allowedips","persistentkeepalive","presharedkey"))
+                    if (key in values) {
+                        require(key == "address" || key == "allowedips")
+                        values[key] = values.getValue(key) + "," + value
+                    } else values[key] = value
+                }
+            }
+        }
+        fun key(name: String) = values.getValue(name).also {
+            require(java.util.Base64.getDecoder().decode(it).size == 32)
+        }
+        fun ranges(name: String) = JSONArray(values.getValue(name).split(',').map {
+            val ip = it.trim().substringBefore('/')
+            val bits = it.trim().substringAfter('/', "").toInt()
+            require(android.util.Patterns.IP_ADDRESS.matcher(ip).matches() ||
+                (':' in ip && ip.all { c -> c in "0123456789abcdefABCDEF:." } &&
+                    java.net.InetAddress.getByName(ip) is java.net.Inet6Address))
+            require(bits in 0..(if (':' in ip) 128 else 32))
+            "$ip/$bits"
+        })
+        val peers = JSONArray()
+        val keys = mutableSetOf<String>()
+        var firstHost = ""
+        var firstPort = 0
+        require(peerFields.isNotEmpty())
+        for (fields in peerFields) {
+            values = fields
+            val endpoint = values.getValue("endpoint")
+            val uri = java.net.URI("udp://$endpoint")
+            val host = requireNotNull(uri.host).removeSurrounding("[", "]")
+            require(uri.port in 1..65535 && uri.userInfo == null && uri.path.isNullOrEmpty() &&
+                uri.query == null && uri.fragment == null)
+            val peer = JSONObject().put("endpoint", endpoint).put("publicKey", key("publickey"))
+                .put("allowedIPs", ranges("allowedips"))
+            if ("presharedkey" in values) peer.put("preSharedKey", key("presharedkey"))
+            values["persistentkeepalive"]?.let {
+                peer.put("keepAlive", if (it.equals("off", true)) 0 else it.toInt().also { n -> require(n in 0..65535) })
+            }
+            require(keys.add(peer.getString("publicKey")))
+            if (peers.length() == 0) { firstHost = host; firstPort = uri.port }
+            peers.put(peer)
+        }
+        values = iface
+        val settings = JSONObject().put("secretKey", key("privatekey")).put("address", ranges("address"))
+            .put("peers", peers)
+        iface["mtu"]?.let { settings.put("mtu", it.toInt().also { n -> require(n in 576..65535) }) }
+        val config = JSONObject().put("protocol", "wireguard").put("settings", settings).toString()
+        return ServerConfig(name = firstHost, protocol = "WIREGUARD", address = firstHost, port = firstPort,
+            summary = "WireGuard, UDP", outboundJson = config, group = group, raw = config)
+    }
+
     private fun parseWireGuard(link: String, group: String): ServerConfig? {
         val parts = splitLink(link) ?: return null
         val p = parts.params
@@ -404,12 +504,18 @@ object Parser {
                 put("peers", JSONArray().put(JSONObject().apply {
                     put("publicKey", p["publickey"] ?: p["publicKey"] ?: "")
                     p["presharedkey"]?.let { put("preSharedKey", it) }
-                    put("endpoint", "${parts.host}:${parts.port}")
+                    val host = parts.host.removeSurrounding("[", "]")
+                    put("endpoint", if (':' in host) "[$host]:${parts.port}" else "$host:${parts.port}")
                     put("allowedIPs", JSONArray(listOf("0.0.0.0/0", "::/0")))
-                    p["reserved"]?.let { r ->
-                        put("reserved", JSONArray(r.split(",").mapNotNull { it.trim().toIntOrNull() }))
+                    (p["keepalive"] ?: p["persistentkeepalive"])?.let {
+                        put("keepAlive", it.toInt().also { n -> require(n in 0..65535) })
                     }
                 }))
+                p["reserved"]?.let { r ->
+                    val bytes = r.split(",").map { it.trim().toInt() }
+                    require(bytes.size == 3 && bytes.all { it in 0..255 })
+                    put("reserved", JSONArray(bytes))
+                }
             })
         }
         return ServerConfig(
@@ -455,7 +561,7 @@ object Parser {
         }
         if (s.has("address") && s.has("port")) return s.optString("address") to s.optInt("port")
         s.optJSONArray("peers")?.optJSONObject(0)?.optString("endpoint")?.let { ep ->
-            return ep.substringBeforeLast(':') to (ep.substringAfterLast(':').toIntOrNull() ?: 0)
+            return ep.substringBeforeLast(':').removeSurrounding("[", "]") to (ep.substringAfterLast(':').toIntOrNull() ?: 0)
         }
         return "" to 0
     }

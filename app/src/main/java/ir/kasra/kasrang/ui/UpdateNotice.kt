@@ -27,7 +27,7 @@ import kotlinx.coroutines.CancellationException
 private const val LOW_USAGE_INTERVAL = 24 * 60 * 60_000L
 
 @Composable
-internal fun UpdateNotice(activity: MainActivity, lowUsage: Boolean, busy: Boolean, install: (UpdateInfo) -> Unit) {
+internal fun UpdateNotice(activity: MainActivity, lowUsage: Boolean, progress: ir.kasra.kasrang.core.UpdateProgress?, install: (UpdateInfo) -> Unit) {
     val prefs = remember { activity.getSharedPreferences("updates", 0) }
     var available by remember { mutableStateOf<UpdateInfo?>(null) }
     var lastAttempt by remember { mutableLongStateOf(-60_000L) }
@@ -59,16 +59,40 @@ internal fun UpdateNotice(activity: MainActivity, lowUsage: Boolean, busy: Boole
         }
     }
     val p = LocalPalette.current
+    if (progress != null) {
+        val percent = progress.percent
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+            .background(p.tonal, RoundedCornerShape(16.dp)).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(when {
+                    progress.verifying -> "Verifying update…"
+                    progress.delta -> "Downloading patch…"
+                    else -> "Downloading update…"
+                }, Modifier.weight(1f), style = KasraTypography.labelLarge, color = p.text)
+                if (percent != null) Text("$percent%", color = p.accent)
+            }
+            if (!progress.verifying && percent != null) {
+                androidx.compose.material3.LinearProgressIndicator(progress = { percent / 100f },
+                    modifier = Modifier.fillMaxWidth(), color = p.accent, trackColor = p.hairline)
+            } else androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth(), color = p.accent)
+            val limit = if (progress.length > 0) " / " + formatBytes(progress.length) else ""
+            val rate = if (progress.bytesPerSecond > 0) "  ·  " + formatBytes(progress.bytesPerSecond) + "/s" else ""
+            Text(formatBytes(progress.received) + limit + rate, color = p.muted,
+                style = KasraTypography.labelMedium, translate = false)
+        }
+        return
+    }
     AnimatedVisibility(available != null) {
         val info = available ?: return@AnimatedVisibility
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
             .background(p.tonal, RoundedCornerShape(16.dp)).padding(start = 14.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
             verticalAlignment = Alignment.CenterVertically) {
-            Text(if (busy) "Downloading update…" else "Version ${info.latestVersion} available",
+            Text("Version ${info.latestVersion} available",
                 Modifier.weight(1f), style = KasraTypography.labelLarge, color = p.text)
-            TextButton(enabled = !busy, onClick = { install(info) }) { Text("Update") }
-            if (!busy) ToolbarButton(Icons.Rounded.Close, "Dismiss this version") {
+            TextButton(onClick = { install(info) }) { Text("Update") }
+            ToolbarButton(Icons.Rounded.Close, "Dismiss this version") {
                 prefs.edit().putString("dismissed", info.latestVersion).apply()
                 available = null
             }

@@ -11,6 +11,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,11 +38,34 @@ private fun Palette.of(level: Level, normal: Color) = when (level) {
     Level.ENDED -> danger
 }
 
+/** The countdown is local. Resume immediately after sleep without fetching the feed. */
+@Composable
+private fun subscriptionClock(expiry: Long): Long {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var clock by remember(expiry) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(owner, expiry) {
+        if (expiry <= 0) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                val now = System.currentTimeMillis()
+                clock = now
+                val remaining = expiry - now
+                val wait = if (remaining > 0) minOf(remaining, remaining % 60_000L + 1) else 60_000L
+                kotlinx.coroutines.delay(wait.coerceIn(100L, 60_000L))
+            }
+        }
+    }
+    return clock
+}
+
+private fun localDateTime(ms: Long) = ir.kasra.kasrang.core.Language.date(ms) +
+    " " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ms))
+
 /** Remaining traffic and expiry of one subscription. */
 @Composable
-internal fun SubscriptionCard(name: String, usage: SubscriptionUsage, onClick: () -> Unit) {
+internal fun SubscriptionCard(name: String, usage: SubscriptionUsage, fetchedAt: Long, onClick: () -> Unit) {
     val p = LocalPalette.current
-    val now = System.currentTimeMillis()
+    val now = subscriptionClock(usage.expiresAtMs)
     Column(
         Modifier.padding(horizontal = 16.dp).fillMaxWidth()
             .panel(p, Corners.card)
@@ -63,13 +87,20 @@ internal fun SubscriptionCard(name: String, usage: SubscriptionUsage, onClick: (
             }
         }
         Text(usage.trafficText(), color = p.of(usage.trafficLevel(), p.muted), style = KasraTypography.bodySmall)
+        val details = listOfNotNull(
+            if (usage.expiresAtMs > 0) "Expiry · ${localDateTime(usage.expiresAtMs)}" else null,
+            if (fetchedAt > 0) "Last sync · ${localDateTime(fetchedAt)}" else null,
+        )
+        if (details.isNotEmpty()) Text(details.joinToString("\n") { ir.kasra.kasrang.core.Language.tr(it) },
+            color = p.muted, style = KasraTypography.bodySmall, translate = false)
     }
 }
 
 /** The most urgent subscription that is ending, shown on the home screen. */
 @Composable
 internal fun SubscriptionWarning(subscriptions: List<Subscription>, onClick: () -> Unit) {
-    val now = System.currentTimeMillis()
+    val now = subscriptionClock(subscriptions.mapNotNull { it.usage?.expiresAtMs }
+        .filter { it > System.currentTimeMillis() }.minOrNull() ?: 0L)
     val due = subscriptions.mapNotNull { sub ->
         val usage = sub.usage ?: return@mapNotNull null
         usage.warning(now)?.let { Triple(sub.name, usage.level(now), it) }

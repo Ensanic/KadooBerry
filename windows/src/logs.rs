@@ -53,12 +53,16 @@ pub struct Entry {
 #[derive(Default)]
 pub struct Log {
     entries: VecDeque<Entry>,
+    pub paused: bool,
     /// The least severe core message to keep. The app's own few entries are always kept.
     pub level: Level,
 }
 
 impl Log {
     pub fn push(&mut self, entry: Entry) {
+        if self.paused {
+            return;
+        }
         if self.entries.len() == MAX {
             self.entries.pop_front();
         }

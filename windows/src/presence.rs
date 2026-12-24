@@ -231,7 +231,7 @@ impl Presence {
 
     pub fn sync(&self, profile: &Profile, engine: &Engine) {
         let settings = &profile.discord;
-        let value = if settings.enabled {
+        let value = if settings.enabled && !crate::system::private_session() {
             activity(profile, engine, false).map(|activity| Snapshot {
                 activity,
                 settings: settings.clone(),

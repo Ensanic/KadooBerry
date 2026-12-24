@@ -83,10 +83,80 @@ function serverActions(s){
   verbatim($("sheet-title"));
   if(s.notes)area.append(verbatim(node("p","memo",s.notes)));
   option(area,"Edit server","Address, TLS settings and notes",()=>editor(s));
+  option(area,"Xray outbound","JSON",async()=>{
+    const data=await invoke("export_server",{id:s.id});
+    const original=JSON.stringify(data.outbound,null,2);
+    const el=panel("Xray outbound","Contains credentials. Edit only a trusted server. Disconnect it before saving.");
+    const code=node("textarea","wide");code.rows=12;code.dir="ltr";code.spellcheck=false;
+    code.maxLength=131072;code.value=original;
+    const forbidden=["outbounds","inbounds","routing","api","dns","policy","stats"];
+    const validate=()=>{
+      let valid=false;
+      try {
+        const x=JSON.parse(code.value);
+        valid=!!x&&typeof x==="object"&&!Array.isArray(x)&&!!x.protocol&&!!x.settings&&!forbidden.some(k=>k in x);
+      }catch{}
+      $("sheet-error").textContent=valid?"":"Invalid outbound";
+      save.disabled=!valid;
+      return valid;
+    };
+    const save=action("Save changes",async()=>{
+      if(!validate())return;
+      if(await submit("editOutbound",{id:s.id,data:code.value},"Changes saved"))delays.delete(s.id);
+    },"primary");
+    const tools=node("div","tools");
+    tools.append(
+      action("Format JSON",()=>{
+        try{code.value=JSON.stringify(JSON.parse(code.value),null,2);validate();}
+        catch{$("sheet-error").textContent=i18n.tr("Invalid outbound");}
+      },"plain"),
+      action("Reset",()=>{code.value=original;validate();},"plain"),
+      action("Copy JSON",async()=>{
+        try{await navigator.clipboard.writeText(code.value);notice("Copied");}
+        catch{notice("Copy failed");}
+      },"plain")
+    );
+    code.oninput=validate;
+    el.append(code,tools,save);
+  });
   option(area,"Data budget","Set a limit or reset usage",()=>budgetDialog(s));
   option(area,"Server health","Latency, jitter and reliability",async()=>{
     const el=panel(s.name,"Server health");
-    el.append(healthRow(await invoke("server_health",{id:s.id})));
+    const summaryBox=node("div","stack");
+    summaryBox.append(healthRow(await invoke("server_health",{id:s.id})));
+    const probeOut=node("p","note","");
+    const note=node("p","note","Application probe loss (not ICMP). Avoids background polling.");
+    const probeBtn=action("Run 5 probes",async()=>{
+      if(model.preferences.ultraLowUsage||privacyEnabled()){
+        probeOut.textContent=i18n.tr("Test unavailable");return;
+      }
+      probeBtn.disabled=true;
+      const samples=[];let missed=0;
+      try{
+        for(let i=0;i<5;i++){
+          if(!el.isConnected||!$("sheet").open||privacyEnabled())return;
+          probeOut.textContent=(i+1)+"/5…";
+          const ms=await invoke("ping",{id:s.id});
+          if(typeof ms==="number"&&ms>=0)samples.push(ms);
+          else missed++;
+          if(i<4)await new Promise(r=>setTimeout(r,200));
+        }
+        const loss=Math.round((missed/5)*100);
+        if(samples.length){
+          const avg=Math.round(samples.reduce((a,b)=>a+b,0)/samples.length);
+          let jitter=0;
+          if(samples.length>1){
+            let sum=0;for(let i=1;i<samples.length;i++)sum+=Math.abs(samples[i]-samples[i-1]);
+            jitter=Math.round(sum/(samples.length-1));
+          }
+          probeOut.textContent=avg+" ms · Jitter "+jitter+" ms · Loss "+loss+"%";
+        }else probeOut.textContent="Loss 100% · No reply";
+        summaryBox.replaceChildren(healthRow(await invoke("server_health",{id:s.id})));
+      }catch{if(el.isConnected)probeOut.textContent=i18n.tr("Test unavailable");}
+      finally{probeBtn.disabled=false;}
+    },"primary");
+    probeBtn.disabled=!!model.preferences.ultraLowUsage||privacyEnabled();
+    el.append(summaryBox,probeOut,note,probeBtn);
     el.append(action("Clear history",async()=>{
       if(await ask("Clear this server’s measurements?","Clear")){
         await invoke("clear_server_health",{id:s.id});$("sheet").close();
@@ -110,8 +180,16 @@ function editor(s){
   const fields={};
   const proxy=s.protocol==="http"||s.protocol==="socks";
   const account=proxy?{username:"Username",password:"Password"}:{};
-  for(const [key,title] of Object.entries({name:"Name",host:"Host",port:"Port",...account,sni:"Server name (SNI)",fingerprint:"TLS fingerprint",notes:"Notes"}))
+  for(const [key,title] of Object.entries({name:"Name",host:"Host",port:"Port",...account,sni:"Server name (SNI)",fingerprint:"TLS fingerprint",notes:"Notes",tags:"Tags"}))
     fields[key]=field(area,title,s[key],{port:"number",password:"password"}[key]||"text");
+  area.append(node("p","note","Separate tags with spaces"));
+  const validate=()=>{
+    const ok=!!fields.name.value.trim()&&!!fields.host.value.trim()&&!/\s/.test(fields.host.value.trim())&&
+      Number.isInteger(fields.port.valueAsNumber)&&fields.port.valueAsNumber>=1&&fields.port.valueAsNumber<=65535;
+    $("sheet-error").textContent=ok?"":"Enter a name, host and port between 1 and 65535.";
+    area.querySelector(".primary").disabled=!ok;
+  };
+  for(const field of Object.values(fields))field.oninput=validate;
   area.append(action("Save changes",async()=>{
     const edit={id:s.id};
     for(const [key,el] of Object.entries(fields))edit[key]=key in account?el.value:el.value.trim();
@@ -239,7 +317,7 @@ function backupDialog(restore){
     if(restore){
       const f=file.files[0];
       if(!f)throw Error("Select an encrypted backup.");
-      if(isLive()||["Paused","Reconnecting"].includes(model.status.phase))throw Error("Disconnect before restoring.");
+      if(model.status.blocked||isLive()||["Paused","Reconnecting"].includes(model.status.phase))throw Error("Disconnect before restoring.");
       if(await ask("Replace current data with this backup?","Replace"))await submit("importBackup",{data:await f.text(),password:password.value},"Backup restored");
     }else{
       if(password.value!==repeat.value)throw Error("Passwords don’t match.");
@@ -258,11 +336,22 @@ async function lanPanel(){
 }
 const DAY=86400000;
 /** What to show for a subscription: remaining traffic, expiry, and how urgent it is. */
+function remainingTime(ms) {
+  const minutes=Math.floor(ms/60000);
+  if(ms>=DAY)return Math.floor(ms/DAY)+"d "+Math.floor(minutes/60)%24+"h left";
+  if(minutes>=60)return Math.floor(minutes/60)+"h "+minutes%60+"m left";
+  if(minutes>0)return minutes+"m left";
+  return "Less than a minute left";
+}
+function feedDate(ms) {
+  return new Date(ms).toLocaleString(i18n.lang==="fa"?"fa-IR-u-ca-persian":undefined,
+    {year:"numeric",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
+}
 function feedState(name){
   const usage=model.usage?.[name];
   if(!usage)return null;
   const {usedBytes,totalBytes,expiresAtMs}=usage, left=Math.max(0,totalBytes-usedBytes);
-  const until=expiresAtMs-Date.now(), days=Math.ceil(until/DAY);
+  const until=expiresAtMs-Date.now(), synced=model.subscriptionFetchedAt?.[name];
   const spent=totalBytes>0&&!left, expired=expiresAtMs>0&&until<=0;
   const low=totalBytes>0&&usedBytes>=totalBytes*.9, soon=expiresAtMs>0&&until<=3*DAY;
   const date=expiresAtMs?new Date(expiresAtMs).toLocaleDateString(i18n.lang==="fa"?"fa-IR-u-ca-persian":undefined,{year:"numeric",month:"short",day:"numeric"}):"";
@@ -270,8 +359,8 @@ function feedState(name){
     name, urgent:spent||expired, warn:low||soon,
     percent:totalBytes?Math.min(100,Math.floor(usedBytes*100/totalBytes)):null,
     traffic:!totalBytes?bytes(usedBytes)+" used · No traffic limit":spent?"No traffic left":bytes(left)+" left of "+bytes(totalBytes),
-    expiry:!expiresAtMs?"No expiry date":expired?"Expired on "+date:
-      until<=DAY?"Expires within 24 hours":days<=30?"Expires in "+days+" days":"Expires on "+date,
+    expiry:!expiresAtMs?"No expiry date":expired?"Expired on "+date:remainingTime(until),
+    expiresAtMs, synced,
     alerts:[expired||soon?"expiry":"",spent||low?"traffic":""].filter(Boolean)
   };
 }
@@ -289,6 +378,10 @@ function feedCard(state){
     card.append(bar);
   }
   card.append(node("small","",state.traffic));
+  const details=node("small","feed-times");
+  if(state.expiresAtMs)details.append(node("span","","Expiry · "+feedDate(state.expiresAtMs)));
+  details.append(node("span","",state.synced?"Last sync · "+feedDate(state.synced):"Last sync unknown"));
+  card.append(details);
   return card;
 }
 function renderFeeds(filter){
@@ -310,8 +403,27 @@ function renderFeedWarning(){
   banner.onclick=()=>{ go("servers");$("group-filter").value=states.length>1?"":worst.name;listServers(); };
 }
 
+// Only update visible clocks. Keep the keyboard focus and scroll position of the server list.
+function refreshFeedClock(){
+  if(!model || document.hidden || !model.subscriptions.length)return;
+  if(page==="servers"){
+    for(const card of $("feeds").children){
+      const state=feedState(card.querySelector("b").textContent);
+      if(!state)continue;
+      const label=card.querySelector(".feed-expiry");
+      if(label.textContent!==i18n.tr(state.expiry))label.textContent=state.expiry;
+      card.classList.toggle("urgent",state.urgent);
+      card.classList.toggle("warn",state.warn&&!state.urgent);
+    }
+  }
+  if(page==="home")renderFeedWarning();
+}
+setInterval(refreshFeedClock,15000);
+document.addEventListener("visibilitychange",refreshFeedClock);
+addEventListener("focus",refreshFeedClock);
+
 // Dates follow the calendar of the language.
-addEventListener("languagechanged",()=>{ if(model){renderFeeds($("group-filter").value);renderFeedWarning();} });
+addEventListener("languagechanged",()=>{ if(typeof model!=="undefined"&&model){renderFeeds($("group-filter").value);renderFeedWarning();} });
 
 let copied=null, offered="", checkingClipboard=false;
 function showCopied(text){
@@ -344,6 +456,24 @@ async function importCopied(){
   }
 }
 
+let stagedVersion="",attemptedStage="";
+const quietSetup=document.getElementById("quiet-setup");
+document.getElementById("quiet-setup-row").hidden=!navigator.userAgent.includes("Windows");
+quietSetup.checked=localStorage.getItem("quietSetup")==="1";
+quietSetup.onchange=()=>localStorage.setItem("quietSetup",quietSetup.checked?"1":"0");
+const backgroundDownload=document.getElementById("background-download");
+backgroundDownload.checked=localStorage.getItem("autoStage")==="1";
+backgroundDownload.onchange=()=>{
+  localStorage.setItem("autoStage",backgroundDownload.checked?"1":"0");
+  if(backgroundDownload.checked){attemptedStage="";stageIfNeeded();}
+};
+function stageIfNeeded(){
+  if(!backgroundDownload.checked || !model || model.preferences.ultraLowUsage || installing ||
+     !newRelease?.updateAvailable || !newRelease.canInstall || newRelease.latestVersion.includes("-") ||
+     [attemptedStage,dismissedVersion,stagedVersion].includes(newRelease.latestVersion))return;
+  attemptedStage=newRelease.latestVersion;
+  installUpdate(newRelease,true);
+}
 let newRelease, installing=false, nextUpdateCheck=0, lastUpdateAttempt=0, checkingUpdates=false;
 const dailyUpdateInterval=24*60*60000;
 let dismissedVersion, lastLowUsageCheck=0;
@@ -352,13 +482,26 @@ try {
   lastLowUsageCheck=Number(localStorage.getItem("lastLowUsageUpdateCheck"))||0;
 } catch {}
 
+function updateProgress(p){
+  if(!installing)return;
+  const bar=$("update-bar"), stats=$("update-stats");
+  const known=Number.isFinite(p.length)&&p.length>0;
+  $("update-label").textContent=p.verifying?"Verifying update…":p.delta?"Downloading patch…":"Downloading update…";
+  bar.hidden=stats.hidden=false;
+  if(!known || p.verifying)bar.removeAttribute("value");
+  else {bar.max=p.length;bar.value=p.received;}
+  stats.textContent=(known?Math.min(100,Math.floor(p.received*100/p.length))+"%  ·  ":"")+
+    bytes(p.received)+(known?" / "+bytes(p.length):"")+(p.rate?"  ·  "+speed(p.rate):"");
+}
 function showUpdateNotice(){
+  if(!installing)$("update-bar").hidden=$("update-stats").hidden=true;
   const banner=$("update-notice");
   banner.hidden=!installing && (!newRelease?.updateAvailable || !newRelease.canInstall ||
     dismissedVersion===newRelease.latestVersion);
   if(banner.hidden)return;
   banner.toggleAttribute("data-busy",installing);
-  $("update-label").textContent=installing?"Downloading and verifying update…":
+  $("update-label").textContent=installing?"Downloading update…":
+    stagedVersion===newRelease.latestVersion ? i18n.tr("Ready to install")+" · "+stagedVersion :
     "KadooBerry "+newRelease.latestVersion+" is available";
   $("install-update").disabled=installing;
   $("dismiss-update").hidden=installing;
@@ -378,38 +521,80 @@ async function autoCheck(onReturn=false){
     newRelease=await invoke("check_update");
     nextUpdateCheck=Date.now()+5*60000;
     showUpdateNotice();
+    stageIfNeeded();
   } catch {
     nextUpdateCheck=Date.now()+60000;
   } finally {checkingUpdates=false;}
 }
 
-async function installUpdate(release){
+async function installUpdate(release,stageOnly=false){
   if(installing || !release?.canInstall)return;
   installing=true;
-  if($("sheet").open)$("sheet").close();
+  if(!stageOnly && $("sheet").open)$("sheet").close();
   showUpdateNotice();
+  if(!stageOnly)document.querySelector("main").scrollTop=0;
+  let off;
   try {
-    const result=await invoke("install_update",{version:release.latestVersion});
-    dismissedVersion=release.latestVersion;
-    notice(result);
-  } catch(e){notice(String(e));}
-  finally {installing=false;showUpdateNotice();}
+    off=await window.__TAURI__.event?.listen("update-progress",e=>updateProgress(e.payload)).catch(()=>null);
+    const result=await invoke("install_update",{version:release.latestVersion,stageOnly,quiet:quietSetup.checked&&!stageOnly});
+    if(stageOnly)stagedVersion=release.latestVersion;
+    else {dismissedVersion=release.latestVersion;notice(result);}
+  } catch(e){if(!stageOnly)notice(String(e));}
+  finally {off?.();installing=false;showUpdateNotice();}
 }
 
-async function checkUpdates(){
-  const area=panel("Check for updates","Checking GitHub Releases…");
+async function checkUpdates(beta=false){
+  const area=panel(beta?"Check beta separately":"Check for updates","Checking GitHub Releases…");
   try{
-    const r=await invoke("check_update");
+    const r=await invoke("check_update",{beta});
     area.replaceChildren(node("b","",r.updateAvailable?"Version "+r.latestVersion+" is available":"Up to date · "+r.currentVersion));
+    if(beta)area.append(node("p","note","Test release. Back up before installing. Automatic checks stay on stable."));
     if(r.updateAvailable && r.canInstall) {
       area.append(action("Update",()=>installUpdate(r),"primary"));
     }
     if(r.notes){const notes=verbatim(renderMarkdown(r.notes));notes.dir="auto";area.append(notes);};
     if(r.releaseUrl)area.append(action("Copy release URL",async()=>{await navigator.clipboard.writeText(r.releaseUrl);$("sheet").close();notice("Release URL copied");}));
-  }catch{area.replaceChildren(node("p","","Couldn’t read GitHub Releases. Check your connection and repository access."));}
+  }catch{area.replaceChildren(node("p","",beta?"No verified beta found. Check your connection and try again.":"Couldn’t read GitHub Releases. Check your connection and repository access."));}
 }
 
-// The address others see. Looked up once for each connection, never in Ultra Low Usage.
+// Network changes are detected locally. The independent origin lookup can
+// complete even if the exit answers first, but never across a session change.
+let routeEpoch, lastAddressCheck=0, originChecked=0, routeTimer, checkingRoute=false;
+function addressSession(){
+  const s=model.status;
+  return [s.phase,s.connectionId??s.startedAt,model.selected,!!s.blocked,!!model.preferences.ultraLowUsage,
+    !!model.preferences.killSwitch].join("|");
+}
+function resetRoute(){
+  ++addressRequest;
+  addressKey=null; originChecked=0;
+  window.routeMap?.setOrigin(null);
+  maskIp();
+  clearTimeout(routeTimer);
+  routeTimer=setTimeout(()=>{if(model&&!locked&&!privacyEnabled()&&!document.hidden)renderAddress();},650);
+}
+async function checkRoute(force=false){
+  if(!model || locked || privacyEnabled() || document.hidden || page!=="home" ||
+    model.preferences.ultraLowUsage || checkingRoute)return;
+  checkingRoute=true;
+  try {
+    const epoch=await invoke("network_epoch");
+    const changed=routeEpoch!==undefined && epoch!==routeEpoch;
+    routeEpoch=epoch;
+    if(locked || privacyEnabled() || document.hidden)return;
+    const age=Date.now()-lastAddressCheck;
+    if(changed||force)resetRoute();
+    else if(!addressKey || age>300000 || (addressStatus==="Unavailable" && age>45000)) {
+      addressKey=null;renderAddress();
+    }
+  } catch {} finally {checkingRoute=false;}
+}
+setInterval(()=>checkRoute(),5000);
+window.addEventListener("online",()=>checkRoute(true));
+window.addEventListener("offline",resetRoute);
+window.addEventListener("focus",()=>checkRoute());
+document.addEventListener("visibilitychange",()=>checkRoute());
+navigator.connection?.addEventListener?.("change",()=>checkRoute());
 let addressKey, addressRequest=0, addressValue, addressStatus="—", addressVisible=false;
 function drawIp(){
   const button=$("ip-visibility"), label=addressVisible?"Hide IP address":"Show IP address";
@@ -427,17 +612,18 @@ function drawIp(){
 }
 function maskIp(){
   if(addressVisible){addressVisible=false;drawIp();}
+  document.dispatchEvent(new Event("mask-ips"));
 }
 window.addEventListener("blur",maskIp);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)maskIp();});
 document.addEventListener("click",event=>{
   if(event.target.closest("[data-go]"))maskIp();
 });
-addEventListener("languagechanged",drawIp);
+addEventListener("languagechanged",()=>{if(typeof model!=="undefined"&&model)drawIp();});
 const countryName=code=>i18n.country(code,catalog.find(c=>c.code===code)?.name||code);
 function renderAddress(){
   const live=isLive(), down=!live&&(model.status.blocked||model.status.phase==="Reconnecting");
-  const key=live?"vpn "+model.selected+" "+(model.status.startedAt||""):down?"down":"regular";
+  const key=addressSession();
   $("leak-test").disabled=!live||locked;
   $("leak-test").title=live?"":"Connect to a server first";
   if(locked||key===addressKey)return;
@@ -445,15 +631,16 @@ function renderAddress(){
   maskIp();
   addressKey=key;
   $("ip-refresh").disabled=down;
+  if(!live)originChecked=0;
   if(down){addressRequest++;showAddress("Not connected");}
-  else if(model.preferences.ultraLowUsage)showAddress("Not checked");
-  else lookUpAddress();
+  else if(model.preferences.ultraLowUsage){window.routeMap?.setOrigin(null);showAddress("Not checked");}
+  else lookUpAddress(false);
 }
 function showAddressCountry(){
   const code=$("ip-country").dataset.code;
   $("ip-country").textContent=code?countryName(code):"";
 }
-addEventListener("languagechanged",showAddressCountry);
+addEventListener("languagechanged",()=>{if(typeof $==="function")showAddressCountry();});
 function showAddress(text,found){
   $("ip-label").textContent=isLive()?"VPN IP address":"Your IP address";
   addressValue=found?.ip;
@@ -465,17 +652,36 @@ function showAddress(text,found){
   showAddressCountry();
   $("ip-flag").replaceChildren(found?.country&&catalog.some(c=>c.code===found.country)?flagImage(found.country):icon("globe"));
 }
-async function lookUpAddress(){
-  const request=++addressRequest;
+async function lookUpAddress(manual=true){
+  if(!model || locked || privacyEnabled() || model.status.blocked || model.status.phase==="Reconnecting")return;
+  const request=++addressRequest, session=addressSession();
+  const valid=()=>request===addressRequest && session===addressSession() && !privacyEnabled();
+  lastAddressCheck=Date.now();
+  if(isLive() && !model.preferences.ultraLowUsage && !model.preferences.killSwitch &&
+      !$("route-map").classList.contains("hidden-card") && localStorage.getItem("originCheck")!=="off" &&
+      (manual || !originChecked || Date.now()-originChecked>=300000)){
+    window.routeMap?.setOrigin(null);
+    const origin=async retry=>{
+      if(!valid() || !isLive() || document.hidden)return;
+      try{
+        const result=await invoke("map_origin");
+        if(valid() && result?.country){
+          originChecked=Date.now();
+          window.routeMap?.setOrigin(result);
+        }
+      }catch{if(!retry && valid())setTimeout(()=>origin(true),2200);}
+    };
+    origin(false);
+  }
   showAddress("Checking…");
   $("ip-refresh").disabled=true;
   try{
     const found=await invoke("public_ip");
-    if(request!==addressRequest)return;
+    if(!valid())return;
     // The session changed on the way: this answer is about the other connection.
     if(found.vpn!==isLive()){addressKey=null;showAddress("—");}
     else showAddress(found.ip,found);
-  }catch{if(request===addressRequest)showAddress("Unavailable");}
+  }catch{if(valid())showAddress("Unavailable");}
   finally{if(request===addressRequest)$("ip-refresh").disabled=false;}
 }
 
@@ -498,13 +704,30 @@ const leakAdvice={
 };
 function leakResult(title,kind,verdict,seen){
   const card=node("div","health"), head=node("div","between");
-  const [label,tone]=verdicts[kind==="webrtc"&&verdict==="unknown"?"safe":verdict];
+  if(!verdicts[verdict]||verdict==="unknown"){
+    card.append(node("b","",title),node("p","note","Test unavailable"));return card;
+  }
+  const [label,tone]=verdicts[verdict];
   head.append(node("b","",title),node("span","result "+tone,label));
   card.append(head,node("p","note",leakAdvice[kind][verdict]));
+  const addresses=node("div","stack");
+  addresses.hidden=true;
+  if(seen.length){
+    const toggle=action("Show IP address",()=>{
+      addresses.hidden=!addresses.hidden;
+      toggle.textContent=i18n.tr(addresses.hidden?"Show IP address":"Hide IP address");
+    },"plain");
+    const hide=()=>{
+      if(!card.isConnected){document.removeEventListener("mask-ips",hide);return;}
+      if(!addresses.hidden){addresses.hidden=true;toggle.textContent=i18n.tr("Show IP address");}
+    };
+    document.addEventListener("mask-ips",hide);
+    card.append(toggle,addresses);
+  }
   for(const item of seen){
     const row=node("div","seen "+item.verdict);
     row.append(node("bdi","",item.ip),verbatim(node("small","",[item.country&&countryName(item.country),item.network].filter(Boolean).join(" · "))));
-    card.append(row);
+    addresses.append(row);
   }
   return card;
 }
@@ -513,21 +736,25 @@ function leakTest(){
   const note=node("p","note","The test contacts bash.ws, Cloudflare and Google. It works best without other VPN or proxy extensions.");
   const start=action("Start test",async()=>{
     $("sheet-error").textContent="";
+    const session=addressSession();
+    area.querySelectorAll(".health").forEach(el=>el.remove());
     const progress=node("p","result proxy","Preparing the test…");
     progress.setAttribute("role","status");
     start.hidden=true;area.append(progress);
     let copy;
     try{
       const url=await invoke("start_leak_test");
+      if(!area.isConnected||!$("sheet").open)return;
       progress.textContent="Testing in your browser…";
       copy=action("Copy test link",async()=>{await navigator.clipboard.writeText(url);notice("Link copied. Open it in your browser.");},"plain");
       area.append(copy);
       const report=await invoke("finish_leak_test");
-      if(!area.isConnected){notice("Leak test finished");return;}
+      if(!area.isConnected||!$("sheet").open)return;
+      if(session!==addressSession() || (report.dns==="unknown"&&report.webrtc==="unknown"))throw Error();
       area.querySelectorAll(".health").forEach(el=>el.remove());
       note.before(leakResult("DNS","dns",report.dns,report.dnsServers),leakResult("WebRTC","webrtc",report.webrtc,report.webrtcAddresses));
       start.textContent="Test again";
-    }catch(e){if(area.isConnected)throw e;}
+    }catch{if(area.isConnected&&$("sheet").open)$("sheet-error").textContent=i18n.tr("Test unavailable");}
     finally{progress.remove();copy?.remove();start.hidden=false;}
   },"primary");
   area.append(note,start);
@@ -619,7 +846,7 @@ function healthRow(h){
     bar.title=(sample.ok?ms(sample.ms):"Timeout")+" · "+new Date(sample.tsMs).toLocaleTimeString();
     trace.append(bar);
   }
-  if(h.samples.length)row.append(trace);
+  if(h.samples.length)row.append(trace,node("small","","Missed probes · "+Math.floor(100*h.samples.filter(s=>!s.ok).length/h.samples.length)+"%"));
   row.append(node("p","note","Average "+ms(h.avgMs)+" · Jitter "+ms(h.jitterMs)+" · Min "+ms(h.minMs)+" · Max "+ms(h.maxMs)),
     node("small","",h.attempts?h.successes+" of "+h.attempts+" connections succeeded · "+h.successRate+"%":"No connection attempts"));
   return row;
@@ -647,13 +874,62 @@ async function activityView(clear=false){
     $("events").replaceChildren(out);
   }catch(e){notice(String(e));}
 }
+let qualitySession="",qualityBusy=false;
+function renderTests(){
+  const live=isLive(), low=model.preferences.ultraLowUsage;
+  const session=addressSession();
+  if(session!==qualitySession||page!=="tests")$("quality-result").replaceChildren();
+  qualitySession=session;
+  $("test-access").textContent=!live?"Connect to a server first.":low?"Disabled while saving data":"";
+  $("tests-leak").disabled=!live;
+  $("speed-test").disabled=$("path-test").disabled=!live||low;
+  for(const b of document.querySelectorAll("[data-check]"))b.disabled=!live||low||qualityBusy;
+}
+function setupTests(){
+$("tests-leak").onclick=()=>leakTest();
+for(const b of document.querySelectorAll("[data-check]"))b.onclick=async()=>{
+  if(qualityBusy||!isLive()||privacyEnabled())return;
+  const session=addressSession(),service=b.dataset.check,box=$("quality-result");
+  const valid=()=>page==="tests"&&session===addressSession()&&!privacyEnabled();
+  qualityBusy=true;renderTests();box.replaceChildren(node("span","note","Testing…"));
+  try{
+    const result=await invoke("quality_check",{service});
+    if(!valid())return;
+    box.replaceChildren();
+    const row=(label,value)=>{
+      const line=node("div","between");
+      line.append(node("span","",label),node("strong","",value));box.append(line);
+    };
+    if(service!=="quality")row(service,"Reachable");
+    else{
+      if(result.country)row("Exit country",countryName(result.country));
+      const expected=serverCountry(current()?.name||"");
+      if(expected&&result.country&&expected!==result.country)box.append(node("p","note","Exit country differs from the server label."));
+      box.append(node("p","note",result.stable?"Same IP across three checks":"IP changed during the test"));
+      row("Median response",result.median+" ms");
+      row("Variation",result.variation+" ms");
+    }
+  }catch{if(valid())box.replaceChildren(node("p","note","Test unavailable"));}
+  finally{qualityBusy=false;renderTests();}
+};
+}
+let lastConfiguredDns;
 function renderDashboard(){
+  const resolver=[model.preferences.dns,!!model.preferences.vpnDoq,!!model.preferences.vpnDoh].join("/");
+  if(lastConfiguredDns!==undefined && lastConfiguredDns!==resolver &&
+     localStorage.getItem("dns-warning")==="1"&&!privacyEnabled())
+    notice("Tunnel DNS changed. Review DNS settings.");
+  lastConfiguredDns=resolver;
   const prefs=model.preferences;
   showUpdateNotice();
+  $("network-probe").hidden=!navigator.userAgent.includes("Windows") || isLive() || model.status.blocked || prefs.ultraLowUsage;
+  renderTests();
+  $("noHistory").checked=!!prefs.noHistory;
+  if(prefs.noHistory){logEntries=[];$("lines").replaceChildren();}
   for(const key of ["ultraLowUsage","autoFailover","systemProxy"])$(key).checked=!!prefs[key];
   $("subAutoRefreshHours").value=prefs.subAutoRefreshHours||0;
   $("autoFailover").disabled=$("subAutoRefreshHours").disabled=prefs.ultraLowUsage;
-  $("systemProxy").disabled=prefs.tun;
+  $("systemProxy").disabled=prefs.tun||!!prefs.vpnBridge;
   $("mini").hidden=$("profiles").hidden=page!=="home";
   if(page==="home"){
     const server=current();
@@ -664,6 +940,87 @@ function renderDashboard(){
   }
 }
 function setupDashboard(){
+  setupTests();
+  $("path-test").onclick=()=>{
+    const area=panel("Connection test","Measures tunnel setup, certificate verification and the first HTTP response from Cloudflare.");
+    const results=node("div","stack");
+    const start=action("Start test",async()=>{
+      const session=addressSession();
+      start.disabled=true;results.replaceChildren(node("p","note","Testing…"));
+      try{
+        const values=await invoke("path_test");
+        results.replaceChildren();
+        if(session!==addressSession()){results.append(node("p","note","The connection changed. Try again."));return;}
+        const stages=["TCP + CONNECT","TLS","HTTP"];
+        for(let i=0;i<3;i++){
+          const row=node("div","between");
+          row.append(node("span","",stages[i]),node("strong","",values[i]===null?"Failed":values[i]+" ms"));
+          results.append(row);
+          if(values[i]===null)break;
+        }
+      }catch{results.replaceChildren(node("p","note","Connection test failed"));}
+      finally{start.disabled=false;}
+    },"primary");
+    area.append(results,start);
+  };
+  $("network-probe").onclick=()=>{
+    const area=panel("Network path","Uses system ICMP to Cloudflare (1.1.1.1) outside KadooBerry. Routers may ignore probes. Results stay here.");
+    const result=verbatim(node("pre","",""));
+    let stopped=false;
+    $("sheet").addEventListener("close",()=>{stopped=true;},{once:true});
+    const buttons=["ICMP packet loss","Trace route","Check MTU"].map((label,mode)=>action(label,async()=>{
+      buttons.forEach(b=>b.disabled=true);
+      const sizes=mode===2?[1280,1360,1400,1420,1450,1492,1500]:Array(mode===1?16:5).fill(0);
+      let received=0,max=0;
+      result.textContent="";
+      try{
+        for(let i=0;i<sizes.length;i++){
+          if(stopped||!area.isConnected||!$("sheet").open||document.hidden||privacyEnabled())return;
+          const [reply,hop]=await invoke("network_echo",{ttl:mode===1?i+1:64,size:sizes[i]});
+          if(reply){received++;max=sizes[i];}
+          if(mode===1){
+            result.textContent+=(i+1)+"   "+(hop||"*")+"\n";
+            if(reply)break;
+          }else result.textContent=(i+1)+"/"+sizes.length;
+          if(i+1<sizes.length)await new Promise(r=>setTimeout(r,250));
+        }
+        if(mode===0)result.textContent=i18n.tr(label)+" · "+(100-received*20)+"%";
+        if(mode===2)result.textContent=i18n.tr("Largest acknowledged IPv4 packet")+" · "+(max||"—");
+      }catch{result.textContent=i18n.tr("Test unavailable");}
+      finally{buttons.forEach(b=>b.disabled=false);}
+    }));
+    area.append(...buttons,result);
+  };
+  $("speed-test").onclick=()=>{
+    const area=panel("Speed test","Uses about 5 MB through the current tunnel. Measures a 4 MB download and a 1 MB upload to Cloudflare, including connection time.");
+    const result=node("strong");
+    area.append(result,action("Start test",async()=>{
+      const session=addressSession();
+      const valid=()=>Boolean($("sheet").open&&area.isConnected&&session===addressSession()&&isLive());
+      result.textContent="Testing…";
+      try{
+        const down=await invoke("speed_sample",{upload:false});
+        if(!valid())return;
+        result.textContent="↓ "+down.toFixed(1)+" Mbps";
+        const up=await invoke("speed_sample",{upload:true});
+        if(!valid())return;
+        result.textContent+="    ↑ "+up.toFixed(1)+" Mbps";
+      }catch{if(valid())result.textContent="Speed test failed";}
+    },"primary"));
+  };
+  $("noHistory").onchange=()=>configure({noHistory:$("noHistory").checked});
+  $("report").onclick=()=>{
+    const area=panel("Data & diagnostics","Server settings and activity stay on this device. Updates contact GitHub. Public IP checks use Cloudflare or Amazon. Subscriptions and tests contact their configured endpoints.");
+    const p=model.preferences;
+    const text=["KadooBerry "+$("app-version").textContent+" / Desktop",
+      "Mode = "+(p.tun?"TUN":"Proxy"),"Phase = "+model.status.phase,
+      "Servers = "+model.servers.length,"Subscriptions = "+model.subscriptions.length,
+      "Kill switch = "+!!p.killSwitch,"Low usage = "+!!p.ultraLowUsage,"History paused = "+!!p.noHistory].join("\n");
+    area.append(node("p","note","This report excludes addresses, server names, credentials and logs. It is copied locally."),
+      verbatim(node("pre","",text)),action("Copy diagnostics",async()=>{
+        await navigator.clipboard.writeText(text);$("sheet").close();notice("Copied");
+      },"primary"));
+  };
   $("ip-visibility").onclick=()=>{
     if(addressValue){addressVisible=!addressVisible;drawIp();}
   };
@@ -689,7 +1046,7 @@ function setupDashboard(){
     try{await invoke("toggle_mini_window");}finally{$("mini").disabled=false;}
   };
   for(const [id,fn] of Object.entries({profiles,mini,"ip-refresh":lookUpAddress,"leak-test":leakTest,lan:lanPanel,
-    simulate:simulator,updates:checkUpdates,backup:()=>backupDialog(false),restore:()=>backupDialog(true)}))
+    simulate:simulator,updates:()=>checkUpdates(false),"beta-updates":()=>checkUpdates(true),backup:()=>backupDialog(false),restore:()=>backupDialog(true)}))
     $(id).onclick=()=>Promise.resolve().then(fn).catch(message);
   for(const key of ["ultraLowUsage","autoFailover","systemProxy"])$(key).onchange=()=>configure({[key]:$(key).checked});
   $("subAutoRefreshHours").onchange=()=>configure({subAutoRefreshHours:Number($("subAutoRefreshHours").value)});

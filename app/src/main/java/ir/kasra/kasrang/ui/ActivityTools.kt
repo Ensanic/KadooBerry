@@ -78,6 +78,7 @@ internal fun HealthDetails(h: ServerHealthSummary) {
     if (measured) {
         Hint("Average ${ms(h.avgMs)} · Jitter ${ms(h.jitterMs)}")
         Hint("Min ${ms(h.minMs)} · Max ${ms(h.maxMs)}")
+        if (h.samples.isNotEmpty()) Hint("Missed probes · ${h.samples.count { !it.ok } * 100 / h.samples.size}%")
         if (h.attempts > 0) Hint("${h.successes} of ${h.attempts} connections succeeded · ${h.successRate}%")
     } else Hint("Connect or run a latency test to start.")
 }

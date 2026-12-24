@@ -67,7 +67,12 @@ fn package() -> &'static str {
     "KadooBerry-Windows-x64-Setup.exe"
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn package() -> &'static str {
+    "KadooBerry-macOS-Universal.dmg"
+}
+
+#[cfg(target_os = "linux")]
 fn package() -> &'static str {
     if std::env::var_os("APPIMAGE").is_some() {
         "KadooBerry-Linux-x86_64.AppImage"
@@ -82,12 +87,54 @@ fn package() -> &'static str {
     }
 }
 
+fn newer_stable(next: [u32; 3], current: &str) -> Option<bool> {
+    let (base, beta) = match current.split_once("-beta.") {
+        Some((base, n)) => {
+            n.parse::<u32>().ok()?;
+            (base, true)
+        }
+        None => (current, false),
+    };
+    let installed = version(base)?;
+    Some(next > installed || (next == installed && beta))
+}
+
 fn parse_release(body: &Value) -> Result<Update, String> {
+    read_release(body, false)
+}
+
+fn beta_version(tag: &str) -> Option<([u32; 3], u32)> {
+    let (base, n) = tag.split_once("-beta.")?;
+    if n.starts_with('0') || n.len() > 8 || !n.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Some((version(base)?, n.parse().ok()?))
+}
+
+fn latest_beta(list: &Value) -> Result<Update, String> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|release| read_release(release, true).ok())
+        .filter(|release| release.digest.is_some())
+        .max_by_key(|r| beta_version(&r.latest_version))
+        .ok_or_else(|| "No verified beta found. Check your connection and try again.".into())
+}
+
+fn read_release(body: &Value, beta: bool) -> Result<Update, String> {
     let invalid = "Invalid GitHub release.";
     let tag = body["tag_name"].as_str().ok_or(invalid)?;
     let latest = tag.strip_prefix('v').ok_or(invalid)?;
-    let next = version(latest).ok_or(invalid)?;
-    if body["draft"] == true || body["prerelease"] == true {
+    let available = if beta {
+        let (base, n) = beta_version(latest).ok_or(invalid)?;
+        match beta_version(CURRENT) {
+            Some(installed) => (base, n) > installed,
+            None => base > version(CURRENT).ok_or(invalid)?,
+        }
+    } else {
+        newer_stable(version(latest).ok_or(invalid)?, CURRENT).ok_or(invalid)?
+    };
+    if body["draft"] == true || (body["prerelease"] == true) != beta {
         return Err(invalid.into());
     }
     let name = package();
@@ -103,7 +150,7 @@ fn parse_release(body: &Value) -> Result<Update, String> {
     Ok(Update {
         current_version: CURRENT,
         latest_version: latest.to_owned(),
-        update_available: next > version(CURRENT).ok_or(invalid)?,
+        update_available: available,
         release_url: format!("{RELEASES}/tag/{tag}"),
         notes: body["body"]
             .as_str()
@@ -111,7 +158,7 @@ fn parse_release(body: &Value) -> Result<Update, String> {
             .chars()
             .take(32_768)
             .collect(),
-        can_install: digest(name).is_some(),
+        can_install: digest(name).is_some() && crate::portable_dir().is_none(),
         digest: digest(name),
         delta: digest(&format!("{name}.from-v{CURRENT}.kdp.gz")),
     })
@@ -158,23 +205,56 @@ fn metadata_cache() -> &'static Mutex<Option<(Instant, Update)>> {
     LAST_UPDATE.get_or_init(|| Mutex::new(None))
 }
 
-pub fn check(route: Option<&Tunnel>) -> Result<Update, String> {
-    let response = get(
-        route,
-        "https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases/latest",
-        15,
-    )?;
-    let update = parse_release(
-        &serde_json::from_reader(response.take(2_000_000))
-            .map_err(|_| "Could not read release metadata.")?,
-    )?;
+pub fn check(route: Option<&Tunnel>, beta: bool) -> Result<Update, String> {
+    let url = if beta {
+        "https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases?per_page=20"
+    } else {
+        "https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases/latest"
+    };
+    let response = get(route, url, 15)?;
+    let body = serde_json::from_reader(response.take(2_000_000))
+        .map_err(|_| "Could not read release metadata.")?;
+    let update = if beta {
+        latest_beta(&body)?
+    } else {
+        parse_release(&body)?
+    };
     if let Ok(mut entry) = metadata_cache().lock() {
         *entry = Some((Instant::now(), update.clone()));
     }
     Ok(update)
 }
 
-fn copy_verified(mut source: impl Read, mut dest: impl Write, digest: &str) -> Result<(), String> {
+#[derive(Clone, Serialize)]
+struct Progress {
+    received: u64,
+    length: Option<u64>,
+    rate: u64,
+    verifying: bool,
+    delta: bool,
+}
+
+fn copy_verified(source: impl Read, dest: impl Write, digest: &str) -> Result<(), String> {
+    stream_verified(source, dest, digest, None, false, &|_| {})
+}
+
+fn stream_verified(
+    mut source: impl Read,
+    mut dest: impl Write,
+    digest: &str,
+    length: Option<u64>,
+    delta: bool,
+    report: &dyn Fn(Progress),
+) -> Result<(), String> {
+    let mut last = Instant::now();
+    let mut previous = 0;
+    report(Progress {
+        received: 0,
+        length,
+        rate: 0,
+        verifying: false,
+        delta,
+    });
     let mut hash = Sha256::new();
     let mut buf = [0; 64 * 1024];
     let mut len = 0u64;
@@ -190,7 +270,26 @@ fn copy_verified(mut source: impl Read, mut dest: impl Write, digest: &str) -> R
         dest.write_all(&buf[..n])
             .map_err(|_| "Cannot save update. Check disk space.")?;
         hash.update(&buf[..n]);
+        let elapsed = last.elapsed();
+        if elapsed >= Duration::from_millis(250) {
+            report(Progress {
+                received: len,
+                length,
+                rate: ((len - previous) as f64 / elapsed.as_secs_f64()) as u64,
+                verifying: false,
+                delta,
+            });
+            previous = len;
+            last = Instant::now();
+        }
     }
+    report(Progress {
+        received: len,
+        length,
+        rate: 0,
+        verifying: true,
+        delta,
+    });
     if len == 0 || format!("{:x}", hash.finalize()) != digest {
         return Err("Update verification failed. Please retry.".into());
     }
@@ -199,7 +298,12 @@ fn copy_verified(mut source: impl Read, mut dest: impl Write, digest: &str) -> R
 
 // The webview supplies only the displayed version. Re-read the trusted release
 // and choose both the filename and installer command in the native process.
-fn download(route: Option<&Tunnel>, cache: PathBuf, requested: String) -> Result<PathBuf, String> {
+fn download(
+    route: Option<&Tunnel>,
+    cache: PathBuf,
+    requested: String,
+    report: &dyn Fn(Progress),
+) -> Result<PathBuf, String> {
     let saved = metadata_cache().lock().ok().and_then(|entry| {
         let (time, info) = entry.as_ref()?;
         (time.elapsed() < Duration::from_secs(600) && info.latest_version == requested)
@@ -207,7 +311,7 @@ fn download(route: Option<&Tunnel>, cache: PathBuf, requested: String) -> Result
     });
     let update = match saved {
         Some(info) => info,
-        None => check(route)?,
+        None => check(route, beta_version(&requested).is_some())?,
     };
     if !update.update_available || update.latest_version != requested {
         return Err("The release changed. Check for updates again.".into());
@@ -236,7 +340,10 @@ fn download(route: Option<&Tunnel>, cache: PathBuf, requested: String) -> Result
             None
         };
         let patched = base.zip(update.delta).is_some_and(|(base, expected)| {
-            try_delta(route, &base, &dir, &temp, &requested, &expected, &digest).is_ok()
+            try_delta(
+                route, &base, &dir, &temp, &requested, &expected, &digest, report,
+            )
+            .is_ok()
         });
         if !patched {
             let response = get(
@@ -245,7 +352,8 @@ fn download(route: Option<&Tunnel>, cache: PathBuf, requested: String) -> Result
                 600,
             )?;
             let out = File::create(&temp).map_err(|_| "Cannot save update.")?;
-            copy_verified(response, out, &digest)?;
+            let length = response.content_length();
+            stream_verified(response, out, &digest, length, false, report)?;
         }
         if file.exists() {
             fs::remove_file(&file).map_err(|_| "Close the previous installer and retry.")?;
@@ -269,6 +377,7 @@ fn try_delta(
     version: &str,
     patch_hash: &str,
     digest: &str,
+    report: &dyn Fn(Progress),
 ) -> Result<(), String> {
     let name = format!("{}.from-v{CURRENT}.kdp.gz", package());
     let response = get(
@@ -279,7 +388,8 @@ fn try_delta(
     let patch = dir.join(format!("{}.delta", uuid::Uuid::new_v4()));
     let result = (|| {
         let file = File::create_new(&patch).map_err(|e| e.to_string())?;
-        copy_verified(response, file, patch_hash)?;
+        let length = response.content_length();
+        stream_verified(response, file, patch_hash, length, true, report)?;
         apply_delta(base, &patch, target).map_err(|e| e.to_string())?;
         copy_verified(
             File::open(target).map_err(|e| e.to_string())?,
@@ -378,7 +488,7 @@ fn apply_delta(base: &Path, patch: &Path, target: &Path) -> std::io::Result<()> 
 }
 
 #[cfg(windows)]
-fn launch(path: &Path, app: &tauri::AppHandle) -> Result<String, String> {
+fn launch(path: &Path, app: &tauri::AppHandle, quiet: bool) -> Result<String, String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
@@ -388,7 +498,11 @@ fn launch(path: &Path, app: &tauri::AppHandle) -> Result<String, String> {
             std::ptr::null_mut(),
             windows_sys::w!("open"),
             wide.as_ptr(),
-            std::ptr::null(),
+            if quiet {
+                windows_sys::w!("/VERYSILENT /NORESTART")
+            } else {
+                std::ptr::null()
+            },
             std::ptr::null(),
             1,
         )
@@ -401,7 +515,7 @@ fn launch(path: &Path, app: &tauri::AppHandle) -> Result<String, String> {
 }
 
 #[cfg(not(windows))]
-fn launch(path: &Path, _app: &tauri::AppHandle) -> Result<String, String> {
+fn launch(path: &Path, _app: &tauri::AppHandle, _quiet: bool) -> Result<String, String> {
     use std::os::unix::fs::PermissionsExt;
     if package().ends_with(".AppImage") {
         let installed =
@@ -424,7 +538,11 @@ fn launch(path: &Path, _app: &tauri::AppHandle) -> Result<String, String> {
             path.display()
         ));
     }
-    let status = std::process::Command::new("xdg-open").arg(path).status();
+    #[cfg(target_os = "macos")]
+    let opener = "/usr/bin/open";
+    #[cfg(target_os = "linux")]
+    let opener = "xdg-open";
+    let status = std::process::Command::new(opener).arg(path).status();
     if !status.is_ok_and(|s| s.success()) {
         return Err(format!("Open the verified package at {}", path.display()));
     }
@@ -441,15 +559,76 @@ pub async fn install_update(
     app: tauri::AppHandle,
     state: State<'_, Shared>,
     version: String,
+    stage_only: Option<bool>,
+    quiet: Option<bool>,
 ) -> Result<String, String> {
+    let stage = stage_only.unwrap_or(false);
+    let quiet = cfg!(windows)
+        && quiet.unwrap_or(false)
+        && !stage
+        && !version.contains('-')
+        && crate::portable_dir().is_none();
+    let session = state.inner().clone();
+    if stage
+        && (version.contains('-')
+            || crate::portable_dir().is_some()
+            || state
+                .lock()
+                .map_err(|_| "Session unavailable.")?
+                .profile
+                .preferences
+                .ultra_low_usage)
+    {
+        return Err("Background downloads disabled.".into());
+    }
     let route = direct_route(&state)?;
     let cache = app
         .path()
         .app_cache_dir()
         .map_err(|_| "Cache unavailable.")?;
     tauri::async_runtime::spawn_blocking(move || {
-        let path = download(route.as_ref(), cache, version)?;
-        launch(&path, &app)
+        use tauri::Emitter;
+        static BUSY: Mutex<()> = Mutex::new(());
+        let _guard = BUSY
+            .try_lock()
+            .map_err(|_| "Download already in progress.")?;
+        let root = cache.join("updates");
+        if let Ok(entries) = fs::read_dir(root) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name == CURRENT
+                    || name == version
+                    || (self::version(&name).is_none() && beta_version(&name).is_none())
+                    || !entry.file_type().is_ok_and(|kind| kind.is_dir())
+                {
+                    continue;
+                }
+                let cached = entry.path().join(package());
+                if cached.symlink_metadata().is_ok_and(|m| {
+                    m.is_file()
+                        && m.modified()
+                            .ok()
+                            .and_then(|t| t.elapsed().ok())
+                            .is_some_and(|age| age > Duration::from_secs(604800))
+                }) {
+                    let _ = fs::remove_file(cached);
+                    let _ = fs::remove_dir(entry.path());
+                }
+            }
+        }
+        let path = download(route.as_ref(), cache, version, &|progress| {
+            let _ = app.emit_to("main", "update-progress", progress);
+        })?;
+        if stage {
+            return Ok("Ready to install".into());
+        }
+        if quiet {
+            let client = session.lock().map_err(|_| "Session unavailable.")?;
+            if client.in_session() || client.holding_back() || client.resolver_id.is_some() {
+                return Err("Disconnect before quiet installation.".into());
+            }
+        }
+        launch(&path, &app, quiet)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -459,6 +638,46 @@ pub async fn install_update(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn download_reports_actual_bytes_and_verification() {
+        let samples = std::cell::RefCell::new(Vec::new());
+        let data = b"test";
+        let digest = format!("{:x}", Sha256::digest(data));
+        stream_verified(&data[..], std::io::sink(), &digest, Some(4), true, &|p| {
+            samples.borrow_mut().push(p)
+        })
+        .unwrap();
+        let samples = samples.into_inner();
+        assert_eq!(samples[0].received, 0);
+        let end = samples.last().unwrap();
+        assert!(end.verifying && end.delta && end.received == 4 && end.length == Some(4));
+    }
+
+    #[test]
+    fn beta_install_does_not_downgrade_or_hide_final() {
+        assert_eq!(newer_stable([2, 1, 0], "3.0.0-beta.1"), Some(false));
+        assert_eq!(newer_stable([3, 0, 0], "3.0.0-beta.1"), Some(true));
+        assert_eq!(newer_stable([3, 0, 0], "3.0.0"), Some(false));
+    }
+
+    #[test]
+    fn manual_beta_ignores_drafts_missing_assets_and_stable() {
+        let beta = |n| {
+            json!({"tag_name":format!("v3.0.0-beta.{n}"), "prerelease":true,
+            "assets":[{"name":package(),"digest":format!("sha256:{}", "b".repeat(64))}]})
+        };
+        let mut draft = beta(11);
+        draft["draft"] = json!(true);
+        let mut empty = beta(12);
+        empty["assets"] = json!([]);
+        let mut stable = beta(13);
+        stable["prerelease"] = json!(false);
+        let list = json!([beta(2), beta(10), draft, empty, stable]);
+        assert_eq!(latest_beta(&list).unwrap().latest_version, "3.0.0-beta.10");
+        assert!(parse_release(&beta(10)).is_err());
+        assert!(beta_version("3.0.0-beta.1/../../x").is_none());
+    }
 
     #[test]
     fn only_stable_verified_release_is_installable() {

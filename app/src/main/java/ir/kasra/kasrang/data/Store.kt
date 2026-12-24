@@ -68,6 +68,19 @@ class Store(private val context: Context) {
         }
     }
 
+    @Suppress("DEPRECATION")
+    fun hardwareBacked(): Boolean? = runCatching {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = ks.getKey(ALIAS, null) as? SecretKey ?: return null
+        val factory = javax.crypto.SecretKeyFactory.getInstance(existing.algorithm, "AndroidKeyStore")
+        val info = factory.getKeySpec(existing, android.security.keystore.KeyInfo::class.java)
+            as android.security.keystore.KeyInfo
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            info.securityLevel == KeyProperties.SECURITY_LEVEL_STRONGBOX ||
+                info.securityLevel == KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT
+        } else info.isInsideSecureHardware
+    }.getOrNull()
+
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }

@@ -55,7 +55,19 @@ class Settings(context: Context) {
     var localLan by mutableStateOf(prefs.getBoolean("localLan", false))
         private set
 
+    var vpnBridge by mutableStateOf(prefs.getBoolean("vpnBridge",false))
+        private set
+    var wifiProxy by mutableStateOf(prefs.getBoolean("wifiProxy",false))
+        private set
+    fun chooseProxy(bridge: Boolean) {
+        updateMode(ConnMode.LOCAL_PROXY)
+        updateProxyAccess(tunProxy,tunLan,false)
+        vpnBridge = bridge
+        wifiProxy = !bridge
+        prefs.edit().putBoolean("vpnBridge",bridge).putBoolean("wifiProxy",!bridge).apply()
+    }
     fun proxyAddress(mode: ConnMode): String? = when {
+        mode == ConnMode.LOCAL_PROXY && (vpnBridge || wifiProxy) -> "127.0.0.1"
         mode == ConnMode.TUN && !tunProxy -> null
         if (mode == ConnMode.TUN) tunLan else localLan -> "0.0.0.0"
         else -> "127.0.0.1"
@@ -120,6 +132,23 @@ class Settings(context: Context) {
         private set
     var encryptServers by mutableStateOf(prefs.getBoolean("encrypt", true))
         private set
+    var originCheck by mutableStateOf(prefs.getBoolean("originCheck", true))
+        private set
+    var vpnDoq by mutableStateOf(prefs.getBoolean("vpnDoq",false))
+        private set
+    fun updateVpnDoq(value:Boolean) {
+        if(value) updateVpnDoh(false)
+        vpnDoq=value
+        prefs.edit().putBoolean("vpnDoq",value).apply()
+    }
+    var vpnDoh by mutableStateOf(prefs.getBoolean("vpnDoh", false))
+        private set
+    var udpPriority by mutableStateOf(prefs.getBoolean("udpPriority",false))
+        private set
+    fun updateUdpPriority(value:Boolean) {
+        udpPriority=value
+        prefs.edit().putBoolean("udpPriority",value).apply()
+    }
     var blockQuic by mutableStateOf(prefs.getBoolean("blockQuic", true))
         private set
     var ipv6 by mutableStateOf(prefs.getBoolean("ipv6", false))
@@ -145,8 +174,6 @@ class Settings(context: Context) {
         private set
     var subAutoRefreshHours by mutableStateOf(prefs.getInt("subAutoRefreshHours", 0))
         private set
-    var lastSubAutoRefreshMs by mutableStateOf(prefs.getLong("lastSubAutoRefreshMs", 0L))
-        private set
     var sortByPing by mutableStateOf(prefs.getBoolean("sortByPing", false))
         private set
     /** Copy time of the last clipboard entry that was checked, so each is read once. */
@@ -158,6 +185,15 @@ class Settings(context: Context) {
         get() = prefs.getStringSet("sentWarnings", emptySet()).orEmpty().toSet()
         set(value) { prefs.edit().putStringSet("sentWarnings", value).apply() }
     private var selectedId by mutableStateOf(prefs.getString("selectedServer", null))
+    var chain by mutableStateOf(prefs.getString("chain","").orEmpty().split(',').filter { it.isNotBlank() })
+        private set
+    fun setTunnelRoute(ids: List<String>) {
+        require(ids.all { ',' !in it && it.isNotBlank() })
+        chain = ids.toList()
+        prefs.edit().putString("chain",chain.joinToString(",")).apply()
+        ids.lastOrNull()?.let { selectedServerId = it }
+    }
+
     var selectedServerId: String?
         get() = selectedId
         set(value) {
@@ -178,7 +214,12 @@ class Settings(context: Context) {
         val saved = org.json.JSONArray().also { a -> v.forEach { a.put(it.toJson()) } }
         prefs.edit().putString("dnsServers", saved.toString()).apply()
     }
-    fun updateMode(v: ConnMode) { mode = v; prefs.edit().putString("mode", v.name).apply() }
+    fun updateMode(v: ConnMode) {
+        mode = v
+        vpnBridge = false
+        wifiProxy = false
+        prefs.edit().putString("mode", v.name).putBoolean("vpnBridge",false).putBoolean("wifiProxy",false).apply()
+    }
     fun updateSplitMode(v: SplitMode) { splitMode = v; prefs.edit().putString("splitMode", v.name).apply() }
     fun updateBypassApps(v: Set<String>) { bypassApps = v.toSet(); prefs.edit().putStringSet("splitBypassApps", bypassApps).apply() }
     fun updateOnlyApps(v: Set<String>) { onlyApps = v.toSet(); prefs.edit().putStringSet("splitOnlyApps", onlyApps).apply() }
@@ -201,6 +242,8 @@ class Settings(context: Context) {
     fun updateStartOnBoot(v: Boolean) { startOnBoot = v; prefs.edit().putBoolean("startOnBoot", v).apply() }
     fun updatePinnedNotification(v: Boolean) { pinnedNotification = v; prefs.edit().putBoolean("pinnedNotif", v).apply() }
     fun updateEncryptServers(v: Boolean) { encryptServers = v; prefs.edit().putBoolean("encrypt", v).apply() }
+    fun updateOriginCheck(v: Boolean) { originCheck = v; prefs.edit().putBoolean("originCheck", v).apply() }
+    fun updateVpnDoh(v: Boolean) { if(v) updateVpnDoq(false); vpnDoh = v; prefs.edit().putBoolean("vpnDoh", v).apply() }
     fun updateBlockQuic(v: Boolean) { blockQuic = v; prefs.edit().putBoolean("blockQuic", v).apply() }
     fun updateIpv6(v: Boolean) { ipv6 = v; prefs.edit().putBoolean("ipv6", v).apply() }
     fun updateLogLevel(v: LogLevel) { logLevel = v; prefs.edit().putString("logLevel", v.id).apply() }
@@ -214,9 +257,5 @@ class Settings(context: Context) {
         require(hours in listOf(0, 6, 12, 24)) { "Use 0, 6, 12, or 24 hours." }
         subAutoRefreshHours = hours
         prefs.edit().putInt("subAutoRefreshHours", hours).apply()
-    }
-    fun markSubAutoRefreshed(nowMs: Long = System.currentTimeMillis()) {
-        lastSubAutoRefreshMs = nowMs
-        prefs.edit().putLong("lastSubAutoRefreshMs", nowMs).apply()
     }
 }

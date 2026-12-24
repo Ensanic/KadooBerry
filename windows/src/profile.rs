@@ -224,7 +224,10 @@ pub struct Preferences {
     pub dns: String,
     pub dns_servers: Vec<crate::dns::DnsServer>,
     pub ipv6: bool,
+    pub vpn_doh: bool,
+    pub vpn_doq: bool,
     pub block_quic: bool,
+    pub udp_priority: bool,
     #[serde(alias = "verbose", deserialize_with = "crate::logs::read_level")]
     pub log_level: crate::logs::Level,
     pub auto_connect: bool,
@@ -240,7 +243,11 @@ pub struct Preferences {
     pub port: u16,
     pub theme: String,
     pub ultra_low_usage: bool,
+    pub no_history: bool,
+    pub tray_servers: bool,
+    pub hotkeys: bool,
     pub system_proxy: bool,
+    pub vpn_bridge: bool,
     pub auto_failover: bool,
     pub auto_reconnect: bool,
     pub kill_switch: bool,
@@ -262,7 +269,7 @@ impl Preferences {
         let shared = if self.tun {
             self.tun_lan
         } else {
-            self.local_lan
+            self.local_lan && !self.vpn_bridge
         };
         Some(if shared {
             Ipv4Addr::UNSPECIFIED
@@ -278,7 +285,10 @@ impl Default for Preferences {
             dns: "1.1.1.1".into(),
             dns_servers: crate::dns::defaults(),
             ipv6: true,
+            vpn_doh: false,
+            vpn_doq: false,
             block_quic: true,
+            udp_priority: false,
             log_level: Default::default(),
             auto_connect: false,
             login: false,
@@ -293,7 +303,11 @@ impl Default for Preferences {
             port: 10808,
             theme: "system".into(),
             ultra_low_usage: false,
+            no_history: false,
+            tray_servers: false,
+            hotkeys: false,
             system_proxy: false,
+            vpn_bridge: false,
             auto_failover: false,
             auto_reconnect: true,
             kill_switch: false,
@@ -316,6 +330,8 @@ pub struct Server {
     pub favorite: bool,
     #[serde(default)]
     pub notes: String,
+    #[serde(default)]
+    pub tags: String,
 }
 
 #[derive(Deserialize)]
@@ -325,6 +341,8 @@ pub struct ServerEdit {
     pub name: String,
     #[serde(default)]
     pub notes: String,
+    #[serde(default)]
+    pub tags: String,
     pub host: String,
     pub port: u16,
     #[serde(default)]
@@ -416,6 +434,21 @@ impl Server {
             return Err("Notes must be under 500 characters.".into());
         }
         self.name = name.to_owned();
+        let mut tags = Vec::new();
+        for raw in edit
+            .tags
+            .split(|c: char| c.is_whitespace() || c == ',' || c == '،')
+        {
+            let tag = raw.trim_start_matches('#').to_lowercase();
+            if !tag.is_empty() && !tags.contains(&tag) {
+                tags.push(tag);
+            }
+        }
+        let tags = tags.join(" ");
+        if tags.chars().count() > 256 {
+            return Err("Tags must fit in 256 characters.".into());
+        }
+        self.tags = tags;
         self.notes = edit.notes.trim().to_owned();
         self.host = host.to_owned();
         self.port = edit.port;
@@ -460,7 +493,14 @@ impl Server {
         }
         if let Some(sni) = &edit.sni {
             let sni = sni.trim();
-            if let Some(ss) = self.outbound.get_mut("streamSettings") {
+            if self.outbound["protocol"] == "tuic" {
+                let target = if sni.is_empty() {
+                    self.host.clone()
+                } else {
+                    sni.to_owned()
+                };
+                self.outbound["settings"]["sni"] = json!(target);
+            } else if let Some(ss) = self.outbound.get_mut("streamSettings") {
                 if let Some(tls) = ss.get_mut("tlsSettings") {
                     if sni.is_empty() {
                         if let Some(obj) = tls.as_object_mut() {
@@ -635,7 +675,9 @@ pub struct Profile {
     pub subscriptions: BTreeMap<String, String>,
     pub subscription_history: BTreeMap<String, Vec<crate::subscriptions::Revision>>,
     pub usage: BTreeMap<String, crate::subscriptions::Usage>,
+    pub subscription_fetched_at: BTreeMap<String, u64>,
     pub servers: Vec<Server>,
+    pub chain: Vec<String>,
     pub selected: Option<String>,
     pub preferences: Preferences,
     pub profiles: Vec<crate::features::ConnectionProfile>,
@@ -643,7 +685,49 @@ pub struct Profile {
     pub health: BTreeMap<String, crate::features::ServerHealth>,
 }
 
+pub fn chain_compatible(out: &Value) -> bool {
+    let network = out["streamSettings"]["network"]
+        .as_str()
+        .map(|s| s.to_ascii_lowercase());
+    let has_h3 = out["streamSettings"]["tlsSettings"]["alpn"]
+        .as_array()
+        .is_some_and(|alpn| {
+            alpn.iter()
+                .any(|v| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case("h3")))
+        });
+    matches!(
+        out["protocol"].as_str(),
+        Some("vless" | "vmess" | "trojan" | "shadowsocks" | "http" | "socks")
+    ) && !matches!(
+        network.as_deref(),
+        Some("kcp" | "mkcp" | "quic" | "hysteria")
+    ) && !has_h3
+        && out["proxySettings"].is_null()
+        && out["streamSettings"]["sockopt"]["dialerProxy"].is_null()
+}
+
 impl Profile {
+    pub fn chain_servers(&self) -> Result<Vec<&Server>, String> {
+        if self.chain.is_empty() {
+            return Ok(vec![]);
+        }
+        if self.chain.len() < 2 || self.selected.as_ref() != self.chain.last() {
+            return Err("Check the Chain Tunnel route.".into());
+        }
+        let servers: BTreeMap<_, _> = self.servers.iter().map(|s| (&s.id, s)).collect();
+        let mut used = BTreeSet::new();
+        self.chain
+            .iter()
+            .map(|id| {
+                let server = *servers.get(id).ok_or("Missing chain server.")?;
+                if !used.insert(id) || !chain_compatible(&server.outbound) {
+                    return Err("Choose distinct TCP-compatible servers.".into());
+                }
+                Ok(server)
+            })
+            .collect()
+    }
+
     pub fn current(&self) -> Result<&Server, String> {
         self.servers
             .iter()
@@ -666,7 +750,7 @@ fn unescape(value: &str) -> String {
     percent_decode_str(value).decode_utf8_lossy().into_owned()
 }
 
-fn outbound(mut raw: Value, label: &str) -> Result<Server, String> {
+pub(crate) fn outbound(mut raw: Value, label: &str) -> Result<Server, String> {
     let protocol = raw["protocol"]
         .as_str()
         .ok_or("Missing outbound protocol.")?;
@@ -686,7 +770,9 @@ fn outbound(mut raw: Value, label: &str) -> Result<Server, String> {
         "shadowsocks" | "socks" | "http" | "trojan" if settings["servers"].is_array() => {
             &settings["servers"][0]
         }
-        "vmess" | "vless" | "shadowsocks" | "socks" | "http" | "trojan" | "hysteria" => settings,
+        "vmess" | "vless" | "shadowsocks" | "socks" | "http" | "trojan" | "hysteria" | "tuic" => {
+            settings
+        }
         _ => return Err("Unsupported outbound protocol.".into()),
     };
     let host = remote["address"]
@@ -714,6 +800,7 @@ fn outbound(mut raw: Value, label: &str) -> Result<Server, String> {
         group: String::new(),
         favorite: false,
         notes: String::new(),
+        tags: String::new(),
     })
 }
 
@@ -876,6 +963,32 @@ fn link(line: &str) -> Result<Server, String> {
             }
             raw["settings"] = json!({"servers":[remote]});
         }
+        "tuic" => {
+            let uuid = Uuid::parse_str(&user).map_err(|_| "Invalid TUIC UUID.")?;
+            let pass = password
+                .filter(|s| !s.is_empty())
+                .ok_or("Missing TUIC password.")?;
+            let opt = |name: &str| params.get(name).map(String::as_str);
+            let congestion = opt("congestion_control")
+                .or_else(|| opt("congestion"))
+                .unwrap_or("cubic");
+            let relay = opt("udp_relay_mode").unwrap_or("native");
+            if !matches!(congestion, "cubic" | "bbr" | "new_reno")
+                || !matches!(relay, "native" | "quic")
+            {
+                return Err("Invalid TUIC parameters.".into());
+            }
+            let alpn: Vec<_> = opt("alpn")
+                .unwrap_or("h3")
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect();
+            let alpn = if alpn.is_empty() { vec!["h3"] } else { alpn };
+            raw = json!({"protocol":"tuic","settings":{"address":host,"port":port,"uuid":uuid.to_string(),
+                "password":pass,"sni":opt("sni").or_else(||opt("server_name")).unwrap_or(host),
+                "congestion":congestion,"relay":relay,"alpn":alpn}});
+        }
         "hy2" | "hysteria2" => {
             if params.get("insecure").is_some_and(|v| v == "1") {
                 return Err("Use a server with a trusted TLS certificate.".into());
@@ -895,6 +1008,13 @@ fn link(line: &str) -> Result<Server, String> {
             if let Some(psk) = params.get("presharedkey") {
                 peer["preSharedKey"] = json!(psk);
             }
+            if let Some(value) = params
+                .get("keepalive")
+                .or_else(|| params.get("persistentkeepalive"))
+            {
+                peer["keepAlive"] =
+                    json!(value.parse::<u16>().map_err(|_| "Invalid keepalive.")?);
+            }
             let addresses = params
                 .get("address")
                 .map_or("172.16.0.2/32", String::as_str)
@@ -905,6 +1025,9 @@ fn link(line: &str) -> Result<Server, String> {
                 raw["settings"]["mtu"] = json!(mtu);
             }
             if let Some(bytes) = params.get("reserved") {
+                if bytes.split(',').count() != 3 {
+                    return Err("Invalid reserved bytes.".into());
+                }
                 raw["settings"]["reserved"] = json!(bytes
                     .split(',')
                     .map(str::parse::<u8>)
@@ -934,10 +1057,142 @@ fn link(line: &str) -> Result<Server, String> {
     outbound(raw, &unescape(u.fragment().unwrap_or("")))
 }
 
+// Keep the interface and all peers together. OS commands, routes and DNS settings are never applied.
+fn wg_file(text: &str) -> Result<Server, String> {
+    let bad = "Invalid WireGuard configuration.";
+    let mut section = 0;
+    let mut interface = BTreeMap::<String, String>::new();
+    let mut peer_fields = Vec::new();
+    for line in text
+        .lines()
+        .map(|s| s.split('#').next().unwrap_or("").trim())
+        .filter(|s| !s.is_empty())
+    {
+        match line.to_ascii_lowercase().as_str() {
+            "[interface]" if section == 0 => {
+                section = 1;
+                continue;
+            }
+            "[peer]" if section >= 1 && peer_fields.len() < 128 => {
+                peer_fields.push(BTreeMap::new());
+                section = 2;
+                continue;
+            }
+            _ => {}
+        }
+        let (name, value) = line.split_once('=').ok_or(bad)?;
+        let name = name.trim().to_ascii_lowercase();
+        match (section, name.as_str()) {
+            (
+                1,
+                "dns" | "table" | "saveconfig" | "preup" | "postup" | "predown" | "postdown"
+                | "listenport" | "fwmark",
+            ) => continue,
+            (1, "address" | "privatekey" | "mtu")
+            | (
+                2,
+                "publickey" | "endpoint" | "allowedips" | "persistentkeepalive" | "presharedkey",
+            ) => {}
+            _ => return Err(bad.into()),
+        }
+        let fields = peer_fields.last_mut().unwrap_or(&mut interface);
+        if let Some(old) = fields.get_mut(&name) {
+            if name != "address" && name != "allowedips" {
+                return Err(bad.into());
+            }
+            old.push(',');
+            old.push_str(value.trim());
+        } else {
+            fields.insert(name, value.trim().to_string());
+        }
+    }
+    let get = |name: &str| interface.get(name).map(String::as_str).ok_or(bad);
+    let checked_key = |v: &str| -> Result<String, &'static str> {
+        if base64::engine::general_purpose::STANDARD
+            .decode(v)
+            .map_err(|_| bad)?
+            .len()
+            != 32
+        {
+            return Err(bad);
+        }
+        Ok(v.to_owned())
+    };
+    let ranges = |list: &str| -> Result<Vec<String>, &'static str> {
+        list.split(',')
+            .map(|s| {
+                s.trim()
+                    .parse::<IpNet>()
+                    .map(|ip| ip.to_string())
+                    .map_err(|_| bad)
+            })
+            .collect()
+    };
+    let mut settings = json!({"secretKey":checked_key(get("privatekey")?)?,"address":ranges(get("address")?)?,"peers":[]});
+    if let Ok(value) = get("mtu") {
+        settings["mtu"] = json!(value.parse::<u16>().ok().filter(|n| *n >= 576).ok_or(bad)?);
+    }
+
+    let mut peers = Vec::new();
+    let mut keys = BTreeSet::new();
+    let mut first_host = String::new();
+    if peer_fields.is_empty() {
+        return Err(bad.into());
+    }
+    for fields in peer_fields {
+        let get = |name: &str| fields.get(name).map(String::as_str).ok_or(bad);
+        let peer_key = |name: &str| checked_key(get(name)?);
+        let endpoint = get("endpoint")?;
+        let url = Url::parse(&format!("udp://{endpoint}")).map_err(|_| bad)?;
+        if !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || !url.path().is_empty()
+            || url.port().unwrap_or(0) == 0
+        {
+            return Err(bad.into());
+        }
+        let host = url.host_str().ok_or(bad)?.trim_matches(['[', ']']);
+        let mut peer = json!({"publicKey":peer_key("publickey")?,"endpoint":endpoint,"allowedIPs":ranges(get("allowedips")?)?});
+        if fields.contains_key("presharedkey") {
+            peer["preSharedKey"] = json!(peer_key("presharedkey")?);
+        }
+        if let Ok(value) = get("persistentkeepalive") {
+            peer["keepAlive"] = json!(if value.eq_ignore_ascii_case("off") {
+                0
+            } else {
+                value.parse::<u16>().map_err(|_| bad)?
+            });
+        }
+
+        if peers.is_empty() {
+            first_host = host.to_string();
+        }
+        if !keys.insert(peer["publicKey"].as_str().ok_or(bad)?.to_owned()) {
+            return Err(bad.into());
+        }
+        peers.push(peer);
+    }
+    settings["peers"] = Value::Array(peers);
+    outbound(
+        json!({"protocol":"wireguard","settings":settings}),
+        &first_host,
+    )
+}
+
 pub fn parse(input: &str) -> Result<Vec<Server>, String> {
     let text = input.trim();
     if text.is_empty() || text.len() > 4_000_000 {
         return Err("Enter a configuration under 4 MB.".into());
+    }
+    if text
+        .lines()
+        .map(|s| s.split('#').next().unwrap_or("").trim())
+        .find(|s| !s.is_empty())
+        .is_some_and(|s| s.eq_ignore_ascii_case("[Interface]"))
+    {
+        return wg_file(text).map(|s| vec![s]);
     }
     let decoded;
     let body = if text.contains("proxies:")
@@ -1049,6 +1304,7 @@ mod tests {
             id: String::new(),
             name: "Renamed".into(),
             notes: String::new(),
+            tags: String::new(),
             host: "192.0.2.9".into(),
             port: 3128,
             sni: None,

@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{Menu, MenuItem, Submenu},
     tray::TrayIconBuilder,
     AppHandle, Manager,
 };
@@ -365,6 +365,31 @@ mod os {
     /// Xray matches the name of the executable file. The kernel's own name for a process
     /// is cut to 15 characters and may be a thread's, so it often does not match.
     pub fn running_apps() -> Result<Vec<RunningApp>, String> {
+        if cfg!(target_os = "macos") {
+            let output = Command::new("/bin/ps")
+                .args(["-ax", "-o", "comm="])
+                .output()
+                .map_err(|e| e.to_string())?;
+            let mut apps = BTreeMap::new();
+            for path in String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .filter(|s| s.contains(".app/Contents/MacOS/"))
+            {
+                let Some(name) = Path::new(path.trim()).file_name().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                apps.insert(
+                    name.to_owned(),
+                    RunningApp {
+                        exe: name.to_owned(),
+                        title: name.to_owned(),
+                        running: true,
+                        windowed: true,
+                    },
+                );
+            }
+            return Ok(apps.into_values().collect());
+        }
         let mut by_name: BTreeMap<String, RunningApp> = BTreeMap::new();
         let mut add = |exe: String, title: Option<String>, running: bool| {
             if matches!(exe.as_str(), "" | "kadooberry" | "xray") {
@@ -489,6 +514,15 @@ mod os {
     }
 
     pub fn save_backup_file(data: &str) -> Result<bool, String> {
+        if cfg!(target_os = "macos") {
+            let reply=Command::new("/usr/bin/osascript").args(["-e",r#"POSIX path of (choose file name with prompt "Save encrypted backup" default name "KadooBerry-backup.json")"#]).output().map_err(|e|e.to_string())?;
+            if !reply.status.success() {
+                return Ok(false);
+            }
+            fs::write(String::from_utf8_lossy(&reply.stdout).trim(), data)
+                .map_err(|e| e.to_string())?;
+            return Ok(true);
+        }
         let Some(path) = run_dialog(
             &[
                 "--file-selection",
@@ -522,6 +556,48 @@ mod os {
     }
 
     pub fn startup(enabled: bool) -> Result<(), String> {
+        if cfg!(target_os = "macos") {
+            let dir =
+                std::path::PathBuf::from(std::env::var_os("HOME").ok_or("Missing home directory")?)
+                    .join("Library/LaunchAgents");
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let file = dir.join("com.kadooberry.login.plist");
+            if enabled {
+                let path = std::env::current_exe().map_err(|e| e.to_string())?;
+                let status = Command::new("/usr/bin/plutil")
+                    .args(["-create", "xml1"])
+                    .arg(&file)
+                    .status()
+                    .map_err(|e| e.to_string())?;
+                if !status.success() {
+                    return Err("Could not create login item".into());
+                }
+                for args in [
+                    vec!["Label", "-string", "com.kadooberry.login"],
+                    vec!["ProgramArguments", "-array"],
+                    vec![
+                        "ProgramArguments.0",
+                        "-string",
+                        path.to_str().ok_or("Invalid path")?,
+                    ],
+                    vec!["RunAtLoad", "-bool", "true"],
+                ] {
+                    if !Command::new("/usr/bin/plutil")
+                        .arg("-insert")
+                        .args(args)
+                        .arg(&file)
+                        .status()
+                        .map_err(|e| e.to_string())?
+                        .success()
+                    {
+                        return Err("Could not create login item".into());
+                    }
+                }
+            } else if file.exists() {
+                fs::remove_file(file).map_err(|e| e.to_string())?;
+            }
+            return Ok(());
+        }
         let home = std::env::var("HOME").map_err(|_| "HOME not set.")?;
         let dir = Path::new(&home).join(".config/autostart");
         let file = dir.join("kasrang.desktop");
@@ -578,6 +654,9 @@ kill "$watch" 2>/dev/null
 exit "$code""#;
 
     pub fn elevated_start(args: &str) -> Result<(), String> {
+        if cfg!(target_os = "macos") {
+            return Err("Select Local proxy on macOS.".into());
+        }
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let mut cmd = Command::new("pkexec");
         cmd.arg("env");
@@ -613,7 +692,9 @@ pub fn browse(url: &str) {
     // Explorer hands the page to the user's own session, even from an elevated app.
     #[cfg(target_os = "windows")]
     let mut command = std::process::Command::new("explorer.exe");
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("/usr/bin/open");
+    #[cfg(target_os = "linux")]
     let mut command = {
         // pkexec runs the app as root for TUN, where browsers refuse to start.
         let user = std::env::var("PKEXEC_UID").ok().and_then(|uid| {
@@ -636,10 +717,47 @@ pub fn browse(url: &str) {
     }
 }
 
+// Tauri exposes physical coordinates. Keep the title bar reachable after
+// docking, display rotation or a change of scale, including negative origins.
+fn recover_position(win: &tauri::WebviewWindow) {
+    if win.is_maximized().unwrap_or(false) || win.is_minimized().unwrap_or(false) {
+        return;
+    }
+    let (Ok(pos), Ok(size), Ok(monitors)) = (
+        win.outer_position(),
+        win.outer_size(),
+        win.available_monitors(),
+    ) else {
+        return;
+    };
+    let (x, y) = (i64::from(pos.x), i64::from(pos.y));
+    if monitors.iter().any(|monitor| {
+        let area = monitor.work_area();
+        let (left, top) = (i64::from(area.position.x), i64::from(area.position.y));
+        let grip = (48.0 * monitor.scale_factor()).round() as i64;
+        y >= top
+            && y + grip <= top + i64::from(area.size.height)
+            && x + grip <= left + i64::from(area.size.width)
+            && x + i64::from(size.width) >= left + grip
+    }) {
+        return;
+    }
+    if let Ok(Some(screen)) = win.primary_monitor() {
+        let area = screen.work_area();
+        let x = area.position.x + (area.size.width.saturating_sub(size.width) / 2) as i32;
+        let y = area.position.y + (area.size.height.saturating_sub(size.height) / 2) as i32;
+        let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+}
+
 pub fn open(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
+        recover_position(&window);
+        if let Some(mini) = app.get_webview_window("mini") {
+            recover_position(&mini);
+        }
         let _ = window.set_focus();
     }
 }
@@ -667,9 +785,14 @@ pub fn language() -> &'static str {
     }
 }
 
-pub fn set_language(app: &AppHandle, use_persian: bool) {
+pub fn set_language(app: &AppHandle, use_persian: bool, choice: Option<&str>) {
     PERSIAN.store(use_persian, std::sync::atomic::Ordering::Relaxed);
-    let logo = if use_persian {
+    let persian_icon = match choice {
+        Some("fa") => true,
+        Some("en") => false,
+        _ => use_persian,
+    };
+    let logo = if persian_icon {
         Some(tauri::include_image!("icons/icon-fa.png"))
     } else {
         app.default_window_icon().cloned()
@@ -677,6 +800,9 @@ pub fn set_language(app: &AppHandle, use_persian: bool) {
     if let Some(logo) = logo {
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.set_icon(logo.clone());
+        }
+        if let Some(mini) = app.get_webview_window("mini") {
+            let _ = mini.set_icon(logo.clone());
         }
         if let Some(tray) = app.tray_by_id("main") {
             let _ = tray.set_icon(Some(logo));
@@ -699,13 +825,132 @@ pub fn set_language(app: &AppHandle, use_persian: bool) {
     }
 }
 
+struct Picks(Submenu<tauri::Wry>);
+pub(crate) static PRIVATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub(crate) fn private_session() -> bool {
+    PRIVATE.load(std::sync::atomic::Ordering::Acquire)
+}
+
+#[tauri::command]
+pub fn tray_privacy(hidden: bool, state: tauri::State<'_, crate::Shared>) {
+    if let Ok(client) = state.lock() {
+        PRIVATE.store(hidden, std::sync::atomic::Ordering::Release);
+        client
+            .engine
+            .set_private(hidden || client.profile.preferences.no_history);
+        client
+            .resolver
+            .set_private(hidden || client.profile.preferences.no_history);
+        client.discord.sync(&client.profile, &client.engine);
+    }
+}
+
+fn refresh_tray(app: &AppHandle, servers: &[(String, String)]) -> tauri::Result<()> {
+    let menu = &app.state::<Picks>().0;
+    for item in menu.items()? {
+        menu.remove(&item)?;
+    }
+    menu.set_text(if language() == "fa" {
+        persian("Servers")
+    } else {
+        "Servers".to_string()
+    })?;
+    for (id, name) in servers {
+        let label = name
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(56)
+            .collect::<String>()
+            .replace('&', "&&");
+        let item = MenuItem::with_id(app, format!("choose-{id}"), label, true, None::<&str>)?;
+        menu.append(&item)?;
+    }
+    menu.set_enabled(!servers.is_empty())
+}
+
+#[cfg(windows)]
+fn hotkeys(state: Shared) {
+    use windows_sys::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
+    std::thread::spawn(move || {
+        let mut registered = false;
+        loop {
+            std::thread::sleep(Duration::from_millis(if registered { 100 } else { 750 }));
+            let Ok(mut client) = state.try_lock() else {
+                continue;
+            };
+            let enabled = client.profile.preferences.hotkeys;
+            // Only reserved hotkey messages sent to this private thread are consumed.
+            unsafe {
+                if registered != enabled {
+                    let mut ok = true;
+                    for id in 1..=3 {
+                        if enabled {
+                            ok &= RegisterHotKey(
+                                std::ptr::null_mut(),
+                                id,
+                                MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+                                VK_F9 as u32 + id as u32 - 1,
+                            ) != 0;
+                        } else {
+                            UnregisterHotKey(std::ptr::null_mut(), id);
+                        }
+                    }
+                    if !ok {
+                        client
+                            .engine
+                            .report(Level::Warning, "Some keyboard shortcuts are in use".into());
+                    }
+                    registered = enabled;
+                }
+                let mut msg = MSG::default();
+                while PeekMessageW(
+                    &mut msg,
+                    std::ptr::null_mut(),
+                    WM_HOTKEY,
+                    WM_HOTKEY,
+                    PM_REMOVE,
+                ) != 0
+                {
+                    if !enabled || private_session() {
+                        continue;
+                    }
+                    let request = match msg.wParam {
+                        1 if !client.engine.running() => Request::Connect,
+                        2 => Request::Disconnect,
+                        3 => {
+                            let list = &client.profile.servers;
+                            if list.len() < 2 {
+                                continue;
+                            }
+                            let index = list
+                                .iter()
+                                .position(|s| Some(&s.id) == client.profile.selected.as_ref())
+                                .map_or(0, |n| (n + 1) % list.len());
+                            Request::Select {
+                                id: list[index].id.clone(),
+                            }
+                        }
+                        _ => continue,
+                    };
+                    if let Err(e) = client.execute(request) {
+                        client.engine.report(Level::Error, e);
+                    }
+                }
+            }
+        }
+    });
+}
+
 pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Open KadooBerry", true, None::<&str>)?;
     let connect = MenuItem::with_id(app, "connect", "Connect / Resume", true, None::<&str>)?;
     let pause = MenuItem::with_id(app, "pause", "Pause", true, None::<&str>)?;
     let stop = MenuItem::with_id(app, "stop", "Disconnect", true, None::<&str>)?;
     let exit = MenuItem::with_id(app, "exit", "Quit KadooBerry", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &connect, &pause, &stop, &exit])?;
+    let picks = Submenu::new(app, "Servers", false)?;
+    let menu = Menu::with_items(app, &[&show, &picks, &connect, &pause, &stop, &exit])?;
+    app.manage(Picks(picks));
     app.manage(TrayMenu(vec![
         (show, "Open KadooBerry"),
         (connect, "Connect / Resume"),
@@ -724,6 +969,13 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
                 "connect" => Request::Connect,
                 "stop" => Request::Disconnect,
                 "pause" => Request::Pause,
+                key if key.starts_with("choose-")
+                    && !PRIVATE.load(std::sync::atomic::Ordering::Relaxed) =>
+                {
+                    Request::Select {
+                        id: key[7..].to_owned(),
+                    }
+                }
                 _ => return,
             };
             let app = app.clone();
@@ -765,6 +1017,7 @@ pub fn toggle_mini_window(app: &AppHandle, show: Option<bool>) -> Result<bool, S
     if let Some(win) = app.get_webview_window("mini") {
         let should_show = show.unwrap_or_else(|| !win.is_visible().unwrap_or(false));
         if should_show {
+            recover_position(&win);
             let _ = win.show();
             let _ = win.set_focus();
         } else {
@@ -776,7 +1029,7 @@ pub fn toggle_mini_window(app: &AppHandle, show: Option<bool>) -> Result<bool, S
         return Ok(false);
     }
     let url = tauri::WebviewUrl::App("mini.html".into());
-    tauri::WebviewWindowBuilder::new(app, "mini", url)
+    let mini = tauri::WebviewWindowBuilder::new(app, "mini", url)
         .title("KadooBerry Mini")
         .inner_size(324.0, 238.0)
         .resizable(false)
@@ -786,11 +1039,27 @@ pub fn toggle_mini_window(app: &AppHandle, show: Option<bool>) -> Result<bool, S
         .background_color(tauri::window::Color(20, 23, 40, 255))
         .build()
         .map_err(|e| e.to_string())?;
+    if let Some(main) = app.get_webview_window("main") {
+        if let Ok(Some(screen)) = main.current_monitor() {
+            let area = screen.work_area();
+            if let Ok(size) = mini.outer_size() {
+                let inset = (16.0 * screen.scale_factor()).round() as u32;
+                let x = area.position.x + area.size.width.saturating_sub(size.width + inset) as i32;
+                let y =
+                    area.position.y + area.size.height.saturating_sub(size.height + inset) as i32;
+                let _ = mini.set_position(tauri::PhysicalPosition::new(x, y));
+            }
+        }
+    }
+    recover_position(&mini);
     Ok(true)
 }
 
 pub fn monitor(state: Shared, startup: bool, dns: Option<String>) {
+    #[cfg(windows)]
+    hotkeys(state.clone());
     std::thread::spawn(move || {
+        let mut last_tray = None;
         if startup {
             if let Ok(mut client) = state.lock() {
                 if client.profile.selected.is_some() {
@@ -805,12 +1074,40 @@ pub fn monitor(state: Shared, startup: bool, dns: Option<String>) {
                 }
             }
         }
-        let mut last_sub_refresh = Instant::now();
+        let mut refresh_worker: Option<std::thread::JoinHandle<()>> = None;
+        let mut last_attempt = std::collections::HashMap::<String, Instant>::new();
         let mut last_tick = SystemTime::now();
         let mut ticks: u64 = 0;
         loop {
             std::thread::sleep(Duration::from_secs(1));
             ticks = ticks.wrapping_add(1);
+            let updates = state.lock().ok().and_then(|client| {
+                let visible = client.profile.preferences.tray_servers
+                    && !PRIVATE.load(std::sync::atomic::Ordering::Relaxed);
+                let key = (client.revision, visible, language());
+                if last_tray == Some(key) {
+                    return None;
+                }
+                last_tray = Some(key);
+                let mut servers = Vec::new();
+                if visible {
+                    for favorite in [true, false] {
+                        servers.extend(
+                            client
+                                .profile
+                                .servers
+                                .iter()
+                                .filter(|s| s.favorite == favorite)
+                                .take(12 - servers.len())
+                                .map(|s| (s.id.clone(), s.name.clone())),
+                        );
+                    }
+                }
+                Some((client.app.clone(), servers))
+            });
+            if let Some((app, items)) = updates {
+                let _ = refresh_tray(&app, &items);
+            }
             // The clock jumps ahead when the computer wakes up.
             let woke_up = last_tick
                 .elapsed()
@@ -835,23 +1132,28 @@ pub fn monitor(state: Shared, startup: bool, dns: Option<String>) {
                 let mut subs = Vec::new();
                 if prefs.sub_auto_refresh_hours > 0
                     && !prefs.ultra_low_usage
-                    && !client.profile.subscriptions.is_empty()
-                    && last_sub_refresh.elapsed()
-                        >= Duration::from_secs(u64::from(prefs.sub_auto_refresh_hours) * 3600)
+                    && (ticks == 1 || ticks % 60 == 0 || woke_up)
+                    && refresh_worker
+                        .as_ref()
+                        .is_none_or(|worker| worker.is_finished())
                 {
-                    last_sub_refresh = Instant::now();
-                    subs = client
-                        .profile
-                        .subscriptions
-                        .iter()
-                        .map(|(k, v)| {
-                            (
-                                k.clone(),
-                                v.clone(),
-                                subscriptions::checkpoint(&client.profile, k),
-                            )
-                        })
-                        .collect();
+                    let now = crate::features::now_ms();
+                    last_attempt
+                        .retain(|group, _| client.profile.subscriptions.contains_key(group));
+                    for (group, url) in &client.profile.subscriptions {
+                        if subscriptions::refresh_due(&client.profile, group, now)
+                            && last_attempt
+                                .get(group)
+                                .is_none_or(|time| time.elapsed() >= Duration::from_secs(900))
+                        {
+                            last_attempt.insert(group.clone(), Instant::now());
+                            subs.push((
+                                group.clone(),
+                                url.clone(),
+                                subscriptions::checkpoint(&client.profile, group),
+                            ));
+                        }
+                    }
                 }
                 (check, subs)
             };
@@ -864,23 +1166,40 @@ pub fn monitor(state: Shared, startup: bool, dns: Option<String>) {
                     }
                 });
             }
-            for (group, url, checkpoint) in due_subs {
-                if let Ok(import) = subscriptions::prepare(&url, &group) {
-                    if let Ok(mut client) = state.lock() {
-                        if client
-                            .execute(Request::Refreshed {
-                                import,
-                                url,
-                                checkpoint,
-                            })
-                            .is_ok()
-                        {
-                            client
-                                .engine
-                                .record(format!("Auto-refreshed subscription {group}"));
+            // A slow provider must not suspend connection health, budgets or timers.
+            if !due_subs.is_empty() {
+                let state = state.clone();
+                refresh_worker = Some(std::thread::spawn(move || {
+                    for (group, url, checkpoint) in due_subs {
+                        let due = state.lock().is_ok_and(|client| {
+                            client.profile.subscriptions.get(&group) == Some(&url)
+                                && subscriptions::refresh_due(
+                                    &client.profile,
+                                    &group,
+                                    crate::features::now_ms(),
+                                )
+                        });
+                        if !due {
+                            continue;
+                        }
+                        if let Ok(import) = subscriptions::prepare(&url, &group) {
+                            if let Ok(mut client) = state.lock() {
+                                if client
+                                    .execute(Request::Refreshed {
+                                        import,
+                                        url,
+                                        checkpoint,
+                                    })
+                                    .is_ok()
+                                {
+                                    client
+                                        .engine
+                                        .record(format!("Auto-refreshed subscription {group}"));
+                                }
+                            }
                         }
                     }
-                }
+                }));
             }
         }
     });

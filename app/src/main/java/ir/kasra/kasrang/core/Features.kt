@@ -205,6 +205,7 @@ class TrafficHistory {
 
     @Synchronized
     fun push(point: TrafficPoint) {
+        if (LogBus.privateSession) return
         if (points.size >= 3600) points.removeFirst()
         points.addLast(point)
         updates.value = point
@@ -351,6 +352,7 @@ class Timeline {
 
     @Synchronized
     fun record(kind: String, serverId: String?, serverName: String, detail: String) {
+        if (LogBus.paused) return
         if (events.size >= 200) events.removeFirst()
         events.addLast(TimelineEvent(kind = kind, serverId = serverId, serverName = serverName, detail = detail))
     }
@@ -426,8 +428,9 @@ object PortableBackup {
         return SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
     }
 
-    fun export(password: String, state: AppState): String {
-        require(password.length >= 4) { "Use a backup password of at least 4 characters." }
+    fun export(password: String, state: AppState): String = seal(password, snapshot(state))
+
+    internal fun snapshot(state: AppState): JSONObject {
         val s = state.settings
         val subsObj = JSONObject()
         state.subscriptions.forEach { subsObj.put(it.name, it.url) }
@@ -437,7 +440,7 @@ object PortableBackup {
                 put("id", srv.id); put("name", srv.name); put("host", srv.address)
                 put("port", srv.port); put("outbound", JSONObject(srv.outboundJson))
                 put("group", srv.group); put("favorite", srv.id in s.favorites)
-                put("notes", srv.notes)
+                put("notes", srv.notes); put("tags",srv.tags)
             })
         }
         val rulesObj = JSONObject().apply {
@@ -468,13 +471,17 @@ object PortableBackup {
         }
         val profilesArr = JSONArray().apply { state.features.customProfiles().forEach { put(it.toJson()) } }
         val budgetsObj = JSONObject().apply { state.features.budgets().forEach { (k, v) -> put(k, v.toJson()) } }
-        val payload = JSONObject().apply {
-            put("version", 1); put("exportedAtMs", System.currentTimeMillis())
+        return JSONObject().apply {
+            put("version", 1)
             put("selected", s.selectedServerId)
             put("subscriptions", subsObj); put("servers", serversArr)
             put("preferences", prefsObj); put("profiles", profilesArr); put("budgets", budgetsObj)
-        }.toString().toByteArray(Charsets.UTF_8)
+        }
+    }
 
+    internal fun seal(password: String, snapshot: JSONObject): String {
+        require(password.length >= 4) { "Use a backup password of at least 4 characters." }
+        val payload = snapshot.put("exportedAtMs",System.currentTimeMillis()).toString().toByteArray(Charsets.UTF_8)
         val rng = SecureRandom()
         val salt = ByteArray(16).also(rng::nextBytes)
         val nonce = ByteArray(12).also(rng::nextBytes)
@@ -612,11 +619,13 @@ class FeatureStore(context: Context) {
 
     @Synchronized
     fun recordPing(serverId: String, ms: Long?) {
+        if (LogBus.paused) return
         healthMap.getOrPut(serverId) { ServerHealthRecord() }.recordPing(ms)
     }
 
     @Synchronized
     fun recordConnect(serverId: String, ok: Boolean) {
+        if (LogBus.paused) return
         healthMap.getOrPut(serverId) { ServerHealthRecord() }.recordConnect(ok)
     }
 

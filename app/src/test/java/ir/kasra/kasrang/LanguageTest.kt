@@ -124,10 +124,10 @@ class LanguageTest {
             app.applyLanguage(AppLanguage.FA)
             app.state.servers.add(testServer("Berlin"))
             app.state.subscriptions.addAll(listOf(
-                Subscription("Home", "https://example.com/sub/a", now, SubscriptionUsage(46 * gb, 50 * gb, now + 2 * day + 1000)),
-                Subscription("Family", "https://example.com/sub/b", now, SubscriptionUsage(12 * gb, 0, 1_798_761_600_000))))
+                Subscription("Home", "https://example.com/sub/a", now, SubscriptionUsage(46 * gb, 50 * gb, now + 2 * day + 120_000)),
+                Subscription("Family", "https://example.com/sub/b", now, SubscriptionUsage(12 * gb, 0, now + 30 * day))))
         }
-        compose.onNodeWithText("۳ روز تا پایان · \u20664.0 GB\u2069 از \u206650.0 GB\u2069 باقی مانده").assertIsDisplayed()
+        compose.onNodeWithText("۲ روز و ۰ ساعت مانده · \u20664.0 GB\u2069 از \u206650.0 GB\u2069 باقی مانده").assertIsDisplayed()
         capture("fa-subscription-warning")
         // The subscription is called "Home", like a screen, and keeps its name.
         compose.onNodeWithText("Home").performClick()

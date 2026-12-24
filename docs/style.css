@@ -452,6 +452,8 @@ html:has(dialog[open]) { overflow: hidden; }
 footer { min-height: 118px; gap: 18px; flex-wrap: wrap; }
 footer .brand { font-size: 19px; gap: 9px; }
 footer img { width: 31px; height: 31px; }
+.ensanic { display: inline-flex; align-items: center; gap: 6px; color: var(--ink, inherit); vertical-align: middle; }
+footer .ensanic img { width: 20px; height: 20px; }
 footer span, footer > a:last-child { font-size: 14px; color: var(--body); }
 footer > a:last-child { gap: 10px; margin-inline-start: auto; }
 .js .steps h3, html:not(.js) :is(.switcher,.theme,.show-screen .icon,.feature .icon:last-child) { display: none; }

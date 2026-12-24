@@ -75,8 +75,14 @@ fun DnsScreen(state: AppState, onMessage: (String) -> Unit) {
         checking = server.id
         scope.launch {
             try {
+                val activeChain = if (s.chain.isNotEmpty()) {
+                    val byId = state.servers.associateBy { it.id }
+                    s.chain.mapNotNull { byId[it] }
+                } else emptyList()
                 val reason = Dns.vpnBlock(server.address, s.ipv6)
-                    ?: if (CoreManager.dnsWorksThrough(context.applicationContext, target, s, server)) null
+                    ?: if (s.chain.isNotEmpty() && (activeChain.size != s.chain.size || activeChain.size < 2))
+                        "Check the Chain Tunnel route."
+                    else if (CoreManager.dnsWorksThrough(context.applicationContext, target, s, server, activeChain)) null
                     else "It did not answer through your VPN server."
                 val now = ConnectionController.session
                 when {

@@ -1,0 +1,11 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="servers" android:shortcutShortLabel="@string/open_servers" android:icon="@mipmap/ic_launcher">
+        <intent android:action="com.kadooberry.app.open.servers" android:targetPackage="com.kadooberry.app" android:targetClass="ir.kasra.kasrang.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="import" android:shortcutShortLabel="@string/open_import" android:icon="@mipmap/ic_launcher">
+        <intent android:action="com.kadooberry.app.open.import" android:targetPackage="com.kadooberry.app" android:targetClass="ir.kasra.kasrang.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="split" android:shortcutShortLabel="@string/open_split" android:icon="@mipmap/ic_launcher">
+        <intent android:action="com.kadooberry.app.open.split" android:targetPackage="com.kadooberry.app" android:targetClass="ir.kasra.kasrang.MainActivity" />
+    </shortcut>
+</shortcuts>

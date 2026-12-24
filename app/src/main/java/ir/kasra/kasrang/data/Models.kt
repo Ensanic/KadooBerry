@@ -19,6 +19,7 @@ data class ServerConfig(
     var group: String = "", // subscription/group name, "" = manual
     val raw: String = "",
     var notes: String = "",
+    val tags: String = "",
 ) {
     // Measurements are transient. Updating one row must not replace the server list.
     var pingMs by mutableStateOf<Long?>(null)
@@ -29,7 +30,7 @@ data class ServerConfig(
         put("id", id); put("name", name); put("protocol", protocol)
         put("address", address); put("port", port); put("summary", summary)
         put("outbound", outboundJson); put("group", group); put("raw", raw)
-        put("notes", notes)
+        put("notes", notes); put("tags",tags)
     }
 
     companion object {
@@ -43,7 +44,7 @@ data class ServerConfig(
             outboundJson = o.optString("outbound"),
             group = o.optString("group"),
             raw = o.optString("raw"),
-            notes = o.optString("notes"),
+            notes = o.optString("notes"), tags = o.optString("tags"),
         )
     }
 }
@@ -85,9 +86,14 @@ data class Subscription(
     var updatedAt: Long = 0,
     val usage: SubscriptionUsage? = null,
     val history: List<SubscriptionRevision> = emptyList(),
+    // A history restore changes updatedAt but never refreshes the provider snapshot.
+    val fetchedAt: Long = updatedAt,
 ) {
+    fun refreshDue(now: Long, hours: Int) = hours > 0 &&
+        (fetchedAt <= 0 || fetchedAt > now || now - fetchedAt >= hours * 3_600_000L)
+
     fun toJson(): JSONObject = JSONObject().apply {
-        put("name", name); put("url", url); put("updatedAt", updatedAt)
+        put("name", name); put("url", url); put("updatedAt", updatedAt); put("fetchedAt", fetchedAt)
         usage?.let { put("usage", it.toJson()) }
         if (history.isNotEmpty()) put("history", JSONArray(history.map(SubscriptionRevision::toJson)))
     }
@@ -100,6 +106,7 @@ data class Subscription(
                     runCatching { SubscriptionRevision.fromJson(history.getJSONObject(index)) }.getOrNull()
                 }
             }.orEmpty(),
+            o.optLong("fetchedAt", o.optLong("updatedAt")),
         )
     }
 }
@@ -142,14 +149,14 @@ data class SubscriptionUsage(
 
     fun expiryText(now: Long): String {
         if (expiresAtMs <= 0) return "No expiry date"
-        val date = Language.date(expiresAtMs)
         val left = expiresAtMs - now
-        val days = (left + DAY_MS - 1) / DAY_MS
+        val minutes = left / 60_000
         return when {
-            left <= 0 -> "Expired on $date"
-            left <= DAY_MS -> "Expires within 24 hours"
-            days <= 30 -> "Expires in $days days"
-            else -> "Expires on $date"
+            left <= 0 -> "Expired on ${Language.date(expiresAtMs)}"
+            left >= DAY_MS -> "${left / DAY_MS}d ${minutes / 60 % 24}h left"
+            minutes >= 60 -> "${minutes / 60}h ${minutes % 60}m left"
+            minutes > 0 -> "${minutes}m left"
+            else -> "Less than a minute left"
         }
     }
 

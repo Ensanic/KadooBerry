@@ -49,7 +49,8 @@ internal fun DataControls(state: AppState, message: (String) -> Unit) {
         }
     }
     Spacer(Modifier.height(12.dp))
-    ActionButton("Connection profiles", Modifier.fillMaxWidth()) { profiles = true }
+    Hairline()
+    LinkRow("Connection profiles") { profiles = true }
 }
 
 @Composable
@@ -57,7 +58,8 @@ internal fun LanButton(state: AppState, message: (String) -> Unit) {
     var lan by remember { mutableStateOf(false) }
     if (lan) LanPanel(state, message) { lan = false }
     Spacer(Modifier.height(12.dp))
-    ActionButton("LAN proxy addresses", Modifier.fillMaxWidth()) { lan = true }
+    Hairline()
+    LinkRow("LAN proxy addresses", showDivider = false) { lan = true }
 }
 
 @Composable
@@ -137,6 +139,7 @@ internal fun BackupControls(state: AppState, message: (String) -> Unit) {
     SettingTitle("Encrypted backup", style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
     Spacer(Modifier.height(6.dp))
     Hint("Move servers, subscriptions, profiles, budgets and destination rules between Android, Windows and Linux.")
+    CloudBackup(state, message)
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         ActionButton("Save backup", Modifier.weight(1f)) { task = "Save" }
@@ -163,6 +166,40 @@ internal fun BackupControls(state: AppState, message: (String) -> Unit) {
             if (error.isEmpty()) {
                 if (restore) open.launch(arrayOf("*/*")) else create.launch("KadooBerry-backup.json")
             }
+        }
+    }
+}
+
+@Composable
+internal fun ScheduleOptions() {
+    val prefs=LocalContext.current.getSharedPreferences("automation",0)
+    var dialog by remember { mutableStateOf(false) }
+    LinkRow("Connection schedule") { dialog=true }
+    if (!dialog) return
+    ToolDialog("Connection schedule",{dialog=false}) {
+        var probe by remember { mutableStateOf(prefs.getBoolean("probe",false)) }
+        var wifi by remember { mutableStateOf(prefs.getBoolean("wifi",false)) }
+        var mobile by remember { mutableStateOf(prefs.getBoolean("mobile",false)) }
+        var daily by remember { mutableStateOf(prefs.getBoolean("daily",false)) }
+        var start by remember { mutableStateOf(prefs.getString("start","08:00").orEmpty()) }
+        var end by remember { mutableStateOf(prefs.getString("end","22:00").orEmpty()) }
+        Hint("Runs while KadooBerry is open. Android may delay it in the background. Grant VPN permission first. App lock pauses automation.")
+        ToggleRow("Wi-Fi","Connect when this network becomes active.",wifi){wifi=it}
+        ToggleRow("Mobile data","Connect when this network becomes active.",mobile){mobile=it}
+        ToggleRow("Check favorite servers","Test one favorite every 15 minutes while disconnected. Paused in Ultra Low Usage.",probe){probe=it}
+        ToggleRow("Daily schedule","Uses local time. Traffic may go directly after disconnecting.",daily){daily=it}
+        if (daily) {
+            Hint("Connect at")
+            InputField(start,{start=it},"HH:mm")
+            Hint("Disconnect at")
+            InputField(end,{end=it},"HH:mm")
+        }
+        val valid=!daily || (Automation.valid(start) && Automation.valid(end) && start!=end)
+        if (!valid) Hint("Use two different times in 24-hour format.",LocalPalette.current.danger)
+        ActionButton("Save",enabled=valid,primary=true){
+            prefs.edit().putBoolean("probe",probe).putBoolean("wifi",wifi).putBoolean("mobile",mobile).putBoolean("daily",daily)
+                .putString("start",start).putString("end",end).apply()
+            dialog=false
         }
     }
 }

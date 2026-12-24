@@ -67,13 +67,57 @@ fn dns_without_udp(dns: &mut Value) {
     dns["enableParallelQuery"] = json!(true);
 }
 
-fn server_addresses(server: &Server) -> Vec<IpAddr> {
-    let mut found: Vec<IpAddr> = (server.host.as_str(), server.port)
+fn server_hosts(server: &Server) -> Vec<(String, u16)> {
+    let mut hosts = vec![(server.host.clone(), server.port)];
+    if server.outbound["protocol"] == "wireguard" {
+        if let Some(peers) = server.outbound["settings"]["peers"].as_array() {
+            for peer in peers {
+                if let Some(ep) = peer["endpoint"].as_str() {
+                    if let Some((h, p)) = ep.rsplit_once(':') {
+                        let host = h.trim_matches(|c| c == '[' || c == ']').to_string();
+                        let port = p.parse::<u16>().unwrap_or(server.port);
+                        if !host.is_empty() && !hosts.iter().any(|(eh, _)| eh == &host) {
+                            hosts.push((host, port));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    hosts
+}
+
+fn server_addresses(host: &str, port: u16) -> Vec<IpAddr> {
+    let mut found: Vec<IpAddr> = (host, port)
         .to_socket_addrs()
         .map(|list| list.map(|a| a.ip()).collect())
         .unwrap_or_default();
     found.dedup();
     found
+}
+
+// Preserve saved links and backup data. Only the runtime copy is adapted
+// to the flat outbound format of Xray 26.12.22.
+fn runtime_outbound(source: &Value) -> Value {
+    let mut outbound = source.clone();
+    let key = match source["protocol"].as_str() {
+        Some("vless" | "vmess") => "vnext",
+        Some("socks" | "http" | "trojan" | "shadowsocks") => "servers",
+        _ => return outbound,
+    };
+    if let Some(settings) = outbound["settings"].as_object_mut() {
+        if let Some(rows) = settings.remove(key) {
+            if let Some(server) = rows[0].as_object() {
+                settings.extend(server.clone());
+            }
+        }
+        if let Some(users) = settings.remove("users") {
+            if let Some(user) = users[0].as_object() {
+                settings.extend(user.clone());
+            }
+        }
+    }
+    outbound
 }
 
 fn config(
@@ -122,7 +166,7 @@ fn config(
         }
     }
     let mut destinations: Vec<String> = Vec::new();
-    if rules.ip_enabled {
+    if rules.ip_enabled && (prefs.tun || !prefs.vpn_bridge) {
         destinations.extend(
             rules
                 .countries
@@ -150,6 +194,9 @@ fn config(
     }
     if rules.domains_enabled {
         for (domains, target) in [(&rules.blocked, "block"), (&rules.direct, "direct")] {
+            if target == "direct" && !prefs.tun && prefs.vpn_bridge {
+                continue;
+            }
             if !domains.is_empty() {
                 let names = domains
                     .iter()
@@ -168,7 +215,11 @@ fn config(
     if prefs.block_quic {
         routes.push(json!({"type":"field","network":"udp","port":443,"outboundTag":"block"}));
     }
-    routes.push(json!({"type":"field","ip":["geoip:private"],"outboundTag":"direct"}));
+    if !prefs.tun && prefs.vpn_bridge {
+        routes.push(json!({"type":"field","ip":["geoip:private"],"outboundTag":"block"}));
+    } else {
+        routes.push(json!({"type":"field","ip":["geoip:private"],"outboundTag":"direct"}));
+    }
     let active_apps = rules.active_apps();
     if prefs.tun && rules.apps_enabled && !active_apps.is_empty() {
         let apps: Vec<&str> = active_apps
@@ -197,15 +248,42 @@ fn config(
         "log":{"loglevel":prefs.log_level.for_core(),"access":"none"},
         "dns":{"tag":"dns-in","servers":prefs.vpn_dns(),"queryStrategy":if prefs.ipv6 {"UseIP"} else {"UseIPv4"}},
         "inbounds":inbounds,
-        "outbounds":[server.outbound,{"tag":"direct","protocol":"freedom","settings":{"domainStrategy":"UseIP"}},
+        "outbounds":[runtime_outbound(&server.outbound),{"tag":"direct","protocol":"freedom","settings":{"domainStrategy":"UseIP"}},
             {"tag":"dns-out","protocol":"dns"},{"tag":"block","protocol":"blackhole"}],
         "routing":{"domainStrategy":if destinations.is_empty() {"IPIfNonMatch"} else {"IPOnDemand"},"rules":routes}
     });
-    if server.is_proxy() {
+    if rules.domains_enabled {
+        let mut hosts = serde_json::Map::new();
+        for name in &rules.blocked {
+            hosts.insert(format!("domain:{name}"), json!(["0.0.0.0", "::"]));
+        }
+        if ads_active {
+            for name in AD_BLOCK_DOMAINS {
+                hosts.insert(format!("domain:{name}"), json!(["0.0.0.0", "::"]));
+            }
+        }
+        if !hosts.is_empty() {
+            cfg["dns"]["hosts"] = serde_json::Value::Object(hosts);
+        }
+    }
+    if prefs.vpn_doh {
+        let resolvers: Vec<_> = prefs
+            .vpn_dns()
+            .iter()
+            .map(|ip| {
+                if ip.contains(':') {
+                    format!("https://[{ip}]/dns-query")
+                } else {
+                    format!("https://{ip}/dns-query")
+                }
+            })
+            .collect();
+        cfg["dns"]["servers"] = json!(resolvers);
+    } else if server.is_proxy() {
         dns_without_udp(&mut cfg["dns"]);
     }
     if !addresses.is_empty() {
-        cfg["dns"]["hosts"] = json!({format!("full:{}", server.host): addresses});
+        cfg["dns"]["hosts"][format!("full:{}", server.host)] = json!(addresses);
     }
     if stats_port.is_some() {
         cfg["stats"] = json!({});
@@ -249,8 +327,115 @@ fn mark_outbounds(cfg: &mut Value) {
     }
 }
 
+pub fn transport_exe() -> Result<PathBuf, String> {
+    let path = xray()?.with_file_name(if cfg!(windows) {
+        "kb-transport.exe"
+    } else {
+        "kb-transport"
+    });
+    path.is_file()
+        .then_some(path)
+        .ok_or_else(|| "TUIC transport unavailable.".into())
+}
+
+struct Transport(Child);
+impl Drop for Transport {
+    fn drop(&mut self) {
+        drop(self.0.stdin.take());
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+impl Transport {
+    fn open(server: &Server, tun: bool, addresses: &[IpAddr]) -> Result<(Self, Value), String> {
+        let error = "TUIC transport unavailable.";
+        let mut options = server.outbound["settings"].clone();
+        if !options.is_object() {
+            return Err(error.into());
+        }
+        options["tun"] = json!(tun);
+        if let Some(address) = addresses.first() {
+            if options["sni"].as_str().unwrap_or_default().is_empty() {
+                options["sni"] = json!(server.host);
+            }
+            options["address"] = json!(address);
+        }
+        options["doqPort"] = json!(0);
+        let (transport, port, secret) = Self::spawn(&options)?;
+        if secret.len() != 64 || !secret.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(error.into());
+        }
+        Ok((
+            transport,
+            json!({"tag":"proxy","protocol":"socks","settings":{
+            "address":"127.0.0.1","port":port,"user":"kb","pass":secret}}),
+        ))
+    }
+    fn dns(config: &mut Value) -> Result<Self, String> {
+        let port = std::net::UdpSocket::bind("127.0.0.1:0")
+            .and_then(|s| s.local_addr())
+            .map_err(|_| "DNS port unavailable.")?
+            .port();
+        let (process, local, kind) = Self::spawn(&json!({"doqPort":port}))
+            .map_err(|_| "DNS over QUIC unavailable.")?;
+        if kind != "dns" {
+            return Err("DNS over QUIC unavailable.".into());
+        }
+        config["dns"]["servers"] = json!([format!("tcp+local://127.0.0.1:{local}")]);
+        config["inbounds"]
+            .as_array_mut()
+            .ok_or("Missing inbounds.")?
+            .push(json!({
+                "tag":"encrypted-dns","listen":"127.0.0.1","port":port,"protocol":"dokodemo-door",
+                "settings":{"network":"udp","address":"94.140.14.14","port":853}
+            }));
+        config["routing"]["rules"]
+            .as_array_mut()
+            .ok_or("Missing routes.")?
+            .insert(
+                0,
+                json!({"type":"field","inboundTag":["encrypted-dns"],"outboundTag":"proxy"}),
+            );
+        Ok(process)
+    }
+    fn spawn(options: &Value) -> Result<(Self, u16, String), String> {
+        let error = "Transport helper unavailable.";
+        let mut cmd = Command::new(transport_exe()?);
+        configure_hidden(&mut cmd, false);
+        let mut transport = Self(
+            cmd.stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|_| error)?,
+        );
+        let pipe = transport.0.stdout.take().ok_or(error)?;
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            if BufReader::new(pipe).read_line(&mut line).is_ok() {
+                let _ = tx.send(line);
+            }
+        });
+        writeln!(transport.0.stdin.as_mut().ok_or(error)?, "{options}").map_err(|_| error)?;
+        let response = rx
+            .recv_timeout(Duration::from_secs(10))
+            .map_err(|_| error)?;
+        let (port, secret) = response.trim().split_once(' ').ok_or(error)?;
+        let port = port.parse::<u16>().map_err(|_| error)?;
+        if port == 0 {
+            return Err(error.into());
+        }
+        Ok((transport, port, secret.to_owned()))
+    }
+}
+
 #[derive(Default)]
 pub struct Engine {
+    transport: Option<Transport>,
+    doq: Option<Transport>,
+    #[cfg(windows)]
+    qos: Option<crate::qos::Session>,
     child: Option<Child>,
     #[cfg(windows)]
     job: Option<std::os::windows::io::OwnedHandle>,
@@ -278,6 +463,7 @@ pub struct Engine {
     logs: Arc<Mutex<Log>>,
     tunnel: Option<Tunnel>,
     update_route: Option<Tunnel>,
+    pub(crate) origin_route: Option<Tunnel>,
 }
 
 impl Engine {
@@ -286,9 +472,27 @@ impl Engine {
     }
 
     pub fn status(&mut self) -> Value {
+        #[cfg(windows)]
+        if self.qos.as_mut().is_some_and(|q| q.ended()) {
+            self.qos = None;
+            self.record("UDP priority unavailable".into());
+        }
         if self.running() && self.ends_at.is_some_and(|end| Instant::now() >= end) {
             self.stop(false);
             self.record("Disconnect timer finished".into());
+        }
+        if self
+            .doq
+            .as_mut()
+            .is_some_and(|t| t.0.try_wait().ok().flatten().is_some())
+            || self
+                .transport
+                .as_mut()
+                .is_some_and(|t| t.0.try_wait().ok().flatten().is_some())
+        {
+            if let Some(child) = self.child.as_mut() {
+                let _ = child.kill();
+            }
         }
         if let Some(child) = self.child.as_mut() {
             if let Ok(Some(exit)) = child.try_wait() {
@@ -318,6 +522,7 @@ impl Engine {
         json!({
             "phase": phase,
             "startedAt": self.started_at,
+            "connectionId": self.launches,
             "elapsed": self.since.filter(|_| !self.recovering).map_or(0, |time| time.elapsed().as_secs()),
             "resumeAtMs": self.resume_at_ms,
             "pauseRemainingSec": pause_remaining,
@@ -374,17 +579,19 @@ impl Engine {
     /// Find the server before TUN captures DNS, or the Kill Switch holds it back.
     /// Otherwise that would need a lookup through that same server.
     pub fn resolve(&mut self, server: &Server, locked: Option<&[String]>) -> Result<(), String> {
-        if server.host.parse::<IpAddr>().is_ok() {
-            return Ok(());
-        }
-        let found = match locked {
-            Some(dns) => dns::lookup(&server.host, dns),
-            None => server_addresses(server),
-        };
-        if !found.is_empty() {
-            self.resolved.insert(server.host.clone(), found);
-        } else if !self.knows(server) {
-            return Err("Could not find the server’s address. Check your network.".into());
+        for (host, port) in server_hosts(server) {
+            if host.parse::<IpAddr>().is_ok() {
+                continue;
+            }
+            let found = match locked {
+                Some(dns) => dns::lookup(&host, dns),
+                None => server_addresses(&host, port),
+            };
+            if !found.is_empty() {
+                self.resolved.insert(host, found);
+            } else if host == server.host && !self.knows(server) {
+                return Err("Could not find the server’s address. Check your network.".into());
+            }
         }
         Ok(())
     }
@@ -408,6 +615,18 @@ impl Engine {
 
     pub fn traffic_history(&self, range: &str) -> Value {
         self.history.query(range, self.ultra_low_usage)
+    }
+
+    pub fn set_private(&self, paused: bool) {
+        self.logs.lock().unwrap().paused = paused;
+    }
+
+    pub fn pause_log(&self, paused: bool) {
+        let mut log = self.logs.lock().unwrap();
+        log.paused = paused || crate::system::private_session();
+        if paused {
+            log.clear();
+        }
     }
 
     pub fn log(&self, clear: bool) -> Vec<Entry> {
@@ -517,13 +736,15 @@ impl Engine {
         };
         self.last_sample = Some((now, up_bytes, down_bytes));
         self.last_bps = (up_bps, down_bps);
-        self.history.push(TrafficPoint {
-            ts_ms: now_ms(),
-            up_bps,
-            down_bps,
-            up_bytes,
-            down_bytes,
-        });
+        if !crate::system::private_session() {
+            self.history.push(TrafficPoint {
+                ts_ms: now_ms(),
+                up_bps,
+                down_bps,
+                up_bytes,
+                down_bytes,
+            });
+        }
         (
             json!({
                 "enabled": true,
@@ -543,16 +764,20 @@ impl Engine {
         server: &Server,
         prefs: &Preferences,
     ) -> Result<(), String> {
-        self.start_core(folder, server, prefs, true)
+        self.start_core(folder, server, prefs, true, &[])
     }
 
-    fn start_core(
+    pub(crate) fn start_core(
         &mut self,
         folder: &Path,
         server: &Server,
         prefs: &Preferences,
         regular_session: bool,
+        chain: &[&Server],
     ) -> Result<(), String> {
+        if cfg!(target_os = "macos") && prefs.tun {
+            return Err("Select Local proxy on macOS.".into());
+        }
         let held = self.system_proxy.take().filter(|_| self.hold_proxy);
         self.stop(false);
         self.system_proxy = held;
@@ -599,6 +824,17 @@ impl Engine {
         } else {
             None
         };
+        let origin_route =
+            if regular_session && prefs.tun && !prefs.kill_switch && !prefs.ultra_low_usage {
+                Tunnel::new().ok().filter(|candidate| {
+                    [tunnel.as_ref(), update_route.as_ref()]
+                        .into_iter()
+                        .flatten()
+                        .all(|other| other.port() != candidate.port())
+                })
+            } else {
+                None
+            };
         drop((guards, spare));
         let addresses = self
             .resolved
@@ -607,15 +843,104 @@ impl Engine {
             .cloned()
             .unwrap_or_default();
         let mut settings = config(server, prefs, stats_port, &addresses);
+        if prefs.tun && server.outbound["protocol"] == "wireguard" {
+            for (host, _) in server_hosts(server) {
+                if host != server.host {
+                    if let Some(addrs) = self.resolved.get(&host) {
+                        if !addrs.is_empty() {
+                            settings["dns"]["hosts"][format!("full:{host}")] = json!(addrs);
+                        }
+                    }
+                }
+            }
+        }
+        let transport = if server.outbound["protocol"] == "tuic" {
+            let (process, outbound) = Transport::open(server, prefs.tun, &addresses)?;
+            settings["outbounds"][0] = outbound;
+            Some(process)
+        } else {
+            None
+        };
+        if !chain.is_empty() {
+            // The first dial is physical. Every later outbound dials through its predecessor.
+            let outs = settings["outbounds"]
+                .as_array_mut()
+                .ok_or("Missing outbounds.")?;
+            for (index, hop) in chain.iter().enumerate() {
+                let mut out = runtime_outbound(&hop.outbound);
+                if index > 0 {
+                    for key in ["streamSettings", "sockopt"] {
+                        let parent = if key == "streamSettings" {
+                            &mut out
+                        } else {
+                            &mut out["streamSettings"]
+                        };
+                        if parent[key].is_null() {
+                            parent[key] = json!({});
+                        }
+                        if !parent[key].is_object() {
+                            return Err("Invalid chain transport.".into());
+                        }
+                    }
+                    out["streamSettings"]["sockopt"]["dialerProxy"] = json!(format!("hop-{index}"));
+                }
+                if index + 1 == chain.len() {
+                    out["tag"] = json!("proxy");
+                    outs[0] = out;
+                } else {
+                    out["tag"] = json!(format!("hop-{}", index + 1));
+                    outs.push(out);
+                }
+            }
+            if chain.iter().any(|s| s.is_proxy()) && !prefs.vpn_doh && !server.is_proxy() {
+                dns_without_udp(&mut settings["dns"]);
+            }
+        }
+        let doq = if prefs.vpn_doq && regular_session {
+            Some(Transport::dns(&mut settings)?)
+        } else {
+            None
+        };
         if let Some(tunnel) = &tunnel {
             tunnel.add_to(&mut settings);
         }
         if let Some(entry) = &update_route {
             entry.add_update_route(&mut settings);
         }
+        if let Some(entry) = &origin_route {
+            entry.add_origin_route(&mut settings);
+        }
         #[cfg(not(target_os = "windows"))]
         if prefs.tun {
             mark_outbounds(&mut settings);
+        }
+        #[cfg(target_os = "linux")]
+        if regular_session && prefs.udp_priority {
+            let physical = if chain.len() >= 2 { 4 } else { 0 };
+            if let Some(out) = settings["outbounds"].get_mut(physical) {
+                for key in ["streamSettings", "sockopt"] {
+                    let parent = if key == "streamSettings" {
+                        &mut *out
+                    } else {
+                        &mut out["streamSettings"]
+                    };
+                    if parent[key].is_null() {
+                        parent[key] = json!({});
+                    }
+                    if !parent[key].is_object() {
+                        return Err("Invalid chain transport.".into());
+                    }
+                }
+                let custom = &mut out["streamSettings"]["sockopt"]["customSockopt"];
+                if custom.is_null() {
+                    *custom = json!([]);
+                }
+                if let Some(opts) = custom.as_array_mut() {
+                    opts.push(
+                        json!({"network":"udp","level":"1","opt":"12","type":"int","value":"6"}),
+                    );
+                }
+            }
         }
         self.logs.lock().unwrap().level = prefs.log_level;
         let bytes = serde_json::to_vec(&settings).map_err(|e| e.to_string())?;
@@ -624,11 +949,26 @@ impl Engine {
             .env("XRAY_LOCATION_ASSET", &assets)
             .args(["run", "-format", "json", "-c", "stdin:"]);
         let child = self.launch(cmd, Some(&bytes), Duration::from_secs(12))?;
+        #[cfg(windows)]
+        if regular_session && prefs.udp_priority {
+            let path = if transport.is_some() {
+                exe.with_file_name("kb-transport.exe")
+            } else {
+                exe.clone()
+            };
+            self.qos = crate::qos::Session::start(&path);
+            if self.qos.is_none() {
+                self.record("UDP priority unavailable".into());
+            }
+        }
+        self.doq = doq;
+        self.transport = transport;
         self.child = Some(child);
         self.exe = Some(exe);
         self.stats_port = stats_port;
         self.tunnel = tunnel;
         self.update_route = update_route;
+        self.origin_route = origin_route;
         self.launches += 1;
         self.ultra_low_usage = prefs.ultra_low_usage;
         self.last_sample = None;
@@ -642,7 +982,7 @@ impl Engine {
             .then(|| Instant::now() + Duration::from_secs(u64::from(prefs.timer) * 60));
         self.failed = false;
         self.system_proxy = None;
-        if regular_session && prefs.system_proxy && !prefs.tun {
+        if regular_session && prefs.system_proxy && !prefs.tun && !prefs.vpn_bridge {
             match system::SystemProxy::enable(folder, prefs.port + 1) {
                 Ok(proxy) => self.system_proxy = Some(proxy),
                 Err(e) => self.report(Level::Error, format!("System proxy error: {e}")),
@@ -750,6 +1090,12 @@ impl Engine {
     }
 
     pub fn stop(&mut self, pause: bool) {
+        #[cfg(windows)]
+        {
+            self.qos = None;
+        }
+        self.doq = None;
+        self.transport = None;
         self.system_proxy = None;
         if let Some(mut child) = self.child.take() {
             terminate(&mut child);
@@ -762,6 +1108,7 @@ impl Engine {
         self.stats_port = None;
         self.tunnel = None;
         self.update_route = None;
+        self.origin_route = None;
         self.recovering = false;
         self.last_sample = None;
         self.last_bps = (0, 0);
@@ -845,7 +1192,12 @@ fn bind_core(child: &Child) -> std::io::Result<std::os::windows::io::OwnedHandle
 
 // Parent-death signals track the spawning thread. Keep that thread alive
 // independently of Tokio's short-lived blocking workers.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn spawn_core(mut command: Command) -> std::io::Result<Child> {
+    command.spawn()
+}
+
+#[cfg(target_os = "linux")]
 fn spawn_core(mut command: Command) -> std::io::Result<Child> {
     use std::{
         io,
@@ -971,6 +1323,36 @@ mod tests {
     }
 
     #[test]
+    fn runtime_copy_preserves_legacy_credentials_and_leaves_profile_intact() {
+        let old = json!({"protocol":"socks","settings":{"servers":[{"address":"example.org","port":1080,
+            "users":[{"user":"tester","pass":"test-value"}]}]}});
+        let flat = runtime_outbound(&old);
+        assert_eq!(
+            flat["settings"],
+            json!({"address":"example.org","port":1080,"user":"tester","pass":"test-value"})
+        );
+        assert_eq!(flat, runtime_outbound(&flat));
+        assert!(old["settings"]["servers"].is_array());
+    }
+
+    #[test]
+    fn encrypted_resolvers_do_not_add_plain_fallbacks() {
+        let server = crate::profile::parse("http://example.invalid:8080")
+            .unwrap()
+            .remove(0);
+        let prefs = Preferences {
+            vpn_doh: true,
+            dns: "2001:db8::1".into(),
+            ..Default::default()
+        };
+        let settings = config(&server, &prefs, None, &["192.0.2.1".parse().unwrap()]);
+        assert_eq!(
+            settings["dns"]["servers"],
+            json!(["https://[2001:db8::1]/dns-query"])
+        );
+    }
+
+    #[test]
     fn proxies_resolve_names_without_udp() {
         let dns = |link: &str, dns: &str| {
             let server = crate::profile::parse(link).unwrap().remove(0);
@@ -1059,7 +1441,7 @@ pub fn delay(folder: &Path, server: &Server, prefs: &Preferences) -> Result<u64,
         ipv6: prefs.ipv6,
         ..Default::default()
     };
-    engine.start_core(folder, server, &test, false)?;
+    engine.start_core(folder, server, &test, false, &[])?;
     let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{}", port + 1))
         .map_err(|_| "Invalid proxy port.")?;
     let client = reqwest::blocking::Client::builder()
@@ -1082,6 +1464,7 @@ pub fn probe_dns(
     server: &Server,
     prefs: &Preferences,
     dns: &DnsServer,
+    chain: &[Server],
 ) -> Result<u64, String> {
     let port = probe_port()?;
     let mut engine = Engine::default();
@@ -1092,7 +1475,8 @@ pub fn probe_dns(
         ipv6: prefs.ipv6,
         ..Default::default()
     };
-    engine.start_core(folder, server, &test, false)?;
+    let refs: Vec<&Server> = chain.iter().collect();
+    engine.start_core(folder, server, &test, false, &refs)?;
     dns::responds_through(port)
 }
 
@@ -1127,7 +1511,7 @@ mod integration {
             .remove(0);
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let dns = &dns::defaults()[0];
-        assert!(probe_dns(&dir, &server, &Preferences::default(), dns).is_err());
+        assert!(probe_dns(&dir, &server, &Preferences::default(), dns, &[]).is_err());
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -1158,6 +1542,7 @@ mod integration {
         let mut full = Preferences {
             tun: true,
             tun_proxy: true,
+            vpn_doh: true,
             log_level: Level::Debug,
             ..Default::default()
         };
@@ -1172,9 +1557,12 @@ mod integration {
             for prefs in [&Preferences::default(), &full] {
                 let mut settings = config(&server, prefs, Some(18080), &[]);
                 Tunnel::new().unwrap().add_to(&mut settings);
-                let mut child = Command::new(&exe)
+                Tunnel::new().unwrap().add_origin_route(&mut settings);
+                let mut cmd = Command::new(&exe);
+                let mut child = configure_hidden(&mut cmd, true)
                     .env("XRAY_LOCATION_ASSET", &dir)
                     .args(["run", "-test", "-format", "json", "-c", "stdin:"])
+                    .stderr(Stdio::piped())
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .spawn()
@@ -1185,8 +1573,11 @@ mod integration {
                 let output = child.wait_with_output().unwrap();
                 assert!(
                     output.status.success(),
-                    "{link}: {}",
-                    String::from_utf8_lossy(&output.stdout)
+                    "{link} (DoH={}, status={}): {} {}",
+                    prefs.vpn_doh,
+                    output.status,
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
                 );
             }
         }
@@ -1239,24 +1630,28 @@ mod integration {
             return;
         }
         let _ports = PORTS.lock().unwrap_or_else(|e| e.into_inner());
+        crate::system::PRIVATE.store(false, std::sync::atomic::Ordering::Release);
         // This is a real SOCKS upstream with no internet or adapter changes.
         let upstream = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let server = crate::profile::parse(&format!("socks5://{}", upstream.local_addr().unwrap()))
             .unwrap()
             .remove(0);
-        let port = probe_port().unwrap();
-        let mut prefs = Preferences {
-            port,
-            ..Default::default()
-        };
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut engine = Engine::default();
+        let mut port = 0;
+        let mut prefs = Preferences::default();
         prefs.rules.countries.insert("DE".into());
         prefs.rules.blocked.insert("blocked.invalid".into());
         prefs.rules.direct.insert("direct.invalid".into());
-        let mut engine = Engine::default();
-        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        engine
-            .start(&dir, &server, &prefs)
-            .unwrap_or_else(|e| panic!("{e}: {:?}", engine.log(false)));
+        for attempt in 0..3 {
+            port = probe_port().unwrap();
+            prefs.port = port;
+            match engine.start(&dir, &server, &prefs) {
+                Ok(()) => break,
+                Err(e) if attempt < 2 && e.contains("already in use") => continue,
+                Err(e) => panic!("{e}: {:?}", engine.log(false)),
+            }
+        }
         assert_eq!(engine.status()["phase"], "Connected");
         let peer = thread::spawn(move || {
             let (mut client, _) = upstream.accept().unwrap();

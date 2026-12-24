@@ -21,11 +21,32 @@ pub struct Revision {
 }
 
 pub fn checkpoint(profile: &Profile, group: &str) -> Option<String> {
-    profile
+    let revision = profile
         .subscription_history
-        .get(group)?
-        .first()
-        .map(|entry| entry.id.clone())
+        .get(group)
+        .and_then(|entries| entries.first())
+        .map(|entry| entry.id.as_str())
+        .unwrap_or("");
+    let fetched = profile
+        .subscription_fetched_at
+        .get(group)
+        .copied()
+        .unwrap_or_default();
+    Some(format!("{fetched}:{revision}"))
+}
+
+pub fn refresh_due(profile: &Profile, group: &str, now: u64) -> bool {
+    let prefs = &profile.preferences;
+    let fetched = profile
+        .subscription_fetched_at
+        .get(group)
+        .copied()
+        .unwrap_or_default();
+    !prefs.ultra_low_usage
+        && prefs.sub_auto_refresh_hours > 0
+        && (fetched == 0
+            || fetched > now
+            || now - fetched >= u64::from(prefs.sub_auto_refresh_hours) * 3_600_000)
 }
 
 pub fn record(target: &mut Profile, group: &str, before: Vec<Server>, restored: bool) {
@@ -159,11 +180,12 @@ impl Usage {
     }
 }
 
-const SHARE_LINKS: [&str; 10] = [
+const SHARE_LINKS: [&str; 11] = [
     "vless://",
     "vmess://",
     "trojan://",
     "ss://",
+    "tuic://",
     "hysteria2://",
     "hy2://",
     "wireguard://",
@@ -248,6 +270,7 @@ pub fn prepare(source: &str, group: &str) -> Result<Import, String> {
             .build()
             .map_err(|_| "TLS unavailable.")?
             .get(address)
+            .header(reqwest::header::CACHE_CONTROL, "no-cache")
             .send()
             .and_then(|r| r.error_for_status())
             .map_err(|_| "Subscription download failed. Check URL and connectivity.")?;
@@ -291,6 +314,9 @@ impl Import {
                 return Err("Use a different group name for this subscription.".into());
             }
             target.subscriptions.insert(self.group.clone(), url);
+            target
+                .subscription_fetched_at
+                .insert(self.group.clone(), crate::features::now_ms());
             match self.usage {
                 Some(usage) => target.usage.insert(self.group.clone(), usage),
                 None => target.usage.remove(&self.group),
@@ -302,7 +328,7 @@ impl Import {
                 before.push(s.clone());
                 old.insert(
                     s.outbound.to_string(),
-                    (s.id.clone(), s.favorite, s.notes.clone()),
+                    (s.id.clone(), s.favorite, s.notes.clone(), s.tags.clone()),
                 );
                 false
             });
@@ -321,10 +347,11 @@ impl Import {
             if !seen.insert(key.clone()) {
                 continue;
             }
-            if let Some((id, favorite, notes)) = old.remove(&key) {
+            if let Some((id, favorite, notes, tags)) = old.remove(&key) {
                 server.id = id;
                 server.favorite = favorite;
                 server.notes = notes;
+                server.tags = tags;
             }
             server.group = self.group.clone();
             target.servers.push(server);
@@ -431,6 +458,22 @@ mod tests {
         ] {
             assert!(!is_config_link(other), "{other}");
         }
+    }
+
+    #[test]
+    fn refresh_deadlines_survive_restart_and_respect_disabled_mode() {
+        let mut profile = Profile::default();
+        let now = 1_800_000_000_000;
+        assert!(!refresh_due(&profile, "feed", now));
+        profile.preferences.sub_auto_refresh_hours = 6;
+        profile.subscription_fetched_at.insert("feed".into(), now);
+        let mut saved: Profile =
+            serde_json::from_value(serde_json::to_value(profile).unwrap()).unwrap();
+        assert!(refresh_due(&saved, "other", now));
+        assert!(!refresh_due(&saved, "feed", now + 21_599_999));
+        assert!(refresh_due(&saved, "feed", now + 21_600_000));
+        saved.preferences.ultra_low_usage = true;
+        assert!(!refresh_due(&saved, "feed", now + 21_600_001));
     }
 
     #[test]

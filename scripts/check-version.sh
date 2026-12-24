@@ -18,7 +18,7 @@ check windows/setup.iss "$(sed -n 's/^AppVersion=\([^[:space:]]*\).*/\1/p' windo
 check app/build.gradle.kts "$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)"
 if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
   tag=${GITHUB_REF#refs/tags/v}
-  check "Release tag v$tag" "${tag%%-*}"
+  check "Release tag v$tag" "$tag"
 fi
 [ "$status" -ne 0 ] || echo "Version $version"
 exit "$status"

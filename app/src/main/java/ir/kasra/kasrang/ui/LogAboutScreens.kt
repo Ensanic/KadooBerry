@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -124,12 +125,6 @@ fun LogScreen(onMessage: (String) -> Unit) {
     }
 }
 
-/** Display name to GitHub login. */
-private val DEVELOPERS = listOf(
-    "Kasra Borjloo" to "Kasra-Borjloo",
-    "Sadra Khosravi" to "Sadra-Khosravi",
-)
-
 @Composable
 fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Boolean,
                 install: (ir.kasra.kasrang.core.UpdateInfo) -> Unit) {
@@ -143,12 +138,27 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
     }
     val state = (context.applicationContext as ir.kasra.kasrang.KasraApp).state
     var update by remember { mutableStateOf<ir.kasra.kasrang.core.UpdateInfo?>(null) }
+    fun checkChannel(beta: Boolean) {
+        if (checking) return
+        checking = true
+        scope.launch {
+            try {
+                update = ir.kasra.kasrang.core.ServerTools.checkUpdate(
+                    context, ir.kasra.kasrang.BuildConfig.VERSION_NAME, beta)
+            } catch (_: Exception) {
+                onMessage(if (beta) "No verified beta found. Check your connection and try again."
+                    else "Could not read GitHub Releases. Check connection and repository access.")
+            } finally { checking = false }
+        }
+    }
     update?.let { info ->
         ToolDialog(if (info.updateAvailable) "Version ${info.latestVersion} available" else "Up to date", { update = null }) {
             Hint("Installed version ${info.currentVersion}")
+            if ("-beta." in info.latestVersion) Hint("Test release. Back up before installing. Automatic checks stay on stable.")
             if (info.notes.isNotBlank()) ReleaseNotes(info.notes)
             if (info.updateAvailable && info.apkDigest != null) {
                 ActionButton(if (downloading) "Downloading…" else "Update", primary = true, enabled = !downloading) {
+                    update = null
                     install(info)
                 }
             }
@@ -177,12 +187,18 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
                     BrandMark(60.dp)
                 }
                 Spacer(Modifier.height(16.dp))
-                DEVELOPERS.forEachIndexed { index, (name, login) ->
-                    if (index > 0) Spacer(Modifier.height(14.dp))
-                    Text(name, color = p.text, translate = false, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
-                    Spacer(Modifier.height(4.dp))
-                    Text("${t("developer")} · $login", color = p.muted, fontSize = 14.sp)
+                Text("Kasra Borjloo", color = p.text, translate = false, fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
+                Spacer(Modifier.height(4.dp))
+                Text("${t("developer")} · Kasra-Borjloo", color = p.muted, fontSize = 14.sp)
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.foundation.Image(
+                        androidx.compose.ui.res.painterResource(ir.kasra.kasrang.R.drawable.ensanic), null, Modifier.size(34.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("ENSANIC", color = p.text, translate = false, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 }
+                Spacer(Modifier.height(4.dp))
+                Text(t("developer"), color = p.muted, fontSize = 14.sp)
                 Spacer(Modifier.height(20.dp))
                 Column {
                     ActionButton(t("open_github"), Modifier.fillMaxWidth(), Icons.Filled.Link) {
@@ -195,17 +211,11 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
                         if (checking) "Checking…" else t("check_update"), Modifier.fillMaxWidth(),
                         Icons.Filled.Refresh, enabled = !checking,
                     ) {
-                        if (!checking) {
-                            checking = true
-                            scope.launch {
-                                try {
-                                    update = ir.kasra.kasrang.core.ServerTools.checkUpdate(
-                                        context, ir.kasra.kasrang.BuildConfig.VERSION_NAME)
-                                } catch (_: Exception) {
-                                    onMessage("Could not read GitHub Releases. Check connection and repository access.")
-                                } finally { checking = false }
-                            }
-                        }
+                        checkChannel(false)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    ActionButton("Check beta separately", Modifier.fillMaxWidth(), enabled = !checking) {
+                        checkChannel(true)
                     }
                 }
             }
@@ -225,7 +235,7 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
             Text("Approximate cities by DB-IP.com (CC BY 4.0), December 2026. Country boundaries by Natural Earth.", color = p.muted, style = KasraTypography.bodySmall)
             Spacer(Modifier.height(14.dp))
             Text(
-                "KadooBerry (GPL v3 or later) runs Xray-core (MPL 2.0) through AndroidLibXrayLite. Flags by Twemoji contributors, CC BY 4.0.",
+                "KadooBerry (GPL v3 or later) runs Xray-core (MPL 2.0) through AndroidLibXrayLite and sing-box (GPL v3) for TUIC and DoQ. Flags by Twemoji contributors, CC BY 4.0.",
                 color = p.muted, fontSize = 13.5.sp, lineHeight = 20.sp
             )
         }

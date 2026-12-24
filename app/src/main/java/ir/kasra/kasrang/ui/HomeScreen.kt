@@ -2,8 +2,10 @@ package ir.kasra.kasrang.ui
 
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.runtime.saveable.rememberSaveable
 import ir.kasra.kasrang.KasraApp
 import androidx.compose.foundation.Canvas
@@ -95,6 +97,7 @@ fun HomeScreen(
     var editingCards by remember { mutableStateOf(false) }
     val snack = remember { androidx.compose.material3.SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize()) {
     if (editingCards) CustomizeHome(cards, { editingCards = false }) { undo ->
         scope.launch {
             snack.currentSnackbarData?.dismiss()
@@ -135,13 +138,14 @@ fun HomeScreen(
                 ToolbarButton(Icons.Rounded.Add, "Import servers", onClick = onImportClick)
             }
             Spacer(Modifier.height(12.dp))
+            val mapInHero = cards.value.firstOrNull()?.let { it.card == HomeCard.Map && it.visible } == true
             Column(
                 Modifier.fillMaxWidth().clip(Corners.hero)
                     .background(Brush.verticalGradient(listOf(lerp(sky, p.card, .45f), sky)))
                     .border(1.dp, p.hairline, Corners.hero)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             ) {
-                Column(Modifier.padding(start = 21.dp, end = 20.dp, top = 20.dp)) {
+                Column(Modifier.padding(start = 21.dp, end = 20.dp, top = 20.dp, bottom = if (mapInHero) 0.dp else 16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(phase.title, modifier = Modifier.weight(1f), color = p.text, style = KasraTypography.headlineLarge)
                         ToolbarButton(Icons.Outlined.VisibilityOff, "Privacy mode") {
@@ -201,10 +205,18 @@ fun HomeScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                WorldMap(phase, server?.let { flagCode(it.name) }, state.settings.ultraLowUsage)
+                if (mapInHero) {
+                    Spacer(Modifier.height(8.dp))
+                    WorldMap(phase, server?.let { flagCode(it.name) }, state.settings.ultraLowUsage)
+                }
             }
             session.resumeAtMs?.takeIf { paused }?.let { Countdown(it) }
+            if (ir.kasra.kasrang.core.LocalDiagnostics.dnsChanged) {
+                Card {
+                    Hint("Network DNS changed during this session. This can happen when the network is reconfigured.")
+                    ActionButton("Dismiss") { ir.kasra.kasrang.core.LocalDiagnostics.dnsChanged = false }
+                }
+            }
             SubscriptionWarning(state.subscriptions.toList(), onServers)
             if (phase == Phase.Failed) {
                 ActionButton("Open log", Modifier.fillMaxWidth().padding(top = 8.dp), onClick = onLog)
@@ -216,6 +228,21 @@ fun HomeScreen(
             for ((card, visible) in cards.value) {
                 androidx.compose.runtime.key(card) {
                     when (card) {
+                        HomeCard.Map -> if (visible && !mapInHero) {
+                            Spacer(Modifier.height(14.dp))
+                            Column(Modifier.fillMaxWidth().panel(p, Corners.card)) {
+                                WorldMap(phase, server?.let { flagCode(it.name) }, state.settings.ultraLowUsage)
+                            }
+                        }
+                        HomeCard.Tools -> if (visible) {
+                            androidx.compose.foundation.lazy.LazyRow(Modifier.padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                item { ActionButton("Servers", onClick = onServers) }
+                                item { ActionButton("Profiles") { profiles = true } }
+                                item { ActionButton("Import", onClick = onImportClick) }
+                                item { ActionButton("Activity", onClick = onLog) }
+                            }
+                        }
                         HomeCard.Session -> {
                             if (visible) {
                                 Row(
@@ -233,7 +260,9 @@ fun HomeScreen(
                                 }
 
                             }
-                            AddressCard(state, visible)
+                        }
+                        HomeCard.Address -> {
+                            AddressCard(visible)
                             if (visible) Spacer(Modifier.height(16.dp))
                         }
                         HomeCard.Traffic -> if (visible) Dashboard(state, server, running)
@@ -243,20 +272,51 @@ fun HomeScreen(
                             Text("Server", style = KasraTypography.titleMedium, color = p.text)
                             Spacer(Modifier.height(10.dp))
                             ServerPicker(server, if (server == null) onImportClick else onServers)
+                            if (state.settings.chain.isNotEmpty()) {
+                                Spacer(Modifier.height(8.dp))
+                                var editChain by remember { mutableStateOf(false) }
+                                ActionButton(Language.tr("Chain Tunnel")+" · "+state.settings.chain.size) { editChain=true }
+                                if(editChain) ChainDialog(state, { onToggleConnect() }) { editChain=false }
+                            }
+                        }
+                        HomeCard.Mode -> if (visible) {
                             Spacer(Modifier.height(16.dp))
+                            val settings = state.settings
                             SettingTitle("Connection mode")
                             Spacer(Modifier.height(10.dp))
                             SegmentedControl(
-                                options = listOf(t("tun_mode"), t("local_proxy")),
-                                selectedIndex = mode.ordinal,
-                                icons = listOf(Icons.Outlined.Shield, Icons.Outlined.Router),
+                                options = listOf(t("tun_mode"), t("local_proxy"), "System proxy", "VPN bridge"),
+                                selectedIndex = when {
+                                    settings.wifiProxy -> 2
+                                    settings.vpnBridge -> 3
+                                    else -> mode.ordinal
+                                },
+                                icons = listOf(Icons.Outlined.Shield, Icons.Outlined.Router, Icons.Outlined.Wifi, Icons.Outlined.SwapHoriz),
                                 enabled = !session.active,
+                                columns = 2,
                             ) {
-                                state.settings.updateMode(ConnMode.entries[it])
-                                if (state.settings.pinnedNotification) Notifications.pinned(context)
+                                if (it < 2) settings.updateMode(ConnMode.entries[it]) else settings.chooseProxy(bridge = it == 3)
+                                if (settings.pinnedNotification) Notifications.pinned(context)
                             }
-                            val settings = state.settings
-                            settings.proxyAddress(mode)?.let { host ->
+                            if (mode == ConnMode.LOCAL_PROXY && (settings.vpnBridge || settings.wifiProxy)) {
+                                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                                Spacer(Modifier.height(8.dp))
+                                if (settings.vpnBridge) {
+                                    Hint("Connect here first. In a compatible VPN client, choose a manual proxy below. Exclude KadooBerry from that VPN to prevent routing loops. Other apps keep their usual route.")
+                                } else {
+                                    Hint("Android requires manual Wi-Fi setup. Edit this Wi-Fi network, choose Manual proxy and enter the HTTP address below. Remove it before disconnecting.")
+                                    ActionButton("Open Wi-Fi settings") {
+                                        runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) }
+                                    }
+                                }
+                                val protocols = if (settings.vpnBridge) listOf("SOCKS5", "HTTP") else listOf("HTTP")
+                                for (protocol in protocols) {
+                                    val endpoint = "127.0.0.1:" + (settings.proxyPort + if (protocol=="HTTP") 1 else 0)
+                                    ActionButton("$protocol · $endpoint") {
+                                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(endpoint))
+                                    }
+                                }
+                            } else settings.proxyAddress(mode)?.let { host ->
                                 val access = if (host == "0.0.0.0") "LAN sharing on" else "This device only"
                                 Spacer(Modifier.height(8.dp))
                                 Text("$access · SOCKS5 ${settings.proxyPort} · HTTP ${settings.proxyPort + 1}",
@@ -268,6 +328,7 @@ fun HomeScreen(
             }
         }
     androidx.compose.material3.SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
+    }
     }
 }
 
@@ -292,7 +353,8 @@ internal fun BrandMark(height: Dp = 28.dp, animate: Boolean = false) {
         }
     }
     val p = LocalPalette.current
-    val mark = if (Language.persian) PersianMark else LatinMark
+    val logo = LocalAppearance.current.logo
+    val mark = if (logo == 2 || (logo == 0 && Language.persian)) PersianMark else LatinMark
     Canvas(Modifier.size(height * (mark.width / mark.height), height)) {
         withTransform({
             (size.height / mark.height).let { scale(it, it, Offset.Zero) }
@@ -335,7 +397,7 @@ private fun Metric(
 private fun Reading(value: String) {
     Text(
         value, color = LocalPalette.current.text, style = KasraTypography.titleLarge,
-        fontFamily = JetBrainsMono, fontWeight = FontWeight.Medium,
+        fontFamily = Inter, fontWeight = FontWeight.SemiBold,
     )
 }
 

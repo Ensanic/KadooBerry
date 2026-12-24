@@ -1,6 +1,6 @@
 //! Keeps a session going: Kill Switch, connection checks and Auto Reconnect.
 use crate::{
-    engine::{self, Probe},
+    engine::Probe,
     killswitch,
     logs::Level,
     recovery::{Health, Recovery},
@@ -12,6 +12,7 @@ use std::time::Instant;
 impl Desktop {
     /// Start the selected server at the user's request.
     pub fn start(&mut self) -> Result<(), String> {
+        self.profile.chain_servers()?;
         let server_id = self.profile.current()?.id.clone();
         if self.profile.preferences.tun && !system::admin() {
             system::elevated_start("--connect")?;
@@ -22,11 +23,13 @@ impl Desktop {
         self.live = false;
         self.engine.ends_at = None;
         let res = self.open(false);
-        self.profile
-            .health
-            .entry(server_id)
-            .or_default()
-            .record_connect(res.is_ok());
+        if !self.profile.preferences.no_history && !crate::system::private_session() {
+            self.profile
+                .health
+                .entry(server_id)
+                .or_default()
+                .record_connect(res.is_ok());
+        }
         let _ = storage::save(&self.folder, &self.profile);
         match &res {
             Ok(()) => self.record_timeline("connected", "Session started"),
@@ -49,11 +52,17 @@ impl Desktop {
     fn open(&mut self, refresh: bool) -> Result<(), String> {
         let was_locked = self.lock.is_some();
         let result = self.protect(refresh).and_then(|()| {
-            self.engine.start(
-                &self.folder,
-                self.profile.current()?,
-                &self.profile.preferences,
-            )
+            let chain = self.profile.chain_servers()?;
+            if let Some(entry) = chain.first() {
+                self.engine
+                    .start_core(&self.folder, entry, &self.profile.preferences, true, &chain)
+            } else {
+                self.engine.start(
+                    &self.folder,
+                    self.profile.current()?,
+                    &self.profile.preferences,
+                )
+            }
         });
         if result.is_ok() {
             self.live = true;
@@ -70,7 +79,13 @@ impl Desktop {
 
     /// Prepare for a new core, holding other traffic back first if Kill Switch is on.
     fn protect(&mut self, refresh: bool) -> Result<(), String> {
-        let server = self.profile.current()?.clone();
+        let server = self
+            .profile
+            .chain_servers()?
+            .first()
+            .copied()
+            .unwrap_or(self.profile.current()?)
+            .clone();
         let prefs = self.profile.preferences.clone();
         self.engine.hold_proxy = prefs.kill_switch && !prefs.tun;
         if !prefs.tun {
@@ -91,8 +106,14 @@ impl Desktop {
         if refresh || !quick || !self.engine.knows(&server) {
             self.engine.resolve(&server, dns.as_deref())?;
         }
-        if prefs.kill_switch && self.lock.is_none() {
-            self.lock = Some(killswitch::Lock::engage(&engine::xray()?)?);
+        if prefs.kill_switch {
+            let tuic = server.outbound["protocol"] == "tuic";
+            if cfg!(windows) && self.lock.as_ref().is_some_and(|guard| guard.1 != tuic) {
+                return Err("Disconnect before changing the protected transport.".into());
+            }
+            if self.lock.is_none() {
+                self.lock = Some(killswitch::Lock::for_transport(tuic)?);
+            }
         }
         Ok(())
     }
@@ -120,7 +141,8 @@ impl Desktop {
         if enabled {
             killswitch::supported()?;
             if self.engine.running() && self.profile.preferences.tun && self.lock.is_none() {
-                self.lock = Some(killswitch::Lock::engage(&engine::xray()?)?);
+                let tuic = self.profile.current()?.outbound["protocol"] == "tuic";
+                self.lock = Some(killswitch::Lock::for_transport(tuic)?);
             }
         }
         self.engine.hold_proxy = enabled && !self.profile.preferences.tun;
@@ -132,6 +154,10 @@ impl Desktop {
 
     pub fn session_status(&mut self) -> Value {
         let mut value = self.engine.status();
+        #[cfg(target_os = "windows")]
+        if let Some(lock) = &self.lock {
+            value["rulesPresent"] = json!(lock.rules_present());
+        }
         value["blocked"] = json!(value["phase"] != "Connected" && self.holding_back());
         value
     }
@@ -184,7 +210,10 @@ impl Desktop {
 
     fn failover(&self) -> bool {
         let prefs = &self.profile.preferences;
-        prefs.auto_failover && !prefs.ultra_low_usage && self.profile.servers.len() > 1
+        self.profile.chain.is_empty()
+            && prefs.auto_failover
+            && !prefs.ultra_low_usage
+            && self.profile.servers.len() > 1
     }
 
     fn can_recover(&self) -> bool {
