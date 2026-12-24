@@ -916,6 +916,7 @@
  "Downloading and verifying update…": "در حال دانلود و بررسی نسخهٔ جدید…",
  "Open release": "صفحهٔ انتشار",
  "Could not open release": "صفحهٔ انتشار باز نشد",
+ "Could not open GitHub": "گیت‌هاب باز نشد",
  "Copy release URL": "کپی لینک انتشار",
  "Release URL copied": "لینک انتشار کپی شد",
  "Couldn’t read GitHub Releases. Check your connection and repository access.": "اطلاعات نسخهٔ جدید از گیت‌هاب دریافت نشد. اینترنتتان را بررسی کنید.",

@@ -26,7 +26,6 @@ internal data class NoteBlock(val kind: NoteKind, val text: String, val depth: I
 private val HEADING = Regex("""#{1,6}\s+(.*?)\s*#*""")
 private val ITEM = Regex("""(\s*)([-*+]|\d+[.)])\s+(.*)""")
 private val RULE = Regex("""([-*_])(\s*\1){2,}""")
-private val COMMENT = Regex("""<!--[\s\S]*?-->""")
 private val INLINE = Regex(
     """\\([\\`*_{}\[\]()#+.!~>|-])""" +
         """|(`+)([\s\S]*?[^`])\2(?!`)""" +
@@ -44,7 +43,7 @@ internal fun parseNotes(source: String): List<NoteBlock> {
     val out = mutableListOf<NoteBlock>()
     val indents = mutableListOf<Int>()
     var open = false
-    val lines = source.replace("\r\n", "\n").replace(COMMENT, "").split("\n")
+    val lines = plainMarkdown(source).split("\n")
     var i = 0
     while (i < lines.size) {
         val line = lines[i++].replace("\t", "    ")

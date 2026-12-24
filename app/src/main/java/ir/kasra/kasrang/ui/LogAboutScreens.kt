@@ -198,9 +198,11 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
                 Spacer(Modifier.height(20.dp))
                 Column {
                     ActionButton(t("open_github"), Modifier.fillMaxWidth(), Icons.Filled.Link) {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Ensanic/KadooBerry"))
-                        )
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Ensanic/KadooBerry"))
+                            )
+                        }.onFailure { onMessage("Could not open GitHub") }
                     }
                     Spacer(Modifier.height(10.dp))
                     ActionButton(
