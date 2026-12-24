@@ -277,7 +277,7 @@ object ServerTools {
         beta: Boolean = false,
     ): UpdateInfo = withContext(Dispatchers.IO) {
         val suffix = if (beta) "?per_page=20" else "/latest"
-        val conn = updateConnection(context, URL("https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases$suffix"))
+        val conn = updateConnection(context, URL("https://api.github.com/repos/Ensanic/KadooBerry/releases$suffix"))
         conn.connectTimeout = 10000
         conn.readTimeout = 10000
         conn.setRequestProperty("User-Agent", "KadooBerry/$currentVersion (Android)")
@@ -307,7 +307,7 @@ object ServerTools {
         return network.openConnection(url, Proxy.NO_PROXY) as HttpURLConnection
     }
 
-    const val RELEASES = "https://github.com/Kasra-Borjloo/KadooBerry/releases"
+    const val RELEASES = "https://github.com/Ensanic/KadooBerry/releases"
     const val APK = "KadooBerry-Android-Universal.apk"
 
     private val abis = setOf("arm64-v8a", "armeabi-v7a", "x86_64")

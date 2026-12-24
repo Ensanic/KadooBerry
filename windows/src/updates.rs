@@ -11,7 +11,7 @@ use std::{
 };
 use tauri::{Manager, State};
 
-const RELEASES: &str = "https://github.com/Kasra-Borjloo/KadooBerry/releases";
+const RELEASES: &str = "https://github.com/Ensanic/KadooBerry/releases";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 pub(crate) const HOSTS: &[&str] = &[
@@ -207,9 +207,9 @@ fn metadata_cache() -> &'static Mutex<Option<(Instant, Update)>> {
 
 pub fn check(route: Option<&Tunnel>, beta: bool) -> Result<Update, String> {
     let url = if beta {
-        "https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases?per_page=20"
+        "https://api.github.com/repos/Ensanic/KadooBerry/releases?per_page=20"
     } else {
-        "https://api.github.com/repos/Kasra-Borjloo/KadooBerry/releases/latest"
+        "https://api.github.com/repos/Ensanic/KadooBerry/releases/latest"
     };
     let response = get(route, url, 15)?;
     let body = serde_json::from_reader(response.take(2_000_000))

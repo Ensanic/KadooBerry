@@ -1,6 +1,6 @@
 # KadooBerry 2.5
 
-[Manual downloads](https://github.com/Kasra-Borjloo/KadooBerry/releases) · [Stable downloads](https://github.com/Kasra-Borjloo/KadooBerry/releases/latest) · [Wear OS setup](WEAR.md)
+[Manual downloads](https://github.com/Ensanic/KadooBerry/releases) · [Stable downloads](https://github.com/Ensanic/KadooBerry/releases/latest) · [Wear OS setup](WEAR.md)
 
 **Back up first.** Export an encrypted backup and keep the password. Version 2.5 carries what was tested as 3.0 Beta 1 to 5. If you have a 3.0 beta, install 2.5 once by hand, because the update check sees 3.0 as newer. Android uses the same package and signing certificate as 2.1.1. Returning to 2.1.1 can require uninstalling the app and restoring a backup.
 

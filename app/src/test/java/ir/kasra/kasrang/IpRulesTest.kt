@@ -408,7 +408,7 @@ class IpRulesTest {
         val info = tools.parseRelease(root, "1.9.0")
         assertTrue(info.updateAvailable)
         assertEquals(digest, info.apkDigest)
-        assertEquals("https://github.com/Kasra-Borjloo/KadooBerry/releases/tag/v1.10.0", info.releaseUrl)
+        assertEquals("https://github.com/Ensanic/KadooBerry/releases/tag/v1.10.0", info.releaseUrl)
         assertFalse(tools.parseRelease(root, "1.10.0").updateAvailable)
         assertTrue(runCatching { tools.parseRelease(root.put("prerelease", true), "1.0.0") }.isFailure)
     }
