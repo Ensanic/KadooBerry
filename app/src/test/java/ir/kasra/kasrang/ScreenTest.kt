@@ -391,7 +391,7 @@ class ScreenTest {
             compose.onNodeWithContentDescription("Close").performClick()
         }
         compose.onNodeWithText("Home").performClick()
-        compose.onNodeWithText("VPN bridge").performScrollTo()
+        compose.onNodeWithText("System proxy").performScrollTo()
         capture("mode")
     }
 

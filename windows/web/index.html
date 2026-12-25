@@ -476,7 +476,7 @@
           <div>
             <h3>KadooBerry Desktop <span id="app-version" dir="ltr"></span></h3>
             <p>Profiles are encrypted on this device. KadooBerry uses a local Xray executable and is licensed under GPL v3 or later.</p>
-            <div class="tools"><button class="primary" id="updates">Check for updates</button><button class="secondary" id="beta-updates">Check beta separately</button><button class="plain" id="replay-guide">Replay guide</button></div>
+            <div class="tools"><button class="primary" id="updates">Check for updates</button><button class="plain" id="replay-guide">Replay guide</button></div>
             <label class="tools switch"><input type="checkbox" id="background-download">Download stable updates in the background</label>
             <p class="note">Verify downloads automatically. Installation still requires your approval. Paused in Ultra Low Usage.</p>
             <label class="tools switch" hidden id="quiet-setup-row"><input type="checkbox" id="quiet-setup">Skip the setup wizard after I click Update (stable only)</label>
@@ -486,6 +486,10 @@
               <p>Approximate cities by DB-IP.com (CC BY 4.0), December 2026. Country boundaries by Natural Earth.</p>
               <p>IP geolocation by DB-IP.com, CC BY 4.0. December 2026 data converted to CIDR ranges. Flags by Twemoji contributors, CC BY 4.0.</p>
             </div>
+            <details class="manual-app">
+              <summary>Beta channel</summary>
+              <div class="tools"><button class="plain" id="beta-updates">Check beta separately</button></div>
+            </details>
           </div>
         </div>
       </section>

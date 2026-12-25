@@ -211,10 +211,6 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
                     ) {
                         checkChannel(false)
                     }
-                    Spacer(Modifier.height(10.dp))
-                    ActionButton("Check beta separately", Modifier.fillMaxWidth(), enabled = !checking) {
-                        checkChannel(true)
-                    }
                 }
             }
         }
@@ -236,6 +232,14 @@ fun AboutScreen(onMessage: (String) -> Unit, onBack: () -> Unit, downloading: Bo
                 "KadooBerry (GPL v3 or later) runs Xray-core (MPL 2.0) through AndroidLibXrayLite and sing-box (GPL v3) for TUIC and DoQ. Flags by Twemoji contributors, CC BY 4.0.",
                 color = p.muted, fontSize = 13.5.sp, lineHeight = 20.sp
             )
+            Spacer(Modifier.height(6.dp))
+            androidx.compose.material3.TextButton(
+                onClick = { checkChannel(true) },
+                enabled = !checking,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+            ) {
+                Text("Check beta separately", color = p.muted, fontSize = 12.sp)
+            }
         }
     }
 }
