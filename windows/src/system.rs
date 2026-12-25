@@ -1248,14 +1248,111 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+fn is_tun_ip(ip: std::net::Ipv4Addr) -> bool {
+    let [a, b, c, d] = ip.octets();
+    a == 172 && b == 19 && c == 0 && d <= 3
+}
+
+fn lan_rank(ip: std::net::Ipv4Addr) -> u8 {
+    match ip.octets() {
+        [192, 168, ..] => 0,
+        [10, ..] => 1,
+        [172, 16..=31, ..] => 2,
+        _ => 3,
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn interface_lan_ip() -> Option<std::net::Ipv4Addr> {
+    use std::ffi::CStr;
+    let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: getifaddrs allocates a linked list freed by freeifaddrs below.
+    if unsafe { libc::getifaddrs(&mut list) } != 0 || list.is_null() {
+        return None;
+    }
+    let mut best: Option<std::net::Ipv4Addr> = None;
+    let mut cur = list;
+    while !cur.is_null() {
+        // SAFETY: cur is a valid node in the list returned by getifaddrs.
+        let ifa = unsafe { &*cur };
+        cur = ifa.ifa_next;
+        let flags = ifa.ifa_flags as i32;
+        if (flags & libc::IFF_UP) == 0
+            || (flags & libc::IFF_LOOPBACK) != 0
+            || (flags & libc::IFF_POINTOPOINT) != 0
+            || ifa.ifa_addr.is_null()
+        {
+            continue;
+        }
+        // SAFETY: ifa_addr is non-null; check sa_family before reading sockaddr_in.
+        if unsafe { (*ifa.ifa_addr).sa_family as i32 } != libc::AF_INET {
+            continue;
+        }
+        let name = if ifa.ifa_name.is_null() {
+            ""
+        } else {
+            unsafe { CStr::from_ptr(ifa.ifa_name) }
+                .to_str()
+                .unwrap_or("")
+        };
+        if ["tun", "utun", "kasrang", "wg", "tailscale", "docker", "veth", "br-"]
+            .iter()
+            .any(|p| name.starts_with(p))
+        {
+            continue;
+        }
+        let sin = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in) };
+        let ip = std::net::Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr));
+        if ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() || is_tun_ip(ip) {
+            continue;
+        }
+        if best.is_none_or(|prev| lan_rank(ip) < lan_rank(prev)) {
+            best = Some(ip);
+        }
+    }
+    unsafe { libc::freeifaddrs(list) };
+    best
+}
+
+#[cfg(target_os = "windows")]
+fn interface_lan_ip() -> Option<std::net::Ipv4Addr> {
+    use std::net::ToSocketAddrs;
+    let host = std::env::var("COMPUTERNAME").ok()?;
+    let mut best: Option<std::net::Ipv4Addr> = None;
+    if let Ok(addrs) = (host.as_str(), 0).to_socket_addrs() {
+        for addr in addrs {
+            if let std::net::IpAddr::V4(ip) = addr.ip() {
+                if ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() || is_tun_ip(ip) {
+                    continue;
+                }
+                if best.is_none_or(|prev| lan_rank(ip) < lan_rank(prev)) {
+                    best = Some(ip);
+                }
+            }
+        }
+    }
+    best
+}
+
 pub fn lan_info(port: u16) -> Value {
-    let ip = UdpSocket::bind("0.0.0.0:0")
+    let route_ip = UdpSocket::bind("0.0.0.0:0")
         .and_then(|s| {
             s.connect("1.1.1.1:80")?;
             s.local_addr()
         })
-        .map(|addr| addr.ip().to_string())
-        .unwrap_or_else(|_| "127.0.0.1".to_owned());
+        .ok()
+        .and_then(|addr| match addr.ip() {
+            std::net::IpAddr::V4(ip)
+                if !ip.is_loopback() && !ip.is_link_local() && !is_tun_ip(ip) =>
+            {
+                Some(ip)
+            }
+            _ => None,
+        });
+    let ip = route_ip
+        .or_else(interface_lan_ip)
+        .map(|ip| ip.to_string())
+        .unwrap_or_else(|| "127.0.0.1".to_owned());
     let http_port = port.saturating_add(1);
     json!({
         "ip": ip,
