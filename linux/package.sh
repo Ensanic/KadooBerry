@@ -159,7 +159,7 @@ Release: 1
 Summary: KadooBerry Xray-core VPN client
 License: GPL-3.0-or-later
 Requires: webkit2gtk4.1, gtk3
-Recommends: nftables
+Recommends: nftables, libayatana-appindicator-gtk3
 %define _build_id_links none
 %define _binary_payload w9.xzdio
 

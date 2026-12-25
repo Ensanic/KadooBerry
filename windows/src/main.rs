@@ -1577,7 +1577,14 @@ fn main() {
             }));
             client.lock().unwrap().pause_history();
             app.manage(client.clone());
-            system::tray(app.handle())?;
+            if let Err(err) = system::tray(app.handle()) {
+                if let Ok(c) = client.lock() {
+                    c.engine.report(
+                        logs::Level::Warning,
+                        format!("System tray unavailable: {err}"),
+                    );
+                }
+            }
             system::monitor(client, startup, dns);
             Ok(())
         })
@@ -1586,10 +1593,11 @@ fn main() {
                 if window.label() != "main" {
                     return;
                 }
-                if window
-                    .state::<Shared>()
-                    .lock()
-                    .is_ok_and(|c| c.profile.preferences.tray)
+                if window.app_handle().tray_by_id("main").is_some()
+                    && window
+                        .state::<Shared>()
+                        .lock()
+                        .is_ok_and(|c| c.profile.preferences.tray)
                 {
                     api.prevent_close();
                     let _ = window.hide();

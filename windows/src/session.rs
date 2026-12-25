@@ -14,7 +14,7 @@ impl Desktop {
     pub fn start(&mut self) -> Result<(), String> {
         self.profile.chain_servers()?;
         let server_id = self.profile.current()?.id.clone();
-        if self.profile.preferences.tun && !system::admin() {
+        if cfg!(target_os = "windows") && self.profile.preferences.tun && !system::admin() {
             system::elevated_start("--connect")?;
             self.app.exit(0);
             return Ok(());
@@ -112,7 +112,7 @@ impl Desktop {
                 return Err("Disconnect before changing the protected transport.".into());
             }
             if self.lock.is_none() {
-                self.lock = Some(killswitch::Lock::for_transport(tuic)?);
+                self.lock = Some(killswitch::Lock::for_transport(&self.folder, tuic)?);
             }
         }
         Ok(())
@@ -142,7 +142,7 @@ impl Desktop {
             killswitch::supported()?;
             if self.engine.running() && self.profile.preferences.tun && self.lock.is_none() {
                 let tuic = self.profile.current()?.outbound["protocol"] == "tuic";
-                self.lock = Some(killswitch::Lock::for_transport(tuic)?);
+                self.lock = Some(killswitch::Lock::for_transport(&self.folder, tuic)?);
             }
         }
         self.engine.hold_proxy = enabled && !self.profile.preferences.tun;
