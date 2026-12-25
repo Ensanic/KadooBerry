@@ -1315,31 +1315,28 @@ async fn speed_sample(upload: bool, state: State<'_, Shared>) -> Result<f64, Str
 
 #[tauri::command]
 async fn map_origin(state: State<'_, Shared>) -> Result<Value, String> {
-    let route = {
+    let (live_route, cached) = {
         let client = state.lock().map_err(|_| "Session unavailable.")?;
         let prefs = &client.profile.preferences;
-        if !client.engine.running()
-            || client.engine.recovering
-            || client.holding_back()
-            || prefs.kill_switch
-            || prefs.ultra_low_usage
-        {
+        let cached = client.regular_ips.first().cloned();
+        if !client.engine.running() || client.engine.recovering || prefs.ultra_low_usage {
             return Err("Origin unavailable.".into());
         }
-        if prefs.tun {
-            Some(
-                client
-                    .engine
-                    .origin_route
-                    .clone()
-                    .ok_or("Origin unavailable.")?,
-            )
+        if prefs.kill_switch || client.holding_back() {
+            (None, cached)
+        } else if prefs.tun {
+            (Some(client.engine.origin_route.clone()), cached)
         } else {
-            None
+            (Some(None), cached)
         }
     };
     tauri::async_runtime::spawn_blocking(move || {
-        let found = leak::origin(route.as_ref())?;
+        let found = match live_route {
+            Some(Some(route)) => leak::origin(Some(&route)).ok().or(cached),
+            Some(None) => leak::origin(None).ok().or(cached),
+            None => cached,
+        }
+        .ok_or("Origin unavailable.")?;
         let place = atlas::lookup(found.ip);
         let country = found
             .country
@@ -1387,12 +1384,19 @@ async fn public_ip(state: State<'_, Shared>) -> Result<Value, String> {
         };
         let found = leak::public_ip(tunnel.as_ref())?;
         if tunnel.is_none() {
+            if let Ok(mut client) = shared.lock() {
+                if !client.engine.running() && client.regular_ips.is_empty() {
+                    client.regular_ips.push(found.clone());
+                }
+            }
             std::thread::spawn(move || {
                 let regular = leak::public_ips(None);
-                if let Ok(mut client) = shared.lock() {
-                    // The session may have changed during the lookup.
-                    if !client.engine.running() {
-                        client.regular_ips = regular;
+                if !regular.is_empty() {
+                    if let Ok(mut client) = shared.lock() {
+                        // The session may have changed during the lookup.
+                        if !client.engine.running() {
+                            client.regular_ips = regular;
+                        }
                     }
                 }
             });

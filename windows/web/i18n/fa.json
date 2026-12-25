@@ -991,6 +991,7 @@
  "TUN requires root privileges (pkexec).": "TUN به دسترسی root نیاز دارد (pkexec).",
  "TUN mode requires root privileges. Install polkit (pkexec) or sudo with zenity/kdialog.": "حالت TUN به دسترسی root نیاز دارد. polkit (pkexec) یا sudo همراه با zenity/kdialog را نصب کنید.",
  "System proxy needs GNOME (gsettings) or KDE Plasma. Use TUN or Local proxy.": "پراکسی سیستم به GNOME (gsettings) یا KDE Plasma نیاز دارد. از حالت TUN یا پراکسی محلی استفاده کنید.",
+ "Disconnect before switching to a new server while Kill Switch is on.": "وقتی Kill Switch روشن است، برای رفتن به سرور جدید ابتدا قطع اتصال کنید.",
  "Could not list running applications.": "لیست برنامه‌های باز دریافت نشد.",
  "Could not open the save dialog.": "پنجرهٔ ذخیره باز نشد.",
  "Invalid file path.": "مسیر فایل معتبر نیست.",

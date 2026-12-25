@@ -565,10 +565,10 @@ function addressSession(){
   return [s.phase,s.connectionId??s.startedAt,model.selected,!!s.blocked,!!model.preferences.ultraLowUsage,
     !!model.preferences.killSwitch].join("|");
 }
-function resetRoute(){
+function resetRoute(clearOrigin=false){
   ++addressRequest;
   addressKey=null; originChecked=0;
-  window.routeMap?.setOrigin(null);
+  if(clearOrigin)window.routeMap?.setOrigin(null);
   maskIp();
   clearTimeout(routeTimer);
   routeTimer=setTimeout(()=>{if(model&&!locked&&!privacyEnabled()&&!document.hidden)renderAddress();},650);
@@ -583,7 +583,7 @@ async function checkRoute(force=false){
     routeEpoch=epoch;
     if(locked || privacyEnabled() || document.hidden)return;
     const age=Date.now()-lastAddressCheck;
-    if(changed||force)resetRoute();
+    if(changed||force)resetRoute(false);
     else if(!addressKey || age>300000 || (addressStatus==="Unavailable" && age>45000)) {
       addressKey=null;renderAddress();
     }
@@ -591,7 +591,7 @@ async function checkRoute(force=false){
 }
 setInterval(()=>checkRoute(),5000);
 window.addEventListener("online",()=>checkRoute(true));
-window.addEventListener("offline",resetRoute);
+window.addEventListener("offline",()=>resetRoute(true));
 window.addEventListener("focus",()=>checkRoute());
 document.addEventListener("visibilitychange",()=>checkRoute());
 navigator.connection?.addEventListener?.("change",()=>checkRoute());
@@ -657,10 +657,9 @@ async function lookUpAddress(manual=true){
   const request=++addressRequest, session=addressSession();
   const valid=()=>request===addressRequest && session===addressSession() && !privacyEnabled();
   lastAddressCheck=Date.now();
-  if(isLive() && !model.preferences.ultraLowUsage && !model.preferences.killSwitch &&
+  if(isLive() && !model.preferences.ultraLowUsage &&
       !$("route-map").classList.contains("hidden-card") && localStorage.getItem("originCheck")!=="off" &&
       (manual || !originChecked || Date.now()-originChecked>=300000)){
-    window.routeMap?.setOrigin(null);
     const origin=async retry=>{
       if(!valid() || !isLive() || document.hidden)return;
       try{

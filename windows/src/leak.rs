@@ -59,7 +59,7 @@ impl Tunnel {
     }
 
     /// An independent authenticated loopback listener for the map. Only the
-    /// fixed HTTPS trace endpoint is reachable. No arbitrary destinations.
+    /// fixed HTTPS trace endpoints are reachable. No arbitrary destinations.
     pub fn add_origin_route(&self, config: &mut Value) {
         self.add_inbound(config, "origin-in");
         if let Some(rules) = config["routing"]["rules"].as_array_mut() {
@@ -69,7 +69,7 @@ impl Tunnel {
             );
             rules.insert(
                 0,
-                json!({"type":"field","inboundTag":["origin-in"],"ip":["1.1.1.1"],
+                json!({"type":"field","inboundTag":["origin-in"],"ip":["1.1.1.1","1.0.0.1"],
                 "port":443,"network":"tcp","outboundTag":"direct"}),
             );
         }
@@ -265,8 +265,25 @@ fn country(code: &str) -> Option<String> {
 }
 
 pub fn origin(route: Option<&Tunnel>) -> Result<PublicIp, String> {
-    parse_ip(&get(route, "https://1.1.1.1/cdn-cgi/trace")?)
-        .ok_or_else(|| "No origin address.".into())
+    let urls: &[&str] = if route.is_some() {
+        &[
+            "https://1.1.1.1/cdn-cgi/trace",
+            "https://1.0.0.1/cdn-cgi/trace",
+        ]
+    } else {
+        &[
+            "https://1.1.1.1/cdn-cgi/trace",
+            "https://1.0.0.1/cdn-cgi/trace",
+            "https://www.cloudflare.com/cdn-cgi/trace",
+            "https://checkip.amazonaws.com/",
+        ]
+    };
+    for url in urls {
+        if let Some(found) = get(route, url).ok().and_then(|body| parse_ip(&body)) {
+            return Ok(found);
+        }
+    }
+    Err("No origin address.".into())
 }
 
 pub fn public_ip(tunnel: Option<&Tunnel>) -> Result<PublicIp, String> {
@@ -673,7 +690,7 @@ mod tests {
             cfg["inbounds"][0]["settings"]["accounts"][0]["pass"],
             route.password
         );
-        assert_eq!(rules[0]["ip"], json!(["1.1.1.1"]));
+        assert_eq!(rules[0]["ip"], json!(["1.1.1.1", "1.0.0.1"]));
         assert_eq!(rules[0]["port"], 443);
         assert_eq!(rules[0]["inboundTag"], json!(["origin-in"]));
         assert_eq!(rules[1]["outboundTag"], "block");

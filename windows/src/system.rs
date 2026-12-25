@@ -700,13 +700,17 @@ mod os {
             Some("#!/bin/sh\nexec zenity --password --title=KadooBerry\n")
         } else if has_command("yad") {
             Some("#!/bin/sh\nexec yad --entry --hide-text --title=KadooBerry --text=\"Administrator password:\"\n")
+        } else if has_command("wofi") && std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            Some("#!/bin/sh\nexec wofi --dmenu --password -p \"KadooBerry password\"\n")
+        } else if has_command("rofi") {
+            Some("#!/bin/sh\nexec rofi -dmenu -password -p \"KadooBerry password\"\n")
         } else {
             None
         };
         if let Some(body) = script {
             let _ = fs::create_dir_all(folder);
             let path = folder.join("askpass.sh");
-            use std::os::unix::fs::OpenOptionsExt;
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
             if let Ok(mut file) = fs::OpenOptions::new()
                 .write(true)
                 .create(true)
@@ -715,7 +719,9 @@ mod os {
                 .open(&path)
             {
                 use std::io::Write;
-                if file.write_all(body.as_bytes()).is_ok() {
+                if file.write_all(body.as_bytes()).is_ok()
+                    && fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).is_ok()
+                {
                     return Some(path);
                 }
             }
