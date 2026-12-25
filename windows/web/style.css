@@ -55,10 +55,10 @@ pre,.memo,.error,.release-notes {cursor:text}
 /* Buttons */
 button,input,textarea,select {font:inherit;color:inherit}
 button {
-  position:relative;overflow:hidden;isolation:isolate;border:0;cursor:pointer;background:transparent;
+  position:relative;overflow:hidden;border:0;cursor:pointer;background:transparent;
   font-weight:500;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;
   padding:0 16px;border-radius:var(--r-control);-webkit-tap-highlight-color:transparent;
-  transition:background-color .2s,color .2s,box-shadow .25s,transform .25s var(--spring),opacity .2s;
+  transition:background-color .16s,color .16s,transform .18s var(--out),opacity .16s;
 }
 button:hover {background-color:var(--hover)}
 button:active:not(:disabled) {transform:scale(.985);transition-duration:.08s}
@@ -179,21 +179,15 @@ body[data-busy] .dot::after {color:var(--primary);animation:halo 1s var(--out) i
 @keyframes halo {0% {transform:scale(.5);opacity:.9} 100% {transform:scale(1.6);opacity:0}}
 
 /* Page */
-main {flex:1;min-width:0;overflow:auto;scrollbar-gutter:stable both-edges}
+main {flex:1;min-width:0;overflow:auto;scrollbar-gutter:stable both-edges;contain:strict}
+main section {contain:layout style}
 .wrap {width:min(95%,980px);margin:auto;padding:24px 12px 40px}
 header,.tools,.actions,.row,.save-bar {display:flex;align-items:center;gap:12px}
 header {justify-content:space-between;margin-bottom:20px;min-height:44px}
-.enter {animation:enter .5s var(--out) both}
-.enter .list > *, .enter .panel {animation:enter .5s var(--out) both}
-.enter .list > :nth-child(2), .enter .panel:nth-child(2) {animation-delay:.04s}
-.enter .list > :nth-child(3), .enter .panel:nth-child(3) {animation-delay:.08s}
-.enter .list > :nth-child(4), .enter .panel:nth-child(4) {animation-delay:.12s}
-.enter .list > :nth-child(5) {animation-delay:.16s}
-.enter .list > :nth-child(6) {animation-delay:.2s}
-.enter .list > :nth-child(n+7) {animation-delay:.24s}
-.title-swap {animation:titleIn .45s var(--out)}
-@keyframes enter {from {opacity:0;transform:translateY(10px)}}
-@keyframes titleIn {from {opacity:0;transform:translateX(-8px)}}
+.enter {animation:enter .2s var(--out) both}
+.title-swap {animation:titleIn .2s var(--out)}
+@keyframes enter {from {opacity:0;transform:translateY(6px)}}
+@keyframes titleIn {from {opacity:0;transform:translateX(-6px)}}
 
 .scene {
   display:grid;grid-template-columns:minmax(0,42fr) minmax(0,58fr);align-items:center;
@@ -225,18 +219,18 @@ body[data-busy] #power .ic svg {animation:spin 1s linear infinite}
 
 /* Metrics */
 .metrics {display:grid;grid-template-columns:1fr 1fr;gap:var(--gap);padding:var(--gap) 0 var(--gap-l)}
-.metric {display:flex;align-items:center;gap:14px;padding:14px 16px;background:var(--surface);border-radius:var(--r-card);border:1px solid var(--line);transition:transform .35s var(--spring),box-shadow .3s,border-color .3s}
+.metric {display:flex;align-items:center;gap:14px;padding:14px 16px;background:var(--surface);border-radius:var(--r-card);border:1px solid var(--line);transition:transform .2s var(--out),border-color .18s}
 .medal {display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:11px;background:var(--tonal);color:var(--primary);flex-shrink:0}
 .medal svg {width:19px;height:19px}
 .metric span:not(.medal) {font-size:12.5px;font-weight:500;color:var(--muted)}
-.metric strong {display:block;font-size:20px;line-height:1.35;font-weight:600;letter-spacing:-.4px;font-variant-numeric:tabular-nums;transition:color .3s}
+.metric strong {display:block;font-size:20px;line-height:1.35;font-weight:600;letter-spacing:-.4px;font-variant-numeric:tabular-nums;transition:color .2s}
 .metric .bare {margin-inline-start:auto}
 .lat-good {color:var(--good)!important} .lat-ok {color:var(--warn)!important} .lat-bad {color:var(--danger)!important}
 
 /* Rows and pairs */
 .pair {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--gap)}
 .pair h3 {min-height:20px;margin-inline-start:2px}
-.row {min-height:76px;padding:12px 16px;background:var(--surface);border-radius:var(--r-card);text-align:start;border:1px solid var(--line);transition:transform .35s var(--spring),box-shadow .3s,border-color .3s,background-color .3s}
+.row {min-height:76px;padding:12px 16px;background:var(--surface);border-radius:var(--r-card);text-align:start;border:1px solid var(--line);transition:transform .18s var(--out),border-color .16s,background-color .16s}
 .list .row {content-visibility:auto;contain-intrinsic-size:auto 76px}
 button.row:hover, .list .row:hover {background:var(--surface);border-color:color-mix(in oklab,var(--primary) 35%,var(--line));box-shadow:var(--shadow);transform:translateY(-1px)}
 .row > .grow {display:grid}
@@ -337,7 +331,7 @@ label.switch {cursor:pointer;padding:10px 0;margin:0!important;font-weight:500;b
 .empty .medal svg {width:32px;height:32px}
 .empty button {margin-top:14px}
 @keyframes float {50% {transform:translateY(-6px)}}
-.panel {transition:border-color .3s,box-shadow .3s}
+.panel {contain:layout style;transition:border-color .18s}
 .panel:hover {border-color:var(--line-strong)}
 #settings .appearance {display:grid;padding:4px 18px}
 #settings .appearance :is(h3,.tabs) {margin:0}
@@ -345,16 +339,16 @@ label.switch {cursor:pointer;padding:10px 0;margin:0!important;font-weight:500;b
 .option + .option {border-top:1px solid var(--line)}
 .option h3 {gap:12px}
 .option .tabs {width:min(100%,330px)}
-.preference {padding:0}
-.preference summary {display:flex;align-items:center;gap:14px;cursor:pointer;list-style:none;padding:12px 18px;border-radius:var(--r-card);transition:background-color .2s}
-.preference summary:hover {background:color-mix(in oklab,var(--hover) 55%,transparent)}
+.preference {padding:0;contain:layout style}
+.preference summary {display:flex;align-items:center;gap:14px;cursor:pointer;list-style:none;padding:12px 18px;border-radius:var(--r-card);transition:background-color .15s}
+.preference summary:hover {background:var(--hover)}
 .preference summary > span {min-width:0;flex:1}
 .preference summary strong {display:flex;align-items:center;gap:8px}
 .preference summary::-webkit-details-marker {display:none}
 :is(.preference summary,.option h3) > i {color:var(--primary);background:var(--tonal);width:36px;height:36px;border-radius:11px;align-items:center;justify-content:center}
 .preference summary strong {font-size:15px;font-weight:600}
 .preference summary small {display:block;color:var(--muted);font-size:13px;margin-top:2px;overflow-wrap:anywhere}
-.preference summary::after {content:"";width:7px;height:7px;flex:none;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(45deg);margin-block:-4px 0;margin-inline:auto 5px;transition:transform .2s var(--out)}
+.preference summary::after {content:"";width:7px;height:7px;flex:none;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(45deg);margin-block:-4px 0;margin-inline:auto 5px;transition:transform .16s var(--out)}
 .preference[open] summary::after {transform:translateY(4px) rotate(225deg)}
 .preference summary:hover strong,.preference[open] strong {color:var(--primary)}
 .preference-body {margin-inline:18px;padding:4px 0 16px;border-top:1px solid var(--line)}
@@ -369,7 +363,7 @@ label.switch {cursor:pointer;padding:10px 0;margin:0!important;font-weight:500;b
 .preference-body .tools > select {flex-basis:190px}
 .preference-body .note {margin:8px 0;max-width:72ch}
 @media (prefers-reduced-motion:no-preference) {
-  .preference[open] .preference-body {animation:enter .25s var(--out)}
+  .preference[open] .preference-body {animation:fade .14s ease-out}
 }
 .panel input,.panel select {background-color:var(--bg)}
 .panel .tools label {min-width:120px;font-weight:500}
@@ -561,8 +555,6 @@ body.quiet *,body.quiet *::before,body.quiet *::after {animation:none!important;
 .groups .preference-body {margin-inline:0;border-top:0;padding:0 0 18px;padding-inline-start:52px}
 .groups .preference-body > .tools:has(> button) {flex-wrap:wrap;margin:14px 0}
 #port-form > .primary {margin:12px 0 16px}
-#sync-state:empty {display:none}
-.preference-body .tools:has(> #sync-state:empty):not(:has(> #stop-sync:not([hidden]))) {display:none}
 .preference-body .note {margin:-4px 0 12px;padding-inline-end:64px}
 .preference-body > .note:first-child {margin-top:8px}
 .hint {margin-bottom:12px;padding:12px 16px;border-radius:var(--r-control);background:var(--tonal);color:var(--text);font-size:14px}

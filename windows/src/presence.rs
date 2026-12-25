@@ -276,12 +276,13 @@ async fn connect() -> io::Result<tokio::net::windows::named_pipe::NamedPipeClien
 
 #[cfg(not(windows))]
 async fn connect() -> io::Result<tokio::net::UnixStream> {
-    use std::{env, os::unix::fs::MetadataExt, path::PathBuf};
+    use std::{env, path::PathBuf};
     use tokio::net::UnixStream;
+    // SAFETY: geteuid is always safe and never fails on Unix.
     let uid = env::var("PKEXEC_UID")
         .ok()
         .and_then(|v| v.parse::<u32>().ok())
-        .unwrap_or(std::fs::metadata("/proc/self")?.uid());
+        .unwrap_or_else(|| unsafe { libc::geteuid() });
     let mut dirs = vec![];
     for key in ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"] {
         if let Some(dir) = env::var_os(key)

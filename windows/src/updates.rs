@@ -494,30 +494,95 @@ fn launch(path: &Path, app: &tauri::AppHandle, quiet: bool) -> Result<String, St
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    // SAFETY: both arguments are NUL-terminated and valid for the call.
-    let result = unsafe {
+    let run = |args: *const u16| unsafe {
+        // SAFETY: both arguments are NUL-terminated and valid for the call.
         ShellExecuteW(
             std::ptr::null_mut(),
             windows_sys::w!("open"),
             wide.as_ptr(),
-            if quiet {
-                windows_sys::w!("/VERYSILENT /NORESTART")
-            } else {
-                std::ptr::null()
-            },
+            args,
             std::ptr::null(),
             1,
-        )
+        ) as isize
     };
-    if result as isize <= 32 {
-        return Err("Setup cancelled or unavailable.".into());
+    let mut ok = if quiet {
+        run(windows_sys::w!(
+            "/VERYSILENT /NORESTART /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS"
+        )) > 32
+    } else {
+        false
+    };
+    // Fall back to the interactive setup wizard if quiet launch is declined or fails.
+    if !ok {
+        ok = run(std::ptr::null()) > 32;
+    }
+    if !ok {
+        return Err(format!(
+            "Setup cancelled or unavailable. Verified installer saved to {}",
+            path.display()
+        ));
     }
     app.exit(0);
     Ok("Starting setup…".into())
 }
 
+#[cfg(target_os = "macos")]
+fn replace_macos_app(dmg: &Path) -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let app_bundle = exe
+        .ancestors()
+        .find(|p| p.extension().and_then(|e| e.to_str()) == Some("app"))
+        .ok_or("Not running from an app bundle.")?
+        .to_path_buf();
+    let parent = app_bundle.parent().ok_or("Missing bundle parent.")?;
+    let mount = std::env::temp_dir().join(format!("kb-mount-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&mount).map_err(|e| e.to_string())?;
+    let attached = std::process::Command::new("/usr/bin/hdiutil")
+        .args(["attach", "-nobrowse", "-readonly", "-mountpoint"])
+        .arg(&mount)
+        .arg(dmg)
+        .status()
+        .is_ok_and(|s| s.success());
+    if !attached {
+        let _ = fs::remove_dir(&mount);
+        return Err("Could not mount disk image.".into());
+    }
+    let staged = parent.join(format!("KadooBerry-{}.app.new", uuid::Uuid::new_v4()));
+    let backup = parent.join(format!("KadooBerry-{}.app.old", uuid::Uuid::new_v4()));
+    let result = (|| -> Result<PathBuf, String> {
+        let src = mount.join("KadooBerry.app");
+        if !src.is_dir() {
+            return Err("Missing app bundle in disk image.".into());
+        }
+        let copied = std::process::Command::new("/usr/bin/ditto")
+            .arg(&src)
+            .arg(&staged)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !copied {
+            return Err("Could not copy updated app bundle.".into());
+        }
+        fs::rename(&app_bundle, &backup).map_err(|e| e.to_string())?;
+        if let Err(e) = fs::rename(&staged, &app_bundle) {
+            let _ = fs::rename(&backup, &app_bundle);
+            return Err(e.to_string());
+        }
+        let _ = fs::remove_dir_all(&backup);
+        Ok(app_bundle)
+    })();
+    let _ = std::process::Command::new("/usr/bin/hdiutil")
+        .args(["detach", "-quiet"])
+        .arg(&mount)
+        .status();
+    let _ = fs::remove_dir(&mount);
+    if result.is_err() {
+        let _ = fs::remove_dir_all(&staged);
+    }
+    result
+}
+
 #[cfg(not(windows))]
-fn launch(path: &Path, _app: &tauri::AppHandle, _quiet: bool) -> Result<String, String> {
+fn launch(path: &Path, app: &tauri::AppHandle, _quiet: bool) -> Result<String, String> {
     use std::os::unix::fs::PermissionsExt;
     if package().ends_with(".AppImage") {
         let installed =
@@ -532,6 +597,10 @@ fn launch(path: &Path, _app: &tauri::AppHandle, _quiet: bool) -> Result<String, 
         };
         if replace().is_ok() {
             let _ = fs::remove_file(path);
+            if std::process::Command::new(&installed).spawn().is_ok() {
+                app.exit(0);
+                return Ok("Restarting KadooBerry…".into());
+            }
             return Ok("Updated. Restart KadooBerry to use the new version.".into());
         }
         let _ = fs::remove_file(staged);
@@ -539,6 +608,20 @@ fn launch(path: &Path, _app: &tauri::AppHandle, _quiet: bool) -> Result<String, 
             "Cannot replace this AppImage. Verified update saved to {}",
             path.display()
         ));
+    }
+    #[cfg(target_os = "macos")]
+    if let Ok(bundle) = replace_macos_app(path) {
+        let _ = fs::remove_file(path);
+        if std::process::Command::new("/usr/bin/open")
+            .args(["-n"])
+            .arg(&bundle)
+            .spawn()
+            .is_ok()
+        {
+            app.exit(0);
+            return Ok("Restarting KadooBerry…".into());
+        }
+        return Ok("Updated. Restart KadooBerry to use the new version.".into());
     }
     #[cfg(target_os = "macos")]
     let opener = "/usr/bin/open";

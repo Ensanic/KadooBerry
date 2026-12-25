@@ -3,13 +3,20 @@ package ir.kasra.kasrang.core
 import android.content.Context
 import android.os.SystemClock
 import android.content.pm.PackageManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.DataInputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.net.URL
 import java.security.MessageDigest
@@ -22,63 +29,126 @@ internal data class UpdateProgress(
     val percent: Int? get() = if (length > 0) (received * 100 / length).coerceIn(0, 100).toInt() else null
 }
 
+/** Keeps APK downloads alive even if the user leaves the app, and caches verified files on disk. */
+internal object UpdateDownloader {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    var progress by mutableStateOf<UpdateProgress?>(null)
+        private set
+    var readyApk by mutableStateOf<File?>(null)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    val downloading: Boolean get() = progress != null
+
+    fun start(context: Context, info: UpdateInfo) {
+        if (downloading) return
+        val appContext = context.applicationContext
+        error = null
+        readyApk = null
+        progress = UpdateProgress()
+        scope.launch {
+            try {
+                val file = downloadUpdate(appContext, info) { progress = it }
+                readyApk = file
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = "Couldn’t download or verify the update. Open the release from About."
+            } finally {
+                progress = null
+            }
+        }
+    }
+
+    fun consumeReady(): File? = readyApk.also { readyApk = null }
+    fun consumeError(): String? = error.also { error = null }
+}
+
+@Suppress("DEPRECATION")
+private suspend fun verifyApk(context: Context, file: File, info: UpdateInfo, digest: String): Boolean {
+    if (!file.isFile || file.length() <= 0L) return false
+    if (fileDigest(file).hex() != digest) return false
+    val pm = context.packageManager
+    val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+    val incoming = pm.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNATURES) ?: return false
+    if (incoming.packageName != installed.packageName || incoming.versionCode <= installed.versionCode) return false
+    if (incoming.versionName != info.latestVersion) return false
+    val signers = installed.signatures ?: return false
+    return signers.isNotEmpty() && signers.contentEquals(incoming.signatures)
+}
+
 // Use only this project's canonical release asset. No external URL or filename
 // from a release description or imported server is passed to the installer.
-@Suppress("DEPRECATION")
 internal suspend fun downloadUpdate(context: Context, info: UpdateInfo, report: (UpdateProgress) -> Unit = {}): File = withContext(Dispatchers.IO) {
     val digest = requireNotNull(info.apkDigest)
     require(info.updateAvailable)
     val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-    val temp = File.createTempFile("download-", ".apk", dir)
     val apk = File(dir, ServerTools.APK)
-    try {
-        val patched = info.deltaDigest?.let { expected ->
-            val patch = File.createTempFile("delta-", ".gz", dir)
-            try {
-                downloadAsset(context, info, info.apkName + ".from-v" + info.currentVersion + ".kdp.gz", patch, expected, report)
-                applyDelta(File(context.applicationInfo.sourceDir), patch, temp)
-                check(fileDigest(temp).hex() == digest)
-                true
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                false
-            } finally {
-                patch.delete()
-            }
-        } ?: false
-        if (!patched) downloadAsset(context, info, info.apkName, temp, digest, report)
-        val pm = context.packageManager
-        val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
-        val incoming = checkNotNull(pm.getPackageArchiveInfo(temp.path, PackageManager.GET_SIGNATURES))
-        check(incoming.packageName == installed.packageName && incoming.versionCode > installed.versionCode)
-        check(incoming.versionName == info.latestVersion)
-        val signers = checkNotNull(installed.signatures)
-        check(signers.isNotEmpty() && signers.contentEquals(incoming.signatures))
-        check(temp.renameTo(apk))
-        apk
-    } finally {
-        temp.delete()
+    if (runCatching { verifyApk(context, apk, info, digest) }.getOrDefault(false)) {
+        return@withContext apk
     }
+    val temp = File(dir, "${info.latestVersion}-${info.apkName}.part")
+    val patched = info.deltaDigest?.let { expected ->
+        val patch = File(dir, "${info.latestVersion}-delta.part")
+        try {
+            downloadAsset(context, info, info.apkName + ".from-v" + info.currentVersion + ".kdp.gz", patch, expected, report)
+            val rebuilt = File.createTempFile("rebuilt-", ".apk", dir)
+            try {
+                applyDelta(File(context.applicationInfo.sourceDir), patch, rebuilt)
+                check(verifyApk(context, rebuilt, info, digest))
+                check(rebuilt.renameTo(apk))
+                patch.delete()
+                temp.delete()
+                true
+            } finally {
+                rebuilt.delete()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    } ?: false
+    if (patched) return@withContext apk
+    downloadAsset(context, info, info.apkName, temp, digest, report)
+    if (!verifyApk(context, temp, info, digest)) {
+        temp.delete()
+        error("Update package verification failed")
+    }
+    check(temp.renameTo(apk))
+    apk
 }
 
 private suspend fun downloadAsset(context: Context, info: UpdateInfo, name: String, dest: File, digest: String, report: (UpdateProgress) -> Unit) {
     val delta = name.endsWith(".kdp.gz")
-    report(UpdateProgress(delta = delta))
+    val existing = if (dest.isFile) dest.length().coerceAtLeast(0L) else 0L
+    if (existing > 0L && fileDigest(dest).hex() == digest) {
+        return
+    }
+    report(UpdateProgress(received = existing, delta = delta))
     val conn = ServerTools.updateConnection(context, URL("${ServerTools.RELEASES}/download/v${info.latestVersion}/$name"))
     try {
         conn.connectTimeout = 15_000
         conn.readTimeout = 30_000
-        check(conn.responseCode == 200)
-        val hash = MessageDigest.getInstance("SHA-256")
+        if (existing > 0L) conn.setRequestProperty("Range", "bytes=$existing-")
+        val code = conn.responseCode
+        if (code == 416 && existing > 0L) {
+            report(UpdateProgress(existing, existing, verifying = true, delta = delta))
+            if (fileDigest(dest).hex() == digest) return
+            dest.delete()
+            error("Partial update range mismatch")
+        }
+        val resumed = code == 206 && existing > 0L
+        check(code == 200 || resumed)
         val job = currentCoroutineContext()
-        var total = 0L
-        val size = conn.contentLengthLong.coerceAtLeast(0)
+        var total = if (resumed) existing else 0L
+        val contentLen = conn.contentLengthLong.coerceAtLeast(0L)
+        val size = if (contentLen > 0L) (if (resumed) existing + contentLen else contentLen) else 0L
         var last = SystemClock.elapsedRealtime()
-        var previous = 0L
-        report(UpdateProgress(length = size, delta = delta))
+        var previous = total
+        report(UpdateProgress(total, size, delta = delta))
         conn.inputStream.use { input ->
-            dest.outputStream().use { output ->
+            FileOutputStream(dest, resumed).use { output ->
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
                     job.ensureActive()
@@ -86,7 +156,6 @@ private suspend fun downloadAsset(context: Context, info: UpdateInfo, name: Stri
                     if (n < 0) break
                     total += n
                     check(total <= MAX_APK)
-                    hash.update(buffer, 0, n)
                     output.write(buffer, 0, n)
                     val now = SystemClock.elapsedRealtime()
                     if (now - last >= 250) {
@@ -98,7 +167,10 @@ private suspend fun downloadAsset(context: Context, info: UpdateInfo, name: Stri
             }
         }
         report(UpdateProgress(total, size, verifying = true, delta = delta))
-        check(total > 0 && hash.digest().hex() == digest)
+        if (total <= 0L || fileDigest(dest).hex() != digest) {
+            dest.delete()
+            error("Update digest mismatch")
+        }
     } finally {
         conn.disconnect()
     }
