@@ -266,17 +266,21 @@ object Leak {
     // A slow DNS/TLS path should not hold the Home card hostage. Bound all
     // attempts to the caller's lifecycle and keep the exact same tunnel.
     suspend fun quickIp(scope: kotlinx.coroutines.CoroutineScope, tunnel: Tunnel?, originOnly: Boolean = false): PublicIp? {
-        val answers = kotlinx.coroutines.channels.Channel<PublicIp?>(2)
-        val urls = listOf("https://1.1.1.1/cdn-cgi/trace", "https://www.cloudflare.com/cdn-cgi/trace")
+        val urls = listOf(
+            "https://1.1.1.1/cdn-cgi/trace",
+            "https://1.0.0.1/cdn-cgi/trace",
+            "https://www.cloudflare.com/cdn-cgi/trace",
+        )
+        val answers = kotlinx.coroutines.channels.Channel<PublicIp?>(urls.size)
         val jobs = urls.mapIndexed { i, url ->
             scope.launch(Dispatchers.IO) {
-                if (i > 0) kotlinx.coroutines.delay(750)
+                if (i > 0) kotlinx.coroutines.delay(650L * i)
                 answers.trySend(ask(tunnel, url))
             }
         }
         try {
             repeat(jobs.size) { answers.receive()?.let { return it } }
-            return if (originOnly) null else withContext(Dispatchers.IO) { ask(tunnel, "https://checkip.amazonaws.com/") }
+            return withContext(Dispatchers.IO) { ask(tunnel, "https://checkip.amazonaws.com/") }
         } finally {
             jobs.forEach { it.cancel() }
             answers.close()

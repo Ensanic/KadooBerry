@@ -112,8 +112,7 @@ internal fun WatchAddress(state: AppState, onHome: Boolean) {
             Address.exit = null
             Address.key = null
         }
-        if (network != Address.homeNetwork || low || (connected && !origin &&
-            SystemClock.elapsedRealtime() - Address.homeAt > 300_000)) Address.home = null
+        if (low || network == null || (network != Address.homeNetwork && Address.homeNetwork != null)) Address.home = null
         if (session.busy || session.wanted && !connected || network == null || low && !manual) {
             Address.status = if (low) "Not checked" else "Not connected"
             return@LaunchedEffect

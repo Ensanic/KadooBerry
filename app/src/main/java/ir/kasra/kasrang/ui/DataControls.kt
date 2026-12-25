@@ -139,7 +139,6 @@ internal fun BackupControls(state: AppState, message: (String) -> Unit) {
     SettingTitle("Encrypted backup", style = KasraTypography.titleSmall.copy(fontSize = 15.sp))
     Spacer(Modifier.height(6.dp))
     Hint("Move servers, subscriptions, profiles, budgets and destination rules between Android, Windows and Linux.")
-    CloudBackup(state, message)
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         ActionButton("Save backup", Modifier.weight(1f)) { task = "Save" }

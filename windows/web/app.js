@@ -242,12 +242,9 @@ function render() {
   $("server-name").setAttribute("translate", server ? "no" : "yes");
   $("server-info").textContent = server ? detail(server) : "Choose a configuration";
   $("current").onclick = server ? ()=>go("servers") : openImport;
-  const bridge=!prefs.tun && prefs.vpnBridge;
-  pressed("[data-mode]","mode",prefs.tun?"tun":bridge?"bridge":prefs.systemProxy?"system":"proxy");
-  $("bridge-details").hidden=!bridge;
-  $("bridge-socks").textContent="SOCKS5 · 127.0.0.1:"+prefs.port;
-  $("bridge-http").textContent="HTTP · 127.0.0.1:"+(prefs.port+1);
-  $("localLan").disabled=$("systemProxy").disabled=!!bridge;
+  pressed("[data-mode]","mode",prefs.tun?"tun":prefs.systemProxy?"system":"proxy");
+  $("localLan").disabled=false;
+  $("systemProxy").disabled=!!prefs.tun;
   pressed("[data-theme-choice]","themeChoice",prefs.theme);
   const proxyOn=!prefs.tun || prefs.tunProxy;
   const lan=proxyOn && (prefs.tun ? prefs.tunLan : prefs.localLan);
@@ -647,13 +644,9 @@ function configure(changes) {
 }
 document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{
   const mode=b.dataset.mode;
-  return configure({tun:mode==="tun",vpnBridge:mode==="bridge",systemProxy:mode==="system",
+  return configure({tun:mode==="tun",vpnBridge:false,systemProxy:mode==="system",
     localLan:mode==="proxy"||mode==="tun"?model.preferences.localLan:false});
 });
-for(const [id,offset] of [["bridge-http",1],["bridge-socks",0]])$(id).onclick=async()=>{
-  try{await navigator.clipboard.writeText("127.0.0.1:"+(model.preferences.port+offset));notice("Copied");}
-  catch{notice("Copy failed");}
-};
 document.querySelectorAll("[data-theme-choice]").forEach(b=>b.onclick=()=>configure({theme:b.dataset.themeChoice}));
 $("vpnDoq").onchange=()=>{if($("vpnDoq").checked)$("vpnDoh").checked=false;};
 $("vpnDoh").onchange=()=>{if($("vpnDoh").checked)$("vpnDoq").checked=false;};

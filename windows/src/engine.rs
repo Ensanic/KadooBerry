@@ -347,7 +347,12 @@ impl Drop for Transport {
     }
 }
 impl Transport {
-    fn open(server: &Server, tun: bool, addresses: &[IpAddr]) -> Result<(Self, Value), String> {
+    fn open(
+        folder: &Path,
+        server: &Server,
+        tun: bool,
+        addresses: &[IpAddr],
+    ) -> Result<(Self, Value), String> {
         let error = "TUIC transport unavailable.";
         let mut options = server.outbound["settings"].clone();
         if !options.is_object() {
@@ -361,7 +366,8 @@ impl Transport {
             options["address"] = json!(address);
         }
         options["doqPort"] = json!(0);
-        let (transport, port, secret) = Self::spawn(&options)?;
+        let elevate = cfg!(target_os = "linux") && tun && !system::admin();
+        let (transport, port, secret) = Self::spawn(folder, &options, elevate)?;
         if secret.len() != 64 || !secret.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(error.into());
         }
@@ -371,12 +377,12 @@ impl Transport {
             "address":"127.0.0.1","port":port,"user":"kb","pass":secret}}),
         ))
     }
-    fn dns(config: &mut Value) -> Result<Self, String> {
+    fn dns(folder: &Path, config: &mut Value) -> Result<Self, String> {
         let port = std::net::UdpSocket::bind("127.0.0.1:0")
             .and_then(|s| s.local_addr())
             .map_err(|_| "DNS port unavailable.")?
             .port();
-        let (process, local, kind) = Self::spawn(&json!({"doqPort":port}))
+        let (process, local, kind) = Self::spawn(folder, &json!({"doqPort":port}), false)
             .map_err(|_| "DNS over QUIC unavailable.")?;
         if kind != "dns" {
             return Err("DNS over QUIC unavailable.".into());
@@ -398,35 +404,75 @@ impl Transport {
             );
         Ok(process)
     }
-    fn spawn(options: &Value) -> Result<(Self, u16, String), String> {
+    fn spawn(folder: &Path, options: &Value, elevate: bool) -> Result<(Self, u16, String), String> {
         let error = "Transport helper unavailable.";
-        let mut cmd = Command::new(transport_exe()?);
-        configure_hidden(&mut cmd, false);
-        let mut transport = Self(
-            cmd.stdin(Stdio::piped())
+        let bin = transport_exe()?;
+        #[cfg(not(target_os = "windows"))]
+        let commands = if elevate {
+            system::elevated_binary_commands(folder, &bin)?
+        } else {
+            vec![Command::new(&bin)]
+        };
+        #[cfg(target_os = "windows")]
+        let commands = {
+            let _ = (folder, elevate);
+            vec![Command::new(&bin)]
+        };
+        let timeout = if elevate {
+            Duration::from_secs(90)
+        } else {
+            Duration::from_secs(10)
+        };
+        let total = commands.len();
+        let mut last_err = error.to_owned();
+        for (index, mut cmd) in commands.into_iter().enumerate() {
+            configure_hidden(&mut cmd, false);
+            let mut transport = match cmd
+                .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()
-                .map_err(|_| error)?,
-        );
-        let pipe = transport.0.stdout.take().ok_or(error)?;
-        let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        std::thread::spawn(move || {
-            let mut line = String::new();
-            if BufReader::new(pipe).read_line(&mut line).is_ok() {
-                let _ = tx.send(line);
+            {
+                Ok(child) => Self(child),
+                Err(_) => continue,
+            };
+            let Some(pipe) = transport.0.stdout.take() else {
+                continue;
+            };
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            std::thread::spawn(move || {
+                let mut line = String::new();
+                if BufReader::new(pipe).read_line(&mut line).is_ok() {
+                    let _ = tx.send(line);
+                }
+            });
+            if transport
+                .0
+                .stdin
+                .as_mut()
+                .is_none_or(|stdin| writeln!(stdin, "{options}").is_err())
+            {
+                continue;
             }
-        });
-        writeln!(transport.0.stdin.as_mut().ok_or(error)?, "{options}").map_err(|_| error)?;
-        let response = rx
-            .recv_timeout(Duration::from_secs(10))
-            .map_err(|_| error)?;
-        let (port, secret) = response.trim().split_once(' ').ok_or(error)?;
-        let port = port.parse::<u16>().map_err(|_| error)?;
-        if port == 0 {
-            return Err(error.into());
+            if let Ok(response) = rx.recv_timeout(timeout) {
+                if let Some((port, secret)) = response.trim().split_once(' ') {
+                    if let Ok(port) = port.parse::<u16>() {
+                        if port != 0 {
+                            return Ok((transport, port, secret.to_owned()));
+                        }
+                    }
+                }
+            }
+            let code = transport.0.try_wait().ok().flatten().and_then(|s| s.code());
+            if elevate && code == Some(126) {
+                return Err("This needs administrator approval. Connection cancelled.".into());
+            }
+            last_err = error.to_owned();
+            if !(elevate && index + 1 < total) {
+                break;
+            }
         }
-        Ok((transport, port, secret.to_owned()))
+        Err(last_err)
     }
 }
 
@@ -855,7 +901,7 @@ impl Engine {
             }
         }
         let transport = if server.outbound["protocol"] == "tuic" {
-            let (process, outbound) = Transport::open(server, prefs.tun, &addresses)?;
+            let (process, outbound) = Transport::open(folder, server, prefs.tun, &addresses)?;
             settings["outbounds"][0] = outbound;
             Some(process)
         } else {
@@ -897,7 +943,7 @@ impl Engine {
             }
         }
         let doq = if prefs.vpn_doq && regular_session {
-            Some(Transport::dns(&mut settings)?)
+            Some(Transport::dns(folder, &mut settings)?)
         } else {
             None
         };
@@ -944,11 +990,28 @@ impl Engine {
         }
         self.logs.lock().unwrap().level = prefs.log_level;
         let bytes = serde_json::to_vec(&settings).map_err(|e| e.to_string())?;
-        let mut cmd = Command::new(&exe);
-        cmd.current_dir(exe.parent().unwrap())
-            .env("XRAY_LOCATION_ASSET", &assets)
-            .args(["run", "-format", "json", "-c", "stdin:"]);
-        let child = self.launch(cmd, Some(&bytes), Duration::from_secs(12))?;
+        #[cfg(target_os = "linux")]
+        let child = if prefs.tun && !system::admin() {
+            self.launch_elevated(
+                system::elevated_tun_commands(folder, &exe, &assets)?,
+                Some(&bytes),
+                Duration::from_secs(90),
+            )?
+        } else {
+            let mut cmd = Command::new(&exe);
+            cmd.current_dir(exe.parent().unwrap())
+                .env("XRAY_LOCATION_ASSET", &assets)
+                .args(["run", "-format", "json", "-c", "stdin:"]);
+            self.launch(cmd, Some(&bytes), Duration::from_secs(12))?
+        };
+        #[cfg(not(target_os = "linux"))]
+        let child = {
+            let mut cmd = Command::new(&exe);
+            cmd.current_dir(exe.parent().unwrap())
+                .env("XRAY_LOCATION_ASSET", &assets)
+                .args(["run", "-format", "json", "-c", "stdin:"]);
+            self.launch(cmd, Some(&bytes), Duration::from_secs(12))?
+        };
         #[cfg(windows)]
         if regular_session && prefs.udp_priority {
             let path = if transport.is_some() {
@@ -995,10 +1058,45 @@ impl Engine {
     /// Start Xray and wait until it is ready. Without input, stdin stays open for the child.
     fn launch(
         &mut self,
-        mut cmd: Command,
+        cmd: Command,
         input: Option<&[u8]>,
         limit: Duration,
     ) -> Result<Child, String> {
+        self.launch_inner(cmd, input, false, limit)
+            .map_err(|(_, msg)| msg)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn launch_elevated(
+        &mut self,
+        commands: Vec<Command>,
+        input: Option<&[u8]>,
+        limit: Duration,
+    ) -> Result<Child, String> {
+        let total = commands.len();
+        let mut last_error = "Xray exited during startup. Check the log.".to_owned();
+        for (index, cmd) in commands.into_iter().enumerate() {
+            match self.launch_inner(cmd, input, true, limit) {
+                Ok(child) => return Ok(child),
+                Err((Some(126), _)) => {
+                    return Err("This needs administrator approval. Connection cancelled.".into());
+                }
+                Err((Some(127) | None, msg)) if index + 1 < total => {
+                    last_error = msg;
+                }
+                Err((_, msg)) => return Err(msg),
+            }
+        }
+        Err(last_error)
+    }
+
+    fn launch_inner(
+        &mut self,
+        mut cmd: Command,
+        input: Option<&[u8]>,
+        keep_stdin: bool,
+        limit: Duration,
+    ) -> Result<Child, (Option<i32>, String)> {
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -1007,18 +1105,22 @@ impl Engine {
         let mut child = {
             let mut child = cmd
                 .spawn()
-                .map_err(|e| format!("Xray could not start. {e}"))?;
+                .map_err(|e| (None, format!("Xray could not start. {e}")))?;
             match bind_core(&child) {
                 Ok(job) => self.job = Some(job),
                 Err(e) => {
                     terminate(&mut child);
-                    return Err(format!("Could not supervise the network process. {e}"));
+                    return Err((
+                        None,
+                        format!("Could not supervise the network process. {e}"),
+                    ));
                 }
             }
             child
         };
         #[cfg(not(windows))]
-        let mut child = spawn_core(cmd).map_err(|e| format!("Xray could not start. {e}"))?;
+        let mut child =
+            spawn_core(cmd).map_err(|e| (None, format!("Xray could not start. {e}")))?;
         // Each launch gets its own signal. A TUN-only session has no proxy port to probe.
         let (ready, started) = std::sync::mpsc::channel();
         read_log(
@@ -1029,18 +1131,37 @@ impl Engine {
         read_log(child.stderr.take().unwrap(), self.logs.clone(), ready);
         // Write the configuration to the child's private pipe, never a command-line argument.
         if let Some(bytes) = input {
-            if child.stdin.take().unwrap().write_all(bytes).is_err() {
+            let write_ok = if keep_stdin {
+                // Keep stdin open after the single-line config so EOF signals the root watcher.
+                child.stdin.as_mut().is_some_and(|stdin| {
+                    stdin.write_all(bytes).is_ok()
+                        && stdin.write_all(b"\n").is_ok()
+                        && stdin.flush().is_ok()
+                })
+            } else {
+                child.stdin.take().unwrap().write_all(bytes).is_ok()
+            };
+            if !write_ok {
+                let code = child.try_wait().ok().flatten().and_then(|s| s.code());
                 terminate(&mut child);
-                return Err("Xray did not accept the configuration. Check the log.".into());
+                return Err((
+                    code,
+                    "Xray did not accept the configuration. Check the log.".into(),
+                ));
             }
         }
         let deadline = Instant::now() + limit;
         loop {
             match child.try_wait() {
-                Ok(Some(_)) => return Err("Xray exited during startup. Check the log.".into()),
+                Ok(Some(status)) => {
+                    return Err((
+                        status.code(),
+                        "Xray exited during startup. Check the log.".into(),
+                    ))
+                }
                 Err(err) => {
                     terminate(&mut child);
-                    return Err(err.to_string());
+                    return Err((None, err.to_string()));
                 }
                 Ok(None) => {}
             }
@@ -1049,7 +1170,10 @@ impl Engine {
             }
             if Instant::now() >= deadline {
                 terminate(&mut child);
-                return Err("Xray did not finish starting. Check the log.".into());
+                return Err((
+                    None,
+                    "Xray did not finish starting. Check the log.".into(),
+                ));
             }
             thread::sleep(Duration::from_millis(80));
         }
@@ -1073,12 +1197,21 @@ impl Engine {
             let path = folder.join("dns-session.json");
             fs::write(&path, bytes).map_err(|e| e.to_string())?;
             // Leave time to answer the system's password prompt.
-            self.launch(
+            #[cfg(not(target_os = "windows"))]
+            let res = self.launch_elevated(
+                system::elevated_dns_commands(folder, &exe, &path)?,
+                None,
+                Duration::from_secs(90),
+            );
+            #[cfg(target_os = "windows")]
+            let res = self.launch(
                 system::elevated_core(&exe, &path)?,
                 None,
                 Duration::from_secs(90),
-            )
-            .map_err(|_| "DNS could not start. It needs administrator approval. Check the log.")?
+            );
+            res.map_err(|_| {
+                "DNS could not start. It needs administrator approval. Check the log."
+            })?
         };
         self.child = Some(child);
         self.exe = Some(exe);

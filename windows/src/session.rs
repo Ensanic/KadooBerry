@@ -14,7 +14,7 @@ impl Desktop {
     pub fn start(&mut self) -> Result<(), String> {
         self.profile.chain_servers()?;
         let server_id = self.profile.current()?.id.clone();
-        if self.profile.preferences.tun && !system::admin() {
+        if cfg!(target_os = "windows") && self.profile.preferences.tun && !system::admin() {
             system::elevated_start("--connect")?;
             self.app.exit(0);
             return Ok(());
@@ -104,7 +104,15 @@ impl Desktop {
         let quick = self.engine.running() || self.lock.is_some();
         let dns = self.lock.is_some().then(|| prefs.vpn_dns());
         if refresh || !quick || !self.engine.knows(&server) {
-            self.engine.resolve(&server, dns.as_deref())?;
+            if let Err(err) = self.engine.resolve(&server, dns.as_deref()) {
+                if cfg!(target_os = "linux") && !system::admin() && self.lock.is_some() {
+                    return Err(
+                        "Disconnect before switching to a new server while Kill Switch is on."
+                            .into(),
+                    );
+                }
+                return Err(err);
+            }
         }
         if prefs.kill_switch {
             let tuic = server.outbound["protocol"] == "tuic";
@@ -112,7 +120,7 @@ impl Desktop {
                 return Err("Disconnect before changing the protected transport.".into());
             }
             if self.lock.is_none() {
-                self.lock = Some(killswitch::Lock::for_transport(tuic)?);
+                self.lock = Some(killswitch::Lock::for_transport(&self.folder, tuic)?);
             }
         }
         Ok(())
@@ -142,7 +150,7 @@ impl Desktop {
             killswitch::supported()?;
             if self.engine.running() && self.profile.preferences.tun && self.lock.is_none() {
                 let tuic = self.profile.current()?.outbound["protocol"] == "tuic";
-                self.lock = Some(killswitch::Lock::for_transport(tuic)?);
+                self.lock = Some(killswitch::Lock::for_transport(&self.folder, tuic)?);
             }
         }
         self.engine.hold_proxy = enabled && !self.profile.preferences.tun;

@@ -120,9 +120,9 @@ impl SystemProxy {
         let journal = Journal::open(folder)?;
         let backend = platform::Backend::open()?;
         let executable = std::env::current_exe()?;
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
         let applied = platform::values(port);
-        #[cfg(target_os = "macos")]
+        #[cfg(not(windows))]
         let applied = backend.values(port)?;
         journal.apply(&backend, applied)?;
         // The helper's only input is EOF. Normal shutdown restores in-process.
@@ -253,47 +253,190 @@ mod platform;
 mod platform {
     use super::*;
     use std::process::Command;
-    const KEYS: [(&str, &str); 3] = [
-        ("org.gnome.system.proxy.http", "host"),
-        ("org.gnome.system.proxy.http", "port"),
-        ("org.gnome.system.proxy", "mode"),
-    ];
-    pub struct Backend;
-    impl Backend {
-        pub fn open() -> io::Result<Self> {
-            Ok(Self)
+
+    #[derive(Clone, Copy)]
+    enum Desktop {
+        Gnome,
+        Kde { write: &'static str, read: &'static str },
+    }
+
+    pub struct Backend(Desktop);
+
+    fn has_cmd(name: &str) -> bool {
+        std::env::var_os("PATH").is_some_and(|paths| {
+            std::env::split_paths(&paths).any(|dir| dir.join(name).is_file())
+        })
+    }
+
+    fn kde_tools() -> Option<Desktop> {
+        if has_cmd("kwriteconfig6") && has_cmd("kreadconfig6") {
+            Some(Desktop::Kde {
+                write: "kwriteconfig6",
+                read: "kreadconfig6",
+            })
+        } else if has_cmd("kwriteconfig5") && has_cmd("kreadconfig5") {
+            Some(Desktop::Kde {
+                write: "kwriteconfig5",
+                read: "kreadconfig5",
+            })
+        } else {
+            None
         }
     }
+
+    impl Backend {
+        pub fn open() -> io::Result<Self> {
+            let desktop = std::env::var("XDG_CURRENT_DESKTOP")
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if desktop.contains("kde") {
+                if let Some(kde) = kde_tools() {
+                    return Ok(Self(kde));
+                }
+            }
+            if has_cmd("gsettings") {
+                return Ok(Self(Desktop::Gnome));
+            }
+            if let Some(kde) = kde_tools() {
+                return Ok(Self(kde));
+            }
+            Err(io::Error::other(
+                "System proxy needs GNOME (gsettings) or KDE Plasma. Use TUN or Local proxy.",
+            ))
+        }
+
+        pub fn values(&self, port: u16) -> io::Result<Settings> {
+            Ok(match self.0 {
+                Desktop::Gnome => values(port),
+                Desktop::Kde { .. } => [
+                    Some(format!("http://127.0.0.1:{port}").into_bytes()),
+                    Some(format!("http://127.0.0.1:{port}").into_bytes()),
+                    Some(b"1".to_vec()),
+                ],
+            })
+        }
+    }
+
     pub fn values(port: u16) -> Settings {
         [
-            Some(b"'127.0.0.1'".to_vec()),
-            Some(port.to_string().into_bytes()),
+            Some(b"'127.0.0.1'\n'127.0.0.1'".to_vec()),
+            Some(format!("{port}\n{port}").into_bytes()),
             Some(b"'manual'".to_vec()),
         ]
     }
+
+    fn gsettings_get(schema: &str, key: &str) -> io::Result<Vec<u8>> {
+        let output = Command::new("gsettings")
+            .args(["get", schema, key])
+            .output()?;
+        if !output.status.success() {
+            return Err(io::Error::other("Cannot read desktop proxy"));
+        }
+        Ok(output.stdout.trim_ascii().to_vec())
+    }
+
+    fn gsettings_set(schema: &str, key: &str, text: &str) -> io::Result<()> {
+        if !Command::new("gsettings")
+            .args(["set", schema, key, text])
+            .status()?
+            .success()
+        {
+            return Err(io::Error::other("Cannot update desktop proxy"));
+        }
+        Ok(())
+    }
+
+    const KDE_KEYS: [&str; 3] = ["httpProxy", "httpsProxy", "ProxyType"];
+
     impl ProxySettings for Backend {
         fn read(&self, index: usize) -> io::Result<Value> {
-            let (schema, key) = KEYS[index];
-            let output = Command::new("gsettings")
-                .args(["get", schema, key])
-                .output()?;
-            if !output.status.success() {
-                return Err(io::Error::other("Cannot read desktop proxy"));
+            match self.0 {
+                Desktop::Gnome => match index {
+                    0 => {
+                        let mut v = gsettings_get("org.gnome.system.proxy.http", "host")?;
+                        v.push(b'\n');
+                        v.extend(gsettings_get("org.gnome.system.proxy.https", "host")?);
+                        Ok(Some(v))
+                    }
+                    1 => {
+                        let mut v = gsettings_get("org.gnome.system.proxy.http", "port")?;
+                        v.push(b'\n');
+                        v.extend(gsettings_get("org.gnome.system.proxy.https", "port")?);
+                        Ok(Some(v))
+                    }
+                    _ => Ok(Some(gsettings_get("org.gnome.system.proxy", "mode")?)),
+                },
+                Desktop::Kde { read, .. } => {
+                    let output = Command::new(read)
+                        .args([
+                            "--file",
+                            "kioslaverc",
+                            "--group",
+                            "Proxy Settings",
+                            "--key",
+                            KDE_KEYS[index],
+                        ])
+                        .output()?;
+                    if !output.status.success() {
+                        return Err(io::Error::other("Cannot read KDE proxy"));
+                    }
+                    let trimmed = output.stdout.trim_ascii();
+                    Ok((!trimmed.is_empty()).then(|| trimmed.to_vec()))
+                }
             }
-            Ok(Some(output.stdout.trim_ascii().to_vec()))
         }
+
         fn write(&self, index: usize, value: &Value) -> io::Result<()> {
-            let (schema, key) = KEYS[index];
             let text = std::str::from_utf8(value.as_deref().unwrap_or_default())
                 .map_err(io::Error::other)?;
-            if !Command::new("gsettings")
-                .args(["set", schema, key, text])
-                .status()?
-                .success()
-            {
-                return Err(io::Error::other("Cannot update desktop proxy"));
+            match self.0 {
+                Desktop::Gnome => match index {
+                    0 => {
+                        let (http, https) = text.split_once('\n').unwrap_or((text, text));
+                        gsettings_set("org.gnome.system.proxy.http", "host", http)?;
+                        gsettings_set("org.gnome.system.proxy.https", "host", https)
+                    }
+                    1 => {
+                        let (http, https) = text.split_once('\n').unwrap_or((text, text));
+                        gsettings_set("org.gnome.system.proxy.http", "port", http)?;
+                        gsettings_set("org.gnome.system.proxy.https", "port", https)
+                    }
+                    _ => gsettings_set("org.gnome.system.proxy", "mode", text),
+                },
+                Desktop::Kde { write, .. } => {
+                    let mut cmd = Command::new(write);
+                    cmd.args([
+                        "--file",
+                        "kioslaverc",
+                        "--group",
+                        "Proxy Settings",
+                        "--key",
+                        KDE_KEYS[index],
+                    ]);
+                    if value.is_some() {
+                        cmd.arg(text);
+                    } else {
+                        cmd.arg("--delete");
+                    }
+                    if !cmd.status()?.success() {
+                        return Err(io::Error::other("Cannot update KDE proxy"));
+                    }
+                    Ok(())
+                }
             }
-            Ok(())
+        }
+
+        fn notify(&self) {
+            if matches!(self.0, Desktop::Kde { .. }) {
+                let _ = Command::new("dbus-send")
+                    .args([
+                        "--type=signal",
+                        "/KIO/Scheduler",
+                        "org.kde.KIO.Scheduler.reparseSlaveConfiguration",
+                        "string:",
+                    ])
+                    .status();
+            }
         }
     }
 }

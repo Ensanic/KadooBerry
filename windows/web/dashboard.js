@@ -565,10 +565,10 @@ function addressSession(){
   return [s.phase,s.connectionId??s.startedAt,model.selected,!!s.blocked,!!model.preferences.ultraLowUsage,
     !!model.preferences.killSwitch].join("|");
 }
-function resetRoute(){
+function resetRoute(clearOrigin=false){
   ++addressRequest;
   addressKey=null; originChecked=0;
-  window.routeMap?.setOrigin(null);
+  if(clearOrigin)window.routeMap?.setOrigin(null);
   maskIp();
   clearTimeout(routeTimer);
   routeTimer=setTimeout(()=>{if(model&&!locked&&!privacyEnabled()&&!document.hidden)renderAddress();},650);
@@ -583,7 +583,7 @@ async function checkRoute(force=false){
     routeEpoch=epoch;
     if(locked || privacyEnabled() || document.hidden)return;
     const age=Date.now()-lastAddressCheck;
-    if(changed||force)resetRoute();
+    if(changed||force)resetRoute(false);
     else if(!addressKey || age>300000 || (addressStatus==="Unavailable" && age>45000)) {
       addressKey=null;renderAddress();
     }
@@ -591,7 +591,7 @@ async function checkRoute(force=false){
 }
 setInterval(()=>checkRoute(),5000);
 window.addEventListener("online",()=>checkRoute(true));
-window.addEventListener("offline",resetRoute);
+window.addEventListener("offline",()=>resetRoute(true));
 window.addEventListener("focus",()=>checkRoute());
 document.addEventListener("visibilitychange",()=>checkRoute());
 navigator.connection?.addEventListener?.("change",()=>checkRoute());
@@ -657,10 +657,9 @@ async function lookUpAddress(manual=true){
   const request=++addressRequest, session=addressSession();
   const valid=()=>request===addressRequest && session===addressSession() && !privacyEnabled();
   lastAddressCheck=Date.now();
-  if(isLive() && !model.preferences.ultraLowUsage && !model.preferences.killSwitch &&
+  if(isLive() && !model.preferences.ultraLowUsage &&
       !$("route-map").classList.contains("hidden-card") && localStorage.getItem("originCheck")!=="off" &&
       (manual || !originChecked || Date.now()-originChecked>=300000)){
-    window.routeMap?.setOrigin(null);
     const origin=async retry=>{
       if(!valid() || !isLive() || document.hidden)return;
       try{
@@ -761,10 +760,11 @@ function leakTest(){
 }
 
 function drawChart(data){
-  const chart=$("chart"), scale=devicePixelRatio, w=chart.clientWidth, h=chart.clientHeight;
+  const chart=$("chart"), scale=Math.min(devicePixelRatio||1,1.5), w=chart.clientWidth, h=chart.clientHeight;
   if(!w)return;
-  chart.width=Math.round(w*scale);chart.height=Math.round(h*scale);
-  const c=chart.getContext("2d");c.scale(scale,scale);
+  const pw=Math.round(w*scale), ph=Math.round(h*scale);
+  if(chart.width!==pw || chart.height!==ph){chart.width=pw;chart.height=ph;}
+  const c=chart.getContext("2d");c.setTransform(scale,0,0,scale,0,0);c.clearRect(0,0,w,h);
   const color=key=>getComputedStyle(chart).getPropertyValue("--"+key).trim();
   c.strokeStyle=color("line");
   for(let n=0;n<4;n++){const y=4+n*(h-8)/3;c.beginPath();c.moveTo(0,y);c.lineTo(w,y);c.stroke();}
@@ -929,7 +929,7 @@ function renderDashboard(){
   for(const key of ["ultraLowUsage","autoFailover","systemProxy"])$(key).checked=!!prefs[key];
   $("subAutoRefreshHours").value=prefs.subAutoRefreshHours||0;
   $("autoFailover").disabled=$("subAutoRefreshHours").disabled=prefs.ultraLowUsage;
-  $("systemProxy").disabled=prefs.tun||!!prefs.vpnBridge;
+  $("systemProxy").disabled=!!prefs.tun;
   $("mini").hidden=$("profiles").hidden=page!=="home";
   if(page==="home"){
     const server=current();

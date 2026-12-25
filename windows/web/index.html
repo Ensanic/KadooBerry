@@ -136,13 +136,9 @@
               <button data-mode="tun"><i data-icon="shield"></i>TUN</button>
               <button data-mode="proxy"><i data-icon="router"></i>Local proxy</button>
               <button data-mode="system"><i data-icon="settings"></i>System proxy</button>
-              <button data-mode="bridge"><i data-icon="route"></i>VPN bridge</button>
             </div>
         <div class="between"><p class="note" id="mode-help"></p><button id="lan" class="plain">LAN details</button></div>
-        <div id="bridge-details" hidden>
-          <p class="note">Connect here first. In a compatible VPN client, choose a manual proxy below. Exclude KadooBerry and Xray from that VPN to prevent routing loops. Other apps keep their usual route.</p>
-          <div class="tools"><button class="secondary" id="bridge-socks"></button><button class="secondary" id="bridge-http"></button></div>
-        </div></div>
+        </div>
         <div id="home-tools" class="tools"></div>
       </section>
 
@@ -429,8 +425,6 @@
           <div class="preference-body">
             <p>Move servers, subscriptions, routing rules, profiles and budgets between Android, Windows and Linux. Restoring a backup turns off TUN proxy and LAN sharing.</p>
           <div class="tools"><button id="backup" class="primary">Save backup</button><button id="restore" class="secondary">Restore from file</button></div>
-          <button type="button" class="link-row" id="webdav">Encrypted cloud backup</button>
-          <div class="tools"><span id="sync-state" role="status"></span><button type="button" id="stop-sync" class="plain" hidden>Stop sync</button></div>
           </div>
         </details>
         <details class="preference" id="presence">
@@ -482,7 +476,7 @@
           <div>
             <h3>KadooBerry Desktop <span id="app-version" dir="ltr"></span></h3>
             <p>Profiles are encrypted on this device. KadooBerry uses a local Xray executable and is licensed under GPL v3 or later.</p>
-            <div class="tools"><button class="primary" id="updates">Check for updates</button><button class="secondary" id="beta-updates">Check beta separately</button><button class="plain" id="replay-guide">Replay guide</button></div>
+            <div class="tools"><button class="primary" id="updates">Check for updates</button><button class="plain" id="replay-guide">Replay guide</button></div>
             <label class="tools switch"><input type="checkbox" id="background-download">Download stable updates in the background</label>
             <p class="note">Verify downloads automatically. Installation still requires your approval. Paused in Ultra Low Usage.</p>
             <label class="tools switch" hidden id="quiet-setup-row"><input type="checkbox" id="quiet-setup">Skip the setup wizard after I click Update (stable only)</label>
@@ -492,6 +486,10 @@
               <p>Approximate cities by DB-IP.com (CC BY 4.0), December 2026. Country boundaries by Natural Earth.</p>
               <p>IP geolocation by DB-IP.com, CC BY 4.0. December 2026 data converted to CIDR ranges. Flags by Twemoji contributors, CC BY 4.0.</p>
             </div>
+            <details class="manual-app">
+              <summary>Beta channel</summary>
+              <div class="tools"><button class="plain" id="beta-updates">Check beta separately</button></div>
+            </details>
           </div>
         </div>
       </section>

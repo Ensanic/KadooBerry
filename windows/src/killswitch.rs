@@ -15,16 +15,17 @@ impl Lock {
     pub fn rules_present(&self) -> bool {
         self.0.rules_present()
     }
+    #[allow(dead_code)]
     pub fn engage(core: &std::path::Path) -> Result<Self, String> {
-        os::engage(core).map(|guard| Self(guard, false))
+        os::engage(std::path::Path::new("/tmp"), core).map(|guard| Self(guard, false))
     }
-    pub fn for_transport(tuic: bool) -> Result<Self, String> {
+    pub fn for_transport(folder: &std::path::Path, tuic: bool) -> Result<Self, String> {
         let path = if tuic {
             crate::engine::transport_exe()?
         } else {
             crate::engine::xray()?
         };
-        os::engage(&path).map(|guard| Self(guard, tuic))
+        os::engage(folder, &path).map(|guard| Self(guard, tuic))
     }
 }
 
@@ -275,7 +276,7 @@ mod os {
         }
     }
 
-    pub fn engage(core: &Path) -> Result<Guard, String> {
+    pub fn engage(_folder: &Path, core: &Path) -> Result<Guard, String> {
         let session = FWPM_SESSION0 {
             flags: FWPM_SESSION_FLAG_DYNAMIC,
             ..Default::default()
@@ -318,6 +319,8 @@ mod os {
     const MISSING: &str = "Kill Switch needs nftables. Install the nftables package and try again.";
     /// Signals are ignored, so the rules are removed even if the whole session is ending.
     const WATCH: &str = r#"trap '' HUP INT TERM
+PATH="$PATH:/usr/sbin:/sbin"
+export PATH
 printf '%s' "$1" | nft -f - || exit 1
 echo ready
 cat >/dev/null
@@ -375,29 +378,58 @@ table inet kadooberry_lock {{
         }
     }
 
-    pub fn engage(_: &Path) -> Result<Guard, String> {
+    pub fn engage(folder: &Path, _: &Path) -> Result<Guard, String> {
         supported()?;
-        let path = std::env::var("PATH").unwrap_or_default();
-        let mut child = Command::new("/bin/sh")
-            .args(["-c", WATCH, "kadooberry-lock", &rules()])
-            .env("PATH", format!("{path}:/usr/sbin:/sbin"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        let mut line = String::new();
-        let _ = BufReader::new(child.stdout.take().unwrap()).read_line(&mut line);
-        if line.trim() == "ready" {
-            return Ok(Guard(child));
+        let rules = rules();
+        let commands = if crate::system::admin() {
+            let path = std::env::var("PATH").unwrap_or_default();
+            let mut cmd = Command::new("/bin/sh");
+            cmd.args(["-c", WATCH, "kadooberry-lock", &rules])
+                .env("PATH", format!("{path}:/usr/sbin:/sbin"));
+            vec![cmd]
+        } else {
+            crate::system::elevated_sh_commands(folder, WATCH, "kadooberry-lock", &rules)?
+        };
+        let mut last_error = "Kill Switch could not start.".to_owned();
+        let total = commands.len();
+        for (index, mut cmd) in commands.into_iter().enumerate() {
+            let mut child = match cmd
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+            {
+                Ok(child) => child,
+                Err(e) => {
+                    last_error = format!("Kill Switch could not start: {e}");
+                    continue;
+                }
+            };
+            let mut line = String::new();
+            let _ = BufReader::new(child.stdout.take().unwrap()).read_line(&mut line);
+            if line.trim() == "ready" {
+                return Ok(Guard(child));
+            }
+            drop(child.stdin.take());
+            let out = child.wait_with_output().ok();
+            let code = out.as_ref().and_then(|o| o.status.code());
+            let stderr = out
+                .map(|o| String::from_utf8_lossy(&o.stderr).trim().to_owned())
+                .unwrap_or_default();
+            let lower = stderr.to_ascii_lowercase();
+            if code == Some(126) || lower.contains("dismissed") || lower.contains("cancelled") {
+                return Err("This needs administrator approval. Connection cancelled.".into());
+            }
+            let detail = stderr.lines().next().unwrap_or("nft failed").to_owned();
+            last_error = format!("Kill Switch could not start: {detail}");
+            let no_agent = code == Some(127)
+                || lower.contains("no authentication agent")
+                || lower.contains("not found");
+            if !(no_agent && index + 1 < total) {
+                break;
+            }
         }
-        drop(child.stdin.take());
-        let detail = child
-            .wait_with_output()
-            .map(|out| String::from_utf8_lossy(&out.stderr).trim().to_owned())
-            .unwrap_or_default();
-        let detail = detail.lines().next().unwrap_or("nft failed").to_owned();
-        Err(format!("Kill Switch could not start: {detail}"))
+        Err(last_error)
     }
 }
 

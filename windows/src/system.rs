@@ -600,17 +600,31 @@ mod os {
         }
         let home = std::env::var("HOME").map_err(|_| "HOME not set.")?;
         let dir = Path::new(&home).join(".config/autostart");
-        let file = dir.join("kasrang.desktop");
+        let file = dir.join("kadooberry.desktop");
+        let legacy = dir.join("kasrang.desktop");
         if enabled {
             fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let exe = std::env::var_os("APPIMAGE")
+                .map(std::path::PathBuf::from)
+                .filter(|p| p.is_file())
+                .map(Ok)
+                .unwrap_or_else(std::env::current_exe)
+                .map_err(|e| e.to_string())?;
             let content = format!(
                 "[Desktop Entry]\nType=Application\nName=KadooBerry\nExec=\"{}\" --login\nX-GNOME-Autostart-enabled=true\n",
                 exe.display()
             );
             fs::write(file, content).map_err(|e| e.to_string())?;
-        } else if file.exists() {
-            let _ = fs::remove_file(file);
+            if legacy.exists() {
+                let _ = fs::remove_file(legacy);
+            }
+        } else {
+            if file.exists() {
+                let _ = fs::remove_file(file);
+            }
+            if legacy.exists() {
+                let _ = fs::remove_file(legacy);
+            }
         }
         Ok(())
     }
@@ -635,7 +649,247 @@ mod os {
             .is_ok_and(|out| out.status.success())
     }
 
-    /// Run only the core as root. It stops when this app closes its stdin, or exits.
+    fn has_command(name: &str) -> bool {
+        if name.contains('/') {
+            return Path::new(name).is_file();
+        }
+        std::env::var_os("PATH").is_some_and(|paths| {
+            std::env::split_paths(&paths).any(|dir| dir.join(name).is_file())
+        })
+    }
+
+    /// Copy a helper binary out of an AppImage FUSE mount so root can execute it.
+    /// User-mounted FUSE filesystems without `allow_other` deny access even to uid 0.
+    pub fn stage_for_root(folder: &Path, binary: &Path) -> Result<std::path::PathBuf, String> {
+        let in_appimage = std::env::var_os("APPIMAGE").is_some()
+            || binary.to_string_lossy().contains("/.mount_");
+        if !in_appimage {
+            return Ok(binary.to_path_buf());
+        }
+        let name = binary.file_name().ok_or("Invalid helper binary path.")?;
+        let dir = folder.join("bin");
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let target = dir.join(name);
+        let src_meta = fs::metadata(binary).map_err(|e| e.to_string())?;
+        let needs_copy = match fs::metadata(&target) {
+            Ok(dst_meta) => dst_meta.len() != src_meta.len(),
+            Err(_) => true,
+        };
+        if needs_copy {
+            let temp = dir.join(format!("{}.new", uuid::Uuid::new_v4()));
+            fs::copy(binary, &temp).map_err(|e| e.to_string())?;
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&temp, fs::Permissions::from_mode(0o755))
+                .map_err(|e| e.to_string())?;
+            fs::rename(&temp, &target).map_err(|e| e.to_string())?;
+        }
+        Ok(target)
+    }
+
+    /// Locate or generate a graphical askpass helper for `sudo -A` fallback.
+    pub(super) fn askpass_helper(folder: &Path) -> Option<std::path::PathBuf> {
+        if let Some(existing) = std::env::var_os("SUDO_ASKPASS") {
+            let path = std::path::PathBuf::from(existing);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+        let script = if has_command("kdialog") {
+            Some("#!/bin/sh\nexec kdialog --title KadooBerry --password \"Administrator password is required for KadooBerry:\"\n")
+        } else if has_command("zenity") {
+            Some("#!/bin/sh\nexec zenity --password --title=KadooBerry\n")
+        } else if has_command("yad") {
+            Some("#!/bin/sh\nexec yad --entry --hide-text --title=KadooBerry --text=\"Administrator password:\"\n")
+        } else if has_command("wofi") && std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            Some("#!/bin/sh\nexec wofi --dmenu --password -p \"KadooBerry password\"\n")
+        } else if has_command("rofi") {
+            Some("#!/bin/sh\nexec rofi -dmenu -password -p \"KadooBerry password\"\n")
+        } else {
+            None
+        };
+        if let Some(body) = script {
+            let _ = fs::create_dir_all(folder);
+            let path = folder.join("askpass.sh");
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            if let Ok(mut file) = fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o700)
+                .open(&path)
+            {
+                use std::io::Write;
+                if file.write_all(body.as_bytes()).is_ok()
+                    && fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).is_ok()
+                {
+                    return Some(path);
+                }
+            }
+        }
+        for candidate in [
+            "/usr/lib/ssh/ssh-askpass",
+            "/usr/lib/openssh/gnome-ssh-askpass",
+            "/usr/libexec/openssh/gnome-ssh-askpass",
+            "/usr/bin/ksshaskpass",
+            "/usr/bin/lxqt-openssh-askpass",
+            "/usr/bin/x11-ssh-askpass",
+        ] {
+            let path = Path::new(candidate);
+            if path.is_file() {
+                return Some(path.to_path_buf());
+            }
+        }
+        None
+    }
+
+    /// Build ordered root-escalation commands (`pkexec`, then `sudo -A` fallback).
+    pub fn elevated_commands<I, S>(folder: &Path, program: &str, args: I) -> Result<Vec<Command>, String>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<std::ffi::OsStr>,
+    {
+        let args: Vec<std::ffi::OsString> = args
+            .into_iter()
+            .map(|a| a.as_ref().to_os_string())
+            .collect();
+        let mut commands = Vec::new();
+        if has_command("pkexec") {
+            let mut cmd = Command::new("pkexec");
+            cmd.arg(program).args(&args);
+            commands.push(cmd);
+        }
+        if has_command("sudo") {
+            if let Some(askpass) = askpass_helper(folder) {
+                let mut cmd = Command::new("sudo");
+                cmd.args(["-A", "--"])
+                    .arg(program)
+                    .args(&args)
+                    .env("SUDO_ASKPASS", askpass);
+                commands.push(cmd);
+            } else if Command::new("sudo")
+                .args(["-n", "true"])
+                .status()
+                .is_ok_and(|s| s.success())
+            {
+                let mut cmd = Command::new("sudo");
+                cmd.args(["-n", "--"]).arg(program).args(&args);
+                commands.push(cmd);
+            }
+        }
+        if commands.is_empty() {
+            return Err(
+                "TUN mode requires root privileges. Install polkit (pkexec) or sudo with zenity/kdialog."
+                    .into(),
+            );
+        }
+        Ok(commands)
+    }
+
+    /// Run only the core as root with a config file path (DNS-only mode).
+    pub fn elevated_dns_commands(
+        folder: &Path,
+        xray: &Path,
+        config: &Path,
+    ) -> Result<Vec<Command>, String> {
+        let xray = stage_for_root(folder, xray)?;
+        elevated_commands(
+            folder,
+            "/bin/sh",
+            [
+                std::ffi::OsStr::new("-c"),
+                std::ffi::OsStr::new(CORE_WATCH),
+                std::ffi::OsStr::new("kadooberry-dns"),
+                xray.as_os_str(),
+                config.as_os_str(),
+            ],
+        )
+    }
+
+    /// Run only the core as root, reading its compact JSON config from stdin line 1
+    /// and stopping cleanly when the app closes stdin or exits.
+    pub fn elevated_tun_commands(
+        folder: &Path,
+        xray: &Path,
+        assets: &Path,
+    ) -> Result<Vec<Command>, String> {
+        let xray = stage_for_root(folder, xray)?;
+        elevated_commands(
+            folder,
+            "/bin/sh",
+            [
+                std::ffi::OsStr::new("-c"),
+                std::ffi::OsStr::new(CORE_WATCH_STDIN),
+                std::ffi::OsStr::new("kadooberry-tun"),
+                xray.as_os_str(),
+                assets.as_os_str(),
+            ],
+        )
+    }
+
+    /// Run a root shell script (e.g. nftables Kill Switch) via pkexec or sudo -A.
+    pub fn elevated_sh_commands(
+        folder: &Path,
+        script: &str,
+        name: &str,
+        arg: &str,
+    ) -> Result<Vec<Command>, String> {
+        elevated_commands(
+            folder,
+            "/bin/sh",
+            [
+                std::ffi::OsStr::new("-c"),
+                std::ffi::OsStr::new(script),
+                std::ffi::OsStr::new(name),
+                std::ffi::OsStr::new(arg),
+            ],
+        )
+    }
+
+    /// Run a helper binary (e.g. kb-transport for TUIC TUN) as root.
+    pub fn elevated_binary_commands(folder: &Path, bin: &Path) -> Result<Vec<Command>, String> {
+        let bin = stage_for_root(folder, bin)?;
+        elevated_commands(
+            folder,
+            "/bin/sh",
+            [
+                std::ffi::OsStr::new("-c"),
+                std::ffi::OsStr::new("exec \"$1\""),
+                std::ffi::OsStr::new("kadooberry-transport"),
+                bin.as_os_str(),
+            ],
+        )
+    }
+
+    pub(super) const CORE_WATCH: &str = r#"exec 3<&0
+"$1" run -format json -c "$2" 3<&- &
+core=$!
+{ cat <&3 >/dev/null; kill -TERM "$core" 2>/dev/null; } >/dev/null 2>&1 &
+watch=$!
+wait "$core"
+code=$?
+kill "$watch" 2>/dev/null
+exit "$code""#;
+
+    pub(super) const CORE_WATCH_STDIN: &str = r#"umask 077
+exec 3<&0
+dir=/dev/shm
+[ -d "$dir" ] && [ -w "$dir" ] || dir=/tmp
+cfg=$(mktemp "$dir/kadooberry-XXXXXX.json") || exit 1
+trap 'rm -f "$cfg"' EXIT HUP INT TERM
+IFS= read -r line <&3 || exit 1
+printf '%s' "$line" > "$cfg"
+XRAY_LOCATION_ASSET="$2" "$1" run -format json -c "$cfg" 3<&- &
+core=$!
+(sleep 3; rm -f "$cfg") >/dev/null 2>&1 3<&- &
+{ cat <&3 >/dev/null; kill -TERM "$core" 2>/dev/null; } >/dev/null 2>&1 &
+watch=$!
+wait "$core"
+code=$?
+kill "$watch" 2>/dev/null
+rm -f "$cfg"
+exit "$code""#;
+
+    #[allow(dead_code)]
     pub fn elevated_core(xray: &Path, config: &Path) -> Result<Command, String> {
         let mut cmd = Command::new("pkexec");
         cmd.args(["/bin/sh", "-c", CORE_WATCH, "kadooberry-dns"])
@@ -643,21 +897,16 @@ mod os {
         Ok(cmd)
     }
 
-    pub(super) const CORE_WATCH: &str = r#"exec 3<&0
-"$1" run -format json -c "$2" 3<&- &
-core=$!
-{ cat <&3 >/dev/null; kill -TERM "$core"; } &
-watch=$!
-wait "$core"
-code=$?
-kill "$watch" 2>/dev/null
-exit "$code""#;
-
     pub fn elevated_start(args: &str) -> Result<(), String> {
         if cfg!(target_os = "macos") {
             return Err("Select Local proxy on macOS.".into());
         }
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let exe = std::env::var_os("APPIMAGE")
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_file())
+            .map(Ok)
+            .unwrap_or_else(std::env::current_exe)
+            .map_err(|e| e.to_string())?;
         let mut cmd = Command::new("pkexec");
         cmd.arg("env");
         for var in [
@@ -680,12 +929,13 @@ exit "$code""#;
 
 pub use crate::proxy::SystemProxy;
 #[cfg(windows)]
-pub use os::notify_proxy_change;
+pub use os::{elevated_core, notify_proxy_change};
 #[cfg(not(target_os = "windows"))]
-pub use os::resolved;
 pub use os::{
-    admin, browse_app, elevated_core, elevated_start, running_apps, save_backup_file, startup,
+    elevated_binary_commands, elevated_dns_commands, elevated_sh_commands, elevated_tun_commands,
+    resolved,
 };
+pub use os::{admin, browse_app, elevated_start, running_apps, save_backup_file, startup};
 
 /// Open a page in the default browser. The app shows the address too, in case this fails.
 pub fn browse(url: &str) {
@@ -847,7 +1097,10 @@ pub fn tray_privacy(hidden: bool, state: tauri::State<'_, crate::Shared>) {
 }
 
 fn refresh_tray(app: &AppHandle, servers: &[(String, String)]) -> tauri::Result<()> {
-    let menu = &app.state::<Picks>().0;
+    let Some(picks) = app.try_state::<Picks>() else {
+        return Ok(());
+    };
+    let menu = &picks.0;
     for item in menu.items()? {
         menu.remove(&item)?;
     }
@@ -1237,6 +1490,58 @@ mod tests {
         child.wait().unwrap();
         assert!(start.elapsed() < Duration::from_secs(5));
         let _ = std::fs::remove_file(path);
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn elevated_tun_core_watch_reads_stdin_config_and_stops_on_eof() {
+        use std::{
+            io::Write,
+            process::{Command, Stdio},
+        };
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        let captured = dir.join("captured.json");
+        let fake_core = dir.join("fake-xray.sh");
+        // Record the config file and XRAY_LOCATION_ASSET passed by CORE_WATCH_STDIN, then wait.
+        std::fs::write(
+            &fake_core,
+            format!(
+                "#!/bin/sh\ncp \"$5\" \"{}\"\nprintf '%s' \"$XRAY_LOCATION_ASSET\" > \"{}\"\nexec sleep 30\n",
+                captured.display(),
+                dir.join("asset.txt").display()
+            ),
+        )
+        .unwrap();
+        let mut child = Command::new("/bin/sh")
+            .args([
+                "-c",
+                &os::CORE_WATCH_STDIN.replace("\"$1\"", "sh \"$1\""),
+                "test-tun",
+            ])
+            .args([&fake_core, &dir])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let payload = r#"{"secret":"p$ss`word'\"\\123","tun":true}"#;
+        let mut stdin = child.stdin.take().unwrap();
+        writeln!(stdin, "{payload}").unwrap();
+        stdin.flush().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !captured.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(std::fs::read_to_string(&captured).unwrap(), payload);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("asset.txt")).unwrap(),
+            dir.to_string_lossy()
+        );
+        assert!(child.try_wait().unwrap().is_none());
+        drop(stdin);
+        let start = Instant::now();
+        child.wait().unwrap();
+        assert!(start.elapsed() < Duration::from_secs(5));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[cfg(not(target_os = "windows"))]

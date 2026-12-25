@@ -79,6 +79,8 @@ fn package() -> &'static str {
     } else if std::env::current_exe().is_ok_and(|exe| exe.starts_with("/usr/lib/kadooberry")) {
         if Path::new("/etc/debian_version").exists() {
             "KadooBerry-Linux-amd64.deb"
+        } else if Path::new("/etc/arch-release").exists() {
+            "KadooBerry-Linux-x86_64.tar.gz"
         } else {
             "KadooBerry-Linux-x86_64.rpm"
         }
