@@ -760,10 +760,11 @@ function leakTest(){
 }
 
 function drawChart(data){
-  const chart=$("chart"), scale=devicePixelRatio, w=chart.clientWidth, h=chart.clientHeight;
+  const chart=$("chart"), scale=Math.min(devicePixelRatio||1,1.5), w=chart.clientWidth, h=chart.clientHeight;
   if(!w)return;
-  chart.width=Math.round(w*scale);chart.height=Math.round(h*scale);
-  const c=chart.getContext("2d");c.scale(scale,scale);
+  const pw=Math.round(w*scale), ph=Math.round(h*scale);
+  if(chart.width!==pw || chart.height!==ph){chart.width=pw;chart.height=ph;}
+  const c=chart.getContext("2d");c.setTransform(scale,0,0,scale,0,0);c.clearRect(0,0,w,h);
   const color=key=>getComputedStyle(chart).getPropertyValue("--"+key).trim();
   c.strokeStyle=color("line");
   for(let n=0;n<4;n++){const y=4+n*(h-8)/3;c.beginPath();c.moveTo(0,y);c.lineTo(w,y);c.stroke();}

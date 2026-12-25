@@ -214,8 +214,8 @@ header {justify-content:space-between;margin-bottom:20px;min-height:44px}
 .places img.flag {width:22px;height:22px}
 .hero-copy {position:relative;z-index:1;padding:clamp(24px,3.2vw,42px);width:56%}
 .hero-copy h2 {text-wrap:balance}
-.phase-swap {animation:phaseIn .5s var(--out)}
-@keyframes phaseIn {from {opacity:0;transform:translateY(8px);filter:blur(4px)}}
+.phase-swap {animation:phaseIn .45s var(--out)}
+@keyframes phaseIn {from {opacity:0;transform:translateY(8px)}}
 .hero-copy p {max-width:88%;font-size:15.5px;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .actions {margin-top:20px;gap:10px}
 .actions button {min-height:46px;padding-inline:22px;white-space:nowrap;border-radius:12px;font-size:15px}
@@ -237,6 +237,7 @@ body[data-busy] #power .ic svg {animation:spin 1s linear infinite}
 .pair {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--gap)}
 .pair h3 {min-height:20px;margin-inline-start:2px}
 .row {min-height:76px;padding:12px 16px;background:var(--surface);border-radius:var(--r-card);text-align:start;border:1px solid var(--line);transition:transform .35s var(--spring),box-shadow .3s,border-color .3s,background-color .3s}
+.list .row {content-visibility:auto;contain-intrinsic-size:auto 76px}
 button.row:hover, .list .row:hover {background:var(--surface);border-color:color-mix(in oklab,var(--primary) 35%,var(--line));box-shadow:var(--shadow);transform:translateY(-1px)}
 .row > .grow {display:grid}
 .row .grow > :is(b,small) {display:block;min-width:0;width:100%}
@@ -412,7 +413,7 @@ label.switch {cursor:pointer;padding:10px 0;margin:0!important;font-weight:500;b
 .manual-app summary:hover {color:var(--text)}
 .manual-app form {margin:12px 0 0!important}
 #domains .tags {margin-bottom:22px;min-height:8px}
-.save-bar {position:sticky;bottom:0;padding:16px 0;background:color-mix(in oklab,var(--bg) 82%,transparent);backdrop-filter:blur(14px);justify-content:space-between;border-top:1px solid var(--line);margin-top:20px;z-index:2}
+.save-bar {position:sticky;bottom:0;padding:16px 0;background:color-mix(in oklab,var(--bg) 95%,transparent);justify-content:space-between;border-top:1px solid var(--line);margin-top:20px;z-index:2}
 .save-bar p {font-size:13px;font-weight:550}
 .save-bar button {white-space:nowrap}
 .filters {flex-wrap:wrap;margin-top:12px}
@@ -422,7 +423,7 @@ label.switch {cursor:pointer;padding:10px 0;margin:0!important;font-weight:500;b
 dialog {width:min(520px,86vw);border:none;padding:24px;border-radius:var(--r-hero);color:var(--text);background:var(--surface);box-shadow:var(--shadow-lg)}
 dialog[open] {animation:dialogIn .45s var(--spring)}
 dialog[open]::backdrop {animation:fade .3s ease}
-dialog::backdrop {background:#0b0c2059;backdrop-filter:blur(6px)}
+dialog::backdrop {background:#0b0c2078}
 @keyframes dialogIn {from {opacity:0;transform:translateY(14px) scale(.96)}}
 @keyframes fade {from {opacity:0}}
 .dialog-head {display:flex;align-items:center;gap:14px;margin-bottom:12px}
@@ -440,8 +441,8 @@ pre,#lines {
 :root[data-theme=dark] :is(pre,#lines) {background:#070814}
 #notice {
   position:fixed;bottom:28px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;
-  background:color-mix(in oklab,var(--text) 92%,transparent);color:var(--surface);padding-block:12px;padding-inline:16px 20px;border-radius:14px;
-  box-shadow:var(--shadow-lg);z-index:5;font-weight:550;backdrop-filter:blur(10px);max-width:min(560px,80vw);
+  background:color-mix(in oklab,var(--text) 96%,transparent);color:var(--surface);padding-block:12px;padding-inline:16px 20px;border-radius:14px;
+  box-shadow:var(--shadow-lg);z-index:5;font-weight:550;max-width:min(560px,80vw);
 }
 #notice::before {content:"";width:8px;height:8px;border-radius:50%;background:var(--primary);flex-shrink:0;box-shadow:0 0 0 4px color-mix(in oklab,var(--primary) 30%,transparent)}
 #notice.show {animation:toast .5s var(--spring)}

@@ -61,6 +61,10 @@ window.routeMap = (() => {
     refresh();
   }
 
+  let focused = document.hasFocus();
+  let lastPaint = 0, baseKey = "";
+  const ctx = canvas.getContext("2d"), land = base.getContext("2d");
+
   function refresh() {
     cancelAnimationFrame(frame);
     if(document.getElementById("route-map")?.classList.contains("hidden-card") || document.documentElement.classList.contains("private") || !atlas || typeof model==="undefined" || !model || page!=="home" || document.hidden) return;
@@ -97,17 +101,21 @@ window.routeMap = (() => {
     }
     const css = getComputedStyle(canvas);
     const ink = css.getPropertyValue(paused?"--warn":model.status.blocked || phase==="Connection failed"?"--danger":"--primary").trim();
-    const w=canvas.clientWidth, h=canvas.clientHeight, ratio=devicePixelRatio;
+    const w=canvas.clientWidth, h=canvas.clientHeight, ratio=Math.min(devicePixelRatio||1,1.5);
     if(!w || !h) return;
-    canvas.width=base.width=Math.round(w*ratio);
-    canvas.height=base.height=Math.round(h*ratio);
+    const pw=Math.round(w*ratio), ph=Math.round(h*ratio);
+    if(canvas.width!==pw || canvas.height!==ph){
+      canvas.width=base.width=pw;
+      canvas.height=base.height=ph;
+      baseKey="";
+    }
     const edge=css.getPropertyValue("--surface");
     const source=css.getPropertyValue("--good");
-    const ctx=canvas.getContext("2d"), land=base.getContext("2d");
-    ctx.scale(ratio,ratio); land.scale(ratio,ratio);
+    const textInk=css.getPropertyValue("--text");
     if(spherical){
       globe??=createGlobe(canvas,atlas);
       function paint(){
+        ctx.setTransform(ratio,0,0,ratio,0,0);
         ctx.clearRect(0,0,w,h);
         globe(ctx,w,h,a,b,ink,source,edge,active,()=>{
           cancelAnimationFrame(frame);
@@ -117,14 +125,21 @@ window.routeMap = (() => {
       paint();
       return;
     }
-    previous=null;
-    moving=animate && active && !paused && a && b;
+    moving=animate && focused && active && !paused && a && b;
+    lastPaint=0;
     function draw(now) {
       const f=animate?1-Math.pow(1-Math.min(1,Math.max(0,now-since)/650),3):1;
+      if(f>=1 && lastPaint && now-lastPaint<40){
+        if(moving)frame=requestAnimationFrame(draw);
+        return;
+      }
+      lastPaint=now;
       view=target.map((n,i)=>origin[i]+(n-origin[i])*f);
       const scale=Math.min(w/366,h/150)*view[2];
       const project=([x,y])=>[w/2+(x-view[0])*scale,h/2+(view[1]-y)*scale];
-      if(!previous || previous<1){
+      const nextBaseKey=[pw,ph,view[0].toFixed(2),view[1].toFixed(2),view[2].toFixed(3),home?.code||"",to?.code||"",live?1:0,ink,edge,source].join("|");
+      if(nextBaseKey!==baseKey){
+        land.setTransform(ratio,0,0,ratio,0,0);
         land.clearRect(0,0,w,h);
         land.save();
         land.translate(w/2-view[0]*scale,h/2+view[1]*scale);
@@ -158,8 +173,9 @@ window.routeMap = (() => {
         land.lineJoin="round";
         for(const path of countries.values()) land.stroke(path);
         land.restore();
-        previous=f;
+        baseKey=nextBaseKey;
       }
+      ctx.setTransform(ratio,0,0,ratio,0,0);
       ctx.clearRect(0,0,w,h);
       ctx.drawImage(base,0,0,w,h);
       function dot(x,y,r,color){
@@ -178,7 +194,7 @@ window.routeMap = (() => {
         ctx.beginPath();ctx.moveTo(x,y);
         ctx.quadraticCurveTo(x+(u-x)*k/2,y+((v-y)/2-lift)*k,...point(k));
         ctx.stroke();ctx.restore();
-        if(moving)dot(...point(t),3,css.getPropertyValue("--text"));
+        if(moving)dot(...point(t),3,textInk);
       }
       if(a){dot(...project(a),4,source);dot(...project(a),2.4,"white");}
       if(b){
@@ -205,6 +221,8 @@ window.routeMap = (() => {
   new ResizeObserver(refresh).observe(canvas);
   reduced.addEventListener("change",refresh);
   document.addEventListener("visibilitychange",refresh);
+  addEventListener("focus",()=>{focused=true;refresh();});
+  addEventListener("blur",()=>{focused=false;cancelAnimationFrame(frame);});
   addEventListener("languagechanged",refresh);
   return {record,refresh,setOrigin};
 })();
