@@ -1004,11 +1004,10 @@ function moveIndicator() {
   bar.style.height = height+"px";
   if (!bar.classList.contains("ready")) requestAnimationFrame(()=>bar.classList.add("ready"));
 }
-let thumbFrame = 0;
 function syncThumbs() {
-  if (thumbFrame) return;
-  thumbFrame = requestAnimationFrame(()=>{
-    thumbFrame = 0;
+  if (syncThumbs.frame) return;
+  syncThumbs.frame = requestAnimationFrame(()=>{
+    syncThumbs.frame = 0;
     const jobs = [];
     document.querySelectorAll(".segments").forEach(group=>{
       let thumb = group.querySelector(":scope > .thumb");
