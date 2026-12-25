@@ -10,7 +10,7 @@ import android.os.Build
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import ir.kasra.kasrang.core.UpdateInfo
-import ir.kasra.kasrang.core.downloadUpdate
+import ir.kasra.kasrang.core.UpdateDownloader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,8 +62,8 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var appLock: AppLock
 
-    private var progress by mutableStateOf<ir.kasra.kasrang.core.UpdateProgress?>(null)
-    private val downloading get() = progress != null
+    private val progress get() = ir.kasra.kasrang.core.UpdateDownloader.progress
+    private val downloading get() = ir.kasra.kasrang.core.UpdateDownloader.downloading
     private var pendingUpdate: UpdateInfo? = null
 
     private val installPermission = registerForActivityResult(
@@ -73,6 +73,17 @@ class MainActivity : ComponentActivity() {
         pendingUpdate = null
         if (info != null && packageManager.canRequestPackageInstalls()) installUpdate(info)
         else toast("Update cancelled. You can retry from About.")
+    }
+
+    private fun launchInstaller(file: java.io.File) {
+        runCatching {
+            val uri = FileProvider.getUriForFile(this, "$packageName.updates", file)
+            startActivity(Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }.onFailure {
+            toast("Could not open the update installer. Retry from About.")
+        }
     }
 
     private fun installUpdate(info: UpdateInfo) {
@@ -88,22 +99,7 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        progress = ir.kasra.kasrang.core.UpdateProgress()
-        lifecycleScope.launch {
-            try {
-                val file = downloadUpdate(applicationContext, info) { progress = it }
-                val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.updates", file)
-                startActivity(Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                toast("Couldn’t download or verify the update. Open the release from About.")
-            } finally {
-                progress = null
-            }
-        }
+        ir.kasra.kasrang.core.UpdateDownloader.start(applicationContext, info)
     }
 
     private val vpnPermissionLauncher = registerForActivityResult(
@@ -336,6 +332,10 @@ class MainActivity : ComponentActivity() {
                             return@Column
                         }
                         WatchAddress(state, tab == Tab.Home && detail == null)
+                        LaunchedEffect(UpdateDownloader.readyApk, UpdateDownloader.error) {
+                            UpdateDownloader.consumeReady()?.let(::launchInstaller)
+                            UpdateDownloader.consumeError()?.let(::toast)
+                        }
                         UpdateNotice(this@MainActivity, state.settings.ultraLowUsage || ir.kasra.kasrang.core.LocalDiagnostics.savingData, progress, ::installUpdate)
                         if (guide >= 0 && detail == null) QuickGuide(guide, ::guideTo)
                         copiedConfig?.let {

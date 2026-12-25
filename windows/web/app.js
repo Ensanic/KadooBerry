@@ -237,47 +237,52 @@ function render() {
   }
   renderStatus();
   const server = current(), prefs = model.preferences;
-  $("power").hidden=privacyEnabled() && !server && !isLive();
-  $("server-name").textContent = server?.name || "No server selected";
-  $("server-name").setAttribute("translate", server ? "no" : "yes");
-  $("server-info").textContent = server ? detail(server) : "Choose a configuration";
-  $("current").onclick = server ? ()=>go("servers") : openImport;
-  pressed("[data-mode]","mode",prefs.tun?"tun":prefs.systemProxy?"system":"proxy");
-  $("localLan").disabled=false;
-  $("systemProxy").disabled=!!prefs.tun;
-  pressed("[data-theme-choice]","themeChoice",prefs.theme);
+  document.body.classList.toggle("quiet",prefs.ultraLowUsage);
+  $("customize").hidden=page!=="home";
   const proxyOn=!prefs.tun || prefs.tunProxy;
   const lan=proxyOn && (prefs.tun ? prefs.tunLan : prefs.localLan);
   const proxySummary=proxyOn ? (lan ? "LAN sharing on" : "This device only")+" · SOCKS5 "+prefs.port+" · HTTP "+(prefs.port+1) : "TUN · Proxy off";
-  $("mode-help").textContent=prefs.tun ? "Device traffic via TUN · Administrator access required"+(proxyOn ? " · "+proxySummary : "") : proxySummary;
-  $("lan").hidden=!lan;
-  $("proxy-summary").textContent=proxySummary;
-  $("session-summary").textContent=(prefs.autoConnect?"Connect on launch":"Manual start")+" · "+(prefs.timer?"Stop after "+prefs.timer+" min":"No timer");
-  $("firewall-warning").hidden=model.status.rulesPresent!==false;
-  $("protection-summary").textContent="Kill Switch "+(prefs.killSwitch?"on":"off")+" · Auto Reconnect "+(prefs.autoReconnect?"on":"off");
-  $("data-summary").textContent=prefs.ultraLowUsage ? "Ultra Low Usage · Tracking paused" :
-    (prefs.autoFailover?"Failover on":"Failover off")+" · "+(prefs.subAutoRefreshHours?"Refresh every "+prefs.subAutoRefreshHours+" h":"Manual refresh");
-  $("dns-summary").textContent="DNS "+(prefs.vpnDoq?"AdGuard · DoQ":prefs.vpnDoh?prefs.dns+" · DoH":prefs.dns)+" · "+(prefs.urlTest?"HTTPS through the server":"TCP handshake");
-  $("tun-lan-row").hidden=!prefs.tunProxy;
-  for(const id of ["tunProxy","tunLan","localLan"]) $(id).checked=!!prefs[id];
-  $("save-proxy-port").textContent=isLive() && proxyOn ? "Save port and reconnect" : "Save port";
-  renderDashboard();
-  if(!privacyEnabled())renderAddress();
-  document.body.classList.toggle("quiet",prefs.ultraLowUsage);
-  $("customize").hidden=page!=="home";
-  window.routeMap?.refresh();
-  renderPresence();
-  $("port").value = prefs.port;
-  updateHttpPort();
-  $("dns").value = prefs.dns;
-  $("method").value=prefs.urlTest?"url":"tcp";
-  $("latency-label").textContent=prefs.urlTest?"URL latency":"TCP latency";
-  $("url").value=prefs.pingUrl;
-  if(model.status.rulesPresent===true)$("protection-summary").textContent+=" · "+i18n.tr("Firewall rules verified");
-  for(const key of ["ipv6","vpnDoh","vpnDoq","blockQuic","udpPriority","autoConnect","login","tray","trayServers","hotkeys","killSwitch","autoReconnect"]) $(key).checked=prefs[key];
-  $("timer").value=prefs.timer;
-  $("logLevel").value=prefs.logLevel;
-  $("save-port").textContent = isLive() ? "Save and reconnect" : "Save";
+  if (page === "home") {
+    $("power").hidden=privacyEnabled() && !server && !isLive();
+    $("server-name").textContent = server?.name || "No server selected";
+    $("server-name").setAttribute("translate", server ? "no" : "yes");
+    $("server-info").textContent = server ? detail(server) : "Choose a configuration";
+    $("current").onclick = server ? ()=>go("servers") : openImport;
+    pressed("[data-mode]","mode",prefs.tun?"tun":prefs.systemProxy?"system":"proxy");
+    $("mode-help").textContent=prefs.tun ? "Device traffic via TUN · Administrator access required"+(proxyOn ? " · "+proxySummary : "") : proxySummary;
+    $("lan").hidden=!lan;
+    $("firewall-warning").hidden=model.status.rulesPresent!==false;
+    $("latency-label").textContent=prefs.urlTest?"URL latency":"TCP latency";
+    renderDashboard();
+    if(!privacyEnabled())renderAddress();
+    window.routeMap?.refresh();
+  } else {
+    renderDashboard();
+  }
+  if (page === "settings") {
+    $("localLan").disabled=false;
+    $("systemProxy").disabled=!!prefs.tun;
+    pressed("[data-theme-choice]","themeChoice",prefs.theme);
+    $("proxy-summary").textContent=proxySummary;
+    $("session-summary").textContent=(prefs.autoConnect?"Connect on launch":"Manual start")+" · "+(prefs.timer?"Stop after "+prefs.timer+" min":"No timer");
+    $("protection-summary").textContent="Kill Switch "+(prefs.killSwitch?"on":"off")+" · Auto Reconnect "+(prefs.autoReconnect?"on":"off")+(model.status.rulesPresent===true?" · "+i18n.tr("Firewall rules verified"):"");
+    $("data-summary").textContent=prefs.ultraLowUsage ? "Ultra Low Usage · Tracking paused" :
+      (prefs.autoFailover?"Failover on":"Failover off")+" · "+(prefs.subAutoRefreshHours?"Refresh every "+prefs.subAutoRefreshHours+" h":"Manual refresh");
+    $("dns-summary").textContent="DNS "+(prefs.vpnDoq?"AdGuard · DoQ":prefs.vpnDoh?prefs.dns+" · DoH":prefs.dns)+" · "+(prefs.urlTest?"HTTPS through the server":"TCP handshake");
+    $("tun-lan-row").hidden=!prefs.tunProxy;
+    for(const id of ["tunProxy","tunLan","localLan"]) $(id).checked=!!prefs[id];
+    $("save-proxy-port").textContent=isLive() && proxyOn ? "Save port and reconnect" : "Save port";
+    renderPresence();
+    $("port").value = prefs.port;
+    updateHttpPort();
+    $("dns").value = prefs.dns;
+    $("method").value=prefs.urlTest?"url":"tcp";
+    $("url").value=prefs.pingUrl;
+    for(const key of ["ipv6","vpnDoh","vpnDoq","blockQuic","udpPriority","autoConnect","login","tray","trayServers","hotkeys","killSwitch","autoReconnect"]) $(key).checked=prefs[key];
+    $("timer").value=prefs.timer;
+    $("logLevel").value=prefs.logLevel;
+    $("save-port").textContent = isLive() ? "Save and reconnect" : "Save";
+  }
   if (page === "servers") listServers();
   if (page === "log") activityView();
   if (page === "split") renderSplit();
@@ -301,12 +306,14 @@ async function go(next) {
   document.querySelector("main").scrollTop = 0;
   render();
   const entered = $(page);
-  replay(entered, "enter");
-  clearTimeout(entered.leave);
-  entered.leave = setTimeout(()=>entered.classList.remove("enter"), 900);
-  replay($("page-title"), "title-swap");
-  moveIndicator();
-  syncThumbs();
+  entered.classList.remove("enter");
+  requestAnimationFrame(()=>{
+    entered.classList.add("enter");
+    clearTimeout(entered.leave);
+    entered.leave = setTimeout(()=>entered.classList.remove("enter"), 260);
+    moveIndicator();
+    syncThumbs();
+  });
 }
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go));
 
@@ -952,14 +959,13 @@ async function watch() {
           if(prior===model&&!locked){model=updated;render();}
         } else if(changed) render();
         else {
-          $("elapsed").textContent=clockText(status.elapsed);
-          if(page==="home") refreshMeter();
+          if(page==="home"){$("elapsed").textContent=clockText(status.elapsed);refreshMeter();}
           if(page==="settings") refreshPresence();
         }
       }
     } catch(e) {notice(String(e));}
   }
-  setTimeout(watch,1000);
+  setTimeout(watch,document.hasFocus()?1000:2500);
 }
 // Presentation helpers: these only animate, they never change state.
 function replay(el, cls) {
@@ -993,26 +999,35 @@ function protocolMark(protocol = "") {
 function moveIndicator() {
   const target = document.querySelector("aside [aria-current=page]"), bar = document.querySelector(".indicator");
   if (!target || !bar) return;
-  bar.style.transform = "translateY("+target.offsetTop+"px)";
-  bar.style.height = target.offsetHeight+"px";
-  requestAnimationFrame(()=>bar.classList.add("ready"));
+  const top = target.offsetTop, height = target.offsetHeight;
+  bar.style.transform = "translateY("+top+"px)";
+  bar.style.height = height+"px";
+  if (!bar.classList.contains("ready")) requestAnimationFrame(()=>bar.classList.add("ready"));
 }
 function syncThumbs() {
-  document.querySelectorAll(".segments").forEach(group=>{
-    let thumb = group.querySelector(":scope > .thumb");
-    if (!thumb) {
-      thumb = node("span","thumb");
-      thumb.setAttribute("aria-hidden","true");
-      group.prepend(thumb);
-      group.classList.add("has-thumb");
+  if (syncThumbs.frame) return;
+  syncThumbs.frame = requestAnimationFrame(()=>{
+    syncThumbs.frame = 0;
+    const jobs = [];
+    document.querySelectorAll(".segments").forEach(group=>{
+      let thumb = group.querySelector(":scope > .thumb");
+      if (!thumb) {
+        thumb = node("span","thumb");
+        thumb.setAttribute("aria-hidden","true");
+        group.prepend(thumb);
+        group.classList.add("has-thumb");
+      }
+      const active = group.querySelector(":scope > [aria-pressed=true]");
+      if (!active || !active.offsetWidth) return;
+      jobs.push([thumb, active.offsetWidth, active.offsetHeight, active.offsetLeft, active.offsetTop]);
+    });
+    for (const [thumb, w, h, x, y] of jobs) {
+      thumb.hidden = false;
+      thumb.style.width = w+"px";
+      thumb.style.height = h+"px";
+      thumb.style.transform = "translate("+x+"px,"+y+"px)";
+      if (!thumb.classList.contains("ready")) requestAnimationFrame(()=>thumb.classList.add("ready"));
     }
-    const active = group.querySelector(":scope > [aria-pressed=true]");
-    if (!active || !active.offsetWidth) return;
-    thumb.hidden = false;
-    thumb.style.width = active.offsetWidth+"px";
-    thumb.style.height = active.offsetHeight+"px";
-    thumb.style.transform = "translate("+active.offsetLeft+"px,"+active.offsetTop+"px)";
-    if (!thumb.classList.contains("ready")) requestAnimationFrame(()=>requestAnimationFrame(()=>thumb.classList.add("ready")));
   });
 }
 addEventListener("resize", ()=>{ moveIndicator(); syncThumbs(); });

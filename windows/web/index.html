@@ -37,18 +37,19 @@
         </g>
       </svg>
       <span>KadooBerry</span>
+      <button id="sidebar-toggle" class="bare" type="button" aria-label="Collapse sidebar" title="Collapse sidebar" aria-pressed="false"><i data-icon="arrow"></i></button>
     </div>
     <nav aria-label="Main">
-      <button data-go="home"><i data-icon="home"></i>Home</button>
-      <button data-go="servers"><i data-icon="servers"></i>Servers</button>
-      <button data-go="split"><i data-icon="route"></i>Split tunneling</button>
-      <button data-go="resolver"><i data-icon="globe"></i>DNS</button>
-      <button data-go="tests"><i data-icon="shield"></i>Tests</button>
-      <button data-go="settings"><i data-icon="settings"></i>Settings</button>
+      <button data-go="home" title="Home"><i data-icon="home"></i><span>Home</span></button>
+      <button data-go="servers" title="Servers"><i data-icon="servers"></i><span>Servers</span></button>
+      <button data-go="split" title="Split tunneling"><i data-icon="route"></i><span>Split tunneling</span></button>
+      <button data-go="resolver" title="DNS"><i data-icon="globe"></i><span>DNS</span></button>
+      <button data-go="tests" title="Tests"><i data-icon="shield"></i><span>Tests</span></button>
+      <button data-go="settings" title="Settings"><i data-icon="settings"></i><span>Settings</span></button>
     </nav>
     <div class="bottom">
-      <button id="privacy" aria-pressed="false"><i data-icon="eyeOff"></i>Privacy mode</button>
-      <button data-go="log"><i data-icon="log"></i>Activity</button>
+      <button id="privacy" aria-pressed="false" title="Privacy mode"><i data-icon="eyeOff"></i><span>Privacy mode</span></button>
+      <button data-go="log" title="Activity"><i data-icon="log"></i><span>Activity</span></button>
       <div class="statusline"><span class="dot"></span><span id="side-status">Disconnected</span></div>
     </div>
   </aside>

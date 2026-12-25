@@ -54,10 +54,26 @@ object ServerTools {
     fun lanInfo(port: Int): LanInfo {
         val ip = runCatching {
             NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-                .filter { it.isUp && !it.isLoopback }
+                .filter {
+                    it.isUp && !it.isLoopback && !it.isPointToPoint &&
+                        !it.name.startsWith("tun") && !it.name.startsWith("kasrang") &&
+                        !it.name.startsWith("wg")
+                }
                 .flatMap { it.inetAddresses.toList() }
                 .filterIsInstance<Inet4Address>()
-                .firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }
+                .filter { addr ->
+                    val b = addr.address
+                    val isTun = (b[0].toInt() and 255) == 172 && (b[1].toInt() and 255) == 19 &&
+                        (b[2].toInt() and 255) == 0 && (b[3].toInt() and 255) <= 3
+                    !addr.isLoopbackAddress && !addr.isLinkLocalAddress && addr.isSiteLocalAddress && !isTun
+                }
+                .minByOrNull { addr ->
+                    when (addr.address[0].toInt() and 255) {
+                        192 -> 0
+                        10 -> 1
+                        else -> 2
+                    }
+                }
                 ?.hostAddress
         }.getOrNull() ?: "127.0.0.1"
         val httpPort = port + 1

@@ -7,14 +7,33 @@
     $("modes").style.gridTemplateColumns="repeat(2,minmax(0,1fr))";
   }
   $("hotkey-row").hidden=$("hotkey-note").hidden=!navigator.userAgent.includes("Windows");
+  const sideToggle=$("sidebar-toggle");
+  function syncSidebar(){
+    const collapsed=document.documentElement.classList.contains("sidebar-collapsed");
+    const label=i18n.tr(collapsed?"Expand sidebar":"Collapse sidebar");
+    sideToggle.setAttribute("aria-pressed",String(collapsed));
+    sideToggle.setAttribute("aria-label",label);
+    sideToggle.title=label;
+  }
+  if(localStorage.getItem("sidebarCollapsed")==="1"){
+    document.documentElement.classList.add("sidebar-collapsed");
+  }
+  syncSidebar();
+  sideToggle.onclick=()=>{
+    const collapsed=document.documentElement.classList.toggle("sidebar-collapsed");
+    localStorage.setItem("sidebarCollapsed",collapsed?"1":"0");
+    syncSidebar();
+    requestAnimationFrame(()=>{moveIndicator();syncThumbs();window.routeMap?.refresh();});
+  };
   function privacyLabel(){
     invoke("tray_privacy",{hidden:privacyEnabled()}).catch(()=>{});
+    const text=i18n.tr(privacyEnabled()?"Exit privacy mode":"Privacy mode");
     privacy.setAttribute("aria-pressed",String(privacyEnabled()));
-    privacy.replaceChildren(icon(privacyEnabled()?"eye":"eyeOff"),
-      i18n.tr(privacyEnabled()?"Exit privacy mode":"Privacy mode"));
+    privacy.title=text;
+    privacy.replaceChildren(icon(privacyEnabled()?"eye":"eyeOff"),node("span","",text));
   }
   privacyLabel();
-  addEventListener("languagechanged",privacyLabel);
+  addEventListener("languagechanged",()=>{privacyLabel();syncSidebar();});
   privacy.onclick=async()=>{
     if(!model || locked)return;
     if(page!=="home")await go("home");

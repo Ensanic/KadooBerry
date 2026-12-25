@@ -146,9 +146,9 @@ impl Desktop {
 
     /// Apply the Kill Switch setting to a session that is already running.
     pub fn switch_lock(&mut self, enabled: bool) -> Result<(), String> {
-        if enabled {
+        if enabled && self.profile.preferences.tun {
             killswitch::supported()?;
-            if self.engine.running() && self.profile.preferences.tun && self.lock.is_none() {
+            if self.engine.running() && self.lock.is_none() {
                 let tuic = self.profile.current()?.outbound["protocol"] == "tuic";
                 self.lock = Some(killswitch::Lock::for_transport(&self.folder, tuic)?);
             }
