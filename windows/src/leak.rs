@@ -93,18 +93,26 @@ impl Tunnel {
                 "port":443,"network":"tcp","outboundTag":"direct"}),
             );
         }
+        let tun_takes_system_dns = config["inbounds"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|inbound| inbound["settings"]["autoSystemDnsToGateway"].as_bool() == Some(true));
         if let Some(servers) = config["dns"]["servers"].as_array_mut() {
-            // Local DNS is preferred. A direct HTTPS resolver also works when
-            // the system's port 53 is held back by the Kill Switch.
+            // Local DNS is preferred when the OS resolver isn't redirected into TUN.
+            // A direct HTTPS resolver also works when port 53 is held back by Kill Switch
+            // or when Xray's autoSystemDnsToGateway refuses any "localhost" DNS upstream.
             servers.insert(
                 0,
                 json!({"address":"https://1.1.1.1/dns-query",
                 "tag":"updates-dns","domains":domains,"skipFallback":true}),
             );
-            servers.insert(
-                0,
-                json!({"address":"localhost","domains":domains,"skipFallback":true}),
-            );
+            if !tun_takes_system_dns {
+                servers.insert(
+                    0,
+                    json!({"address":"localhost","domains":domains,"skipFallback":true}),
+                );
+            }
             config["dns"]["disableFallbackIfMatch"] = json!(true);
         }
         if let Some(rules) = config["routing"]["rules"].as_array_mut() {
@@ -677,6 +685,27 @@ mod tests {
         assert_eq!(rules[2]["inboundTag"], json!(["updates-in"]));
         assert_eq!(rules[2]["outboundTag"], "block");
         assert_eq!(rules[3]["outboundTag"], "proxy");
+    }
+
+    #[test]
+    fn update_route_omits_localhost_dns_when_tun_takes_system_dns() {
+        let updater = Tunnel::new().unwrap();
+        let mut config = json!({
+            "inbounds": [{"tag": "tun", "protocol": "tun", "settings": {"autoSystemDnsToGateway": true}}],
+            "dns": {"servers": ["1.1.1.1"]},
+            "routing": {"rules": [{"outboundTag": "proxy"}]}
+        });
+        updater.add_update_route(&mut config);
+        let servers = config["dns"]["servers"].as_array().unwrap();
+        assert!(
+            !servers
+                .iter()
+                .any(|s| s == "localhost" || s["address"] == "localhost"),
+            "localhost DNS breaks Xray autoSystemDnsToGateway: {servers:?}"
+        );
+        assert!(servers
+            .iter()
+            .any(|s| s["address"] == "https://1.1.1.1/dns-query"));
     }
 
     #[test]
