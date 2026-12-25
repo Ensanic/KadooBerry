@@ -107,4 +107,4 @@ Version 2.5 covers part of the v3 roadmap. Features differ by platform.
 
 ## Release maintenance
 
-Use **beta** for prereleases and **main** for stable releases. Android 2.1.1 has versionCode 18. The first tag reserved code 100. Betas 2 to 5 use 101 to 104, 2.5.0 uses 105, and 2.5.1 uses 106. Give every later release a higher code than all before it, whatever its version name.
+Use **beta** for prereleases and **main** for stable releases. Android 2.1.1 has versionCode 18. The first tag reserved code 100. Betas 2 to 5 use 101 to 104, 2.5.0 uses 105, 2.5.1 uses 106, and 2.5.2 uses 107. Give every later release a higher code than all before it, whatever its version name.
