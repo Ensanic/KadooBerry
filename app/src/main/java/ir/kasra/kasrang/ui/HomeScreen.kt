@@ -285,36 +285,27 @@ fun HomeScreen(
                             SettingTitle("Connection mode")
                             Spacer(Modifier.height(10.dp))
                             SegmentedControl(
-                                options = listOf(t("tun_mode"), t("local_proxy"), "System proxy", "VPN bridge"),
+                                options = listOf(t("tun_mode"), t("local_proxy"), "System proxy"),
                                 selectedIndex = when {
                                     settings.wifiProxy -> 2
-                                    settings.vpnBridge -> 3
                                     else -> mode.ordinal
                                 },
-                                icons = listOf(Icons.Outlined.Shield, Icons.Outlined.Router, Icons.Outlined.Wifi, Icons.Outlined.SwapHoriz),
+                                icons = listOf(Icons.Outlined.Shield, Icons.Outlined.Router, Icons.Outlined.Wifi),
                                 enabled = !session.active,
-                                columns = 2,
                             ) {
-                                if (it < 2) settings.updateMode(ConnMode.entries[it]) else settings.chooseProxy(bridge = it == 3)
+                                if (it < 2) settings.updateMode(ConnMode.entries[it]) else settings.chooseProxy(bridge = false)
                                 if (settings.pinnedNotification) Notifications.pinned(context)
                             }
-                            if (mode == ConnMode.LOCAL_PROXY && (settings.vpnBridge || settings.wifiProxy)) {
+                            if (mode == ConnMode.LOCAL_PROXY && settings.wifiProxy) {
                                 val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
                                 Spacer(Modifier.height(8.dp))
-                                if (settings.vpnBridge) {
-                                    Hint("Connect here first. In a compatible VPN client, choose a manual proxy below. Exclude KadooBerry from that VPN to prevent routing loops. Other apps keep their usual route.")
-                                } else {
-                                    Hint("Android requires manual Wi-Fi setup. Edit this Wi-Fi network, choose Manual proxy and enter the HTTP address below. Remove it before disconnecting.")
-                                    ActionButton("Open Wi-Fi settings") {
-                                        runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) }
-                                    }
+                                Hint("Android requires manual Wi-Fi setup. Edit this Wi-Fi network, choose Manual proxy and enter the HTTP address below. Remove it before disconnecting.")
+                                ActionButton("Open Wi-Fi settings") {
+                                    runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) }
                                 }
-                                val protocols = if (settings.vpnBridge) listOf("SOCKS5", "HTTP") else listOf("HTTP")
-                                for (protocol in protocols) {
-                                    val endpoint = "127.0.0.1:" + (settings.proxyPort + if (protocol=="HTTP") 1 else 0)
-                                    ActionButton("$protocol · $endpoint") {
-                                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(endpoint))
-                                    }
+                                val endpoint = "127.0.0.1:" + (settings.proxyPort + 1)
+                                ActionButton("HTTP · $endpoint") {
+                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(endpoint))
                                 }
                             } else settings.proxyAddress(mode)?.let { host ->
                                 val access = if (host == "0.0.0.0") "LAN sharing on" else "This device only"

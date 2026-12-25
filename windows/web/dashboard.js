@@ -929,7 +929,7 @@ function renderDashboard(){
   for(const key of ["ultraLowUsage","autoFailover","systemProxy"])$(key).checked=!!prefs[key];
   $("subAutoRefreshHours").value=prefs.subAutoRefreshHours||0;
   $("autoFailover").disabled=$("subAutoRefreshHours").disabled=prefs.ultraLowUsage;
-  $("systemProxy").disabled=prefs.tun||!!prefs.vpnBridge;
+  $("systemProxy").disabled=!!prefs.tun;
   $("mini").hidden=$("profiles").hidden=page!=="home";
   if(page==="home"){
     const server=current();

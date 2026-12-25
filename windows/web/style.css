@@ -524,7 +524,7 @@ body.quiet *,body.quiet *::before,body.quiet *::after {animation:none!important;
 #home-address {flex-wrap:wrap;gap:10px 12px}
 #home-address > .grow {min-width:160px}
 #home :is(#mode-card,#connection-card) h3 {margin-bottom:8px}
-#modes {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;min-height:0;border-radius:14px}
+#modes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;min-height:0;border-radius:14px}
 #modes button {flex-direction:row;gap:8px;min-width:0;min-height:44px;padding:6px 8px;font-size:13.5px;white-space:nowrap}
 #modes .thumb {border-radius:10px}
 #chain-status,#firewall-warning {margin-bottom:12px}

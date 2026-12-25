@@ -4,7 +4,7 @@
   if(navigator.userAgent.includes("Macintosh")){
     $("udp-priority-row").hidden=$("udp-priority-note").hidden=true;
     document.querySelector('[data-mode="tun"]').hidden=true;
-    $("modes").style.gridTemplateColumns="repeat(3,minmax(0,1fr))";
+    $("modes").style.gridTemplateColumns="repeat(2,minmax(0,1fr))";
   }
   $("hotkey-row").hidden=$("hotkey-note").hidden=!navigator.userAgent.includes("Windows");
   function privacyLabel(){
