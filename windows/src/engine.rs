@@ -989,29 +989,28 @@ impl Engine {
             }
         }
         self.logs.lock().unwrap().level = prefs.log_level;
-        let bytes = serde_json::to_vec(&settings).map_err(|e| e.to_string())?;
+        let mut bytes = serde_json::to_vec(&settings).map_err(|e| e.to_string())?;
         #[cfg(target_os = "linux")]
-        let child = if prefs.tun && !system::admin() {
-            self.launch_elevated(
-                system::elevated_tun_commands(folder, &exe, &assets)?,
-                Some(&bytes),
-                Duration::from_secs(90),
-            )?
+        let child_res = if prefs.tun && !system::admin() {
+            system::elevated_tun_commands(folder, &exe, &assets)
+                .and_then(|cmds| self.launch_elevated(cmds, Some(&bytes), Duration::from_secs(90)))
         } else {
             let mut cmd = Command::new(&exe);
             cmd.current_dir(exe.parent().unwrap())
                 .env("XRAY_LOCATION_ASSET", &assets)
                 .args(["run", "-format", "json", "-c", "stdin:"]);
-            self.launch(cmd, Some(&bytes), Duration::from_secs(12))?
+            self.launch(cmd, Some(&bytes), Duration::from_secs(12))
         };
         #[cfg(not(target_os = "linux"))]
-        let child = {
+        let child_res = {
             let mut cmd = Command::new(&exe);
             cmd.current_dir(exe.parent().unwrap())
                 .env("XRAY_LOCATION_ASSET", &assets)
                 .args(["run", "-format", "json", "-c", "stdin:"]);
-            self.launch(cmd, Some(&bytes), Duration::from_secs(12))?
+            self.launch(cmd, Some(&bytes), Duration::from_secs(12))
         };
+        crate::seal::zeroize_bytes(&mut bytes);
+        let child = child_res?;
         #[cfg(windows)]
         if regular_session && prefs.udp_priority {
             let path = if transport.is_some() {

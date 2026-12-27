@@ -433,14 +433,14 @@ object PortableBackup {
     internal fun snapshot(state: AppState): JSONObject {
         val s = state.settings
         val subsObj = JSONObject()
-        state.subscriptions.forEach { subsObj.put(it.name, it.url) }
+        state.subscriptions.filterNot { it.locked }.forEach { subsObj.put(it.name, it.url) }
         val serversArr = JSONArray()
-        state.servers.forEach { srv ->
+        state.servers.filterNot { it.locked }.forEach { srv ->
             serversArr.put(JSONObject().apply {
                 put("id", srv.id); put("name", srv.name); put("host", srv.address)
                 put("port", srv.port); put("outbound", JSONObject(srv.outboundJson))
                 put("group", srv.group); put("favorite", srv.id in s.favorites)
-                put("notes", srv.notes); put("tags",srv.tags)
+                put("notes", srv.notes); put("tags", srv.tags)
             })
         }
         val rulesObj = JSONObject().apply {

@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
 import ir.kasra.kasrang.core.AppState
 import ir.kasra.kasrang.core.Parser
+import ir.kasra.kasrang.core.Seal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,20 +63,29 @@ fun ImportScreen(
     var proxyPort by remember { mutableStateOf("") }
     var proxyUser by remember { mutableStateOf("") }
     var proxyPass by remember { mutableStateOf("") }
+    var sealPass by remember { mutableStateOf("") }
+    var showSeal by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var scanning by rememberSaveable { mutableStateOf(false) }
+    val sealPreview = remember(text) {
+        if (Seal.isSealed(text)) runCatching { Seal.peek(text) }.getOrNull() else null
+    }
 
     fun submit(source: String, url: String) {
         busy = true
         scope.launch {
-            val (count, err) = state.import(source, url, group)
+            val (count, err) = state.import(source, url, group, sealPass.ifBlank { null })
             busy = false
-            if (err != null) onMessage(err)
+            if (err != null) onMessage(if (err == "PASSWORD_REQUIRED") "Enter the password for this protected link." else err)
             else {
                 onMessage("Imported $count server(s)")
                 onDismiss()
             }
         }
+    }
+
+    if (showSeal) {
+        SealDialog(onDismiss = { showSeal = false }, onMessage = onMessage)
     }
 
     if (scanning) {
@@ -145,13 +155,23 @@ fun ImportScreen(
             }
             Spacer(Modifier.height(16.dp))
             InputField(
-                text, { text = it }, "Server links, YAML or JSON",
+                text, { text = it }, "Server links, kadooberry://, YAML or JSON",
                 mono = true, singleLine = false,
                 modifier = Modifier.heightIn(min = 110.dp, max = 200.dp),
             )
-            remember(text) { Parser.detectHint(text) }?.let { hint ->
+            if (sealPreview != null) {
                 Spacer(Modifier.height(10.dp))
-                Text(hint, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                val label = if (sealPreview.provider.isNotBlank()) "🔒 ${sealPreview.provider}" else "🔒 Protected link"
+                Text(label, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, translate = false)
+                if (sealPreview.mode == "pass") {
+                    Spacer(Modifier.height(10.dp))
+                    InputField(sealPass, { sealPass = it }, "Link password", secret = true)
+                }
+            } else {
+                remember(text) { Parser.detectHint(text) }?.let { hint ->
+                    Spacer(Modifier.height(10.dp))
+                    Text(hint, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
             Spacer(Modifier.height(16.dp))
             Row {
@@ -162,6 +182,10 @@ fun ImportScreen(
                 ActionButton(t("open_file"), Modifier.weight(1f), Icons.Filled.Description) {
                     fileLauncher.launch(arrayOf("*/*"))
                 }
+            }
+            Spacer(Modifier.height(12.dp))
+            ActionButton("Protected link (kadooberry://)", Modifier.fillMaxWidth()) {
+                showSeal = true
             }
             Spacer(Modifier.height(16.dp))
             InputField(subUrl, { subUrl = it }, t("sub_url_hint"), mono = true)

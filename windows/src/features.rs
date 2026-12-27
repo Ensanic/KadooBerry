@@ -511,7 +511,7 @@ impl ServerHealth {
 const BACKUP_ITERATIONS: u64 = 100_000;
 
 #[cfg(target_os = "windows")]
-fn random_bytes(len: usize) -> Result<Vec<u8>, String> {
+pub(crate) fn random_bytes(len: usize) -> Result<Vec<u8>, String> {
     let mut buf = vec![0u8; len];
     let status = unsafe {
         BCryptGenRandom(
@@ -528,7 +528,7 @@ fn random_bytes(len: usize) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(target_os = "windows")]
-fn derive_key(password: &str, salt: &[u8], iterations: u64) -> Result<[u8; 32], String> {
+pub(crate) fn derive_key(password: &str, salt: &[u8], iterations: u64) -> Result<[u8; 32], String> {
     let mut alg = ptr::null_mut();
     let status = unsafe {
         BCryptOpenAlgorithmProvider(
@@ -563,7 +563,7 @@ fn derive_key(password: &str, salt: &[u8], iterations: u64) -> Result<[u8; 32], 
 }
 
 #[cfg(target_os = "windows")]
-fn aes_gcm_crypt(
+pub(crate) fn aes_gcm_crypt(
     encrypt: bool,
     key: &[u8; 32],
     nonce: &[u8],
@@ -666,21 +666,21 @@ fn aes_gcm_crypt(
 }
 
 #[cfg(not(target_os = "windows"))]
-fn random_bytes(len: usize) -> Result<Vec<u8>, String> {
+pub(crate) fn random_bytes(len: usize) -> Result<Vec<u8>, String> {
     let mut buf = vec![0u8; len];
     getrandom::getrandom(&mut buf).map_err(|_| "Random number generation failed.")?;
     Ok(buf)
 }
 
 #[cfg(not(target_os = "windows"))]
-fn derive_key(password: &str, salt: &[u8], iterations: u64) -> Result<[u8; 32], String> {
+pub(crate) fn derive_key(password: &str, salt: &[u8], iterations: u64) -> Result<[u8; 32], String> {
     let mut key = [0u8; 32];
     pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password.as_bytes(), salt, iterations as u32, &mut key);
     Ok(key)
 }
 
 #[cfg(not(target_os = "windows"))]
-fn aes_gcm_crypt(
+pub(crate) fn aes_gcm_crypt(
     encrypt: bool,
     key: &[u8; 32],
     nonce: &[u8],
@@ -735,9 +735,23 @@ pub fn export_backup(password: &str, profile: &Profile) -> Result<String, String
     let payload = BackupPayload {
         version: 1,
         exported_at_ms: now_ms(),
-        selected: profile.selected.clone(),
-        subscriptions: profile.subscriptions.clone(),
-        servers: profile.servers.clone(),
+        selected: profile
+            .selected
+            .as_ref()
+            .filter(|id| profile.servers.iter().any(|s| &s.id == *id && !s.locked))
+            .cloned(),
+        subscriptions: profile
+            .subscriptions
+            .iter()
+            .filter(|(k, _)| !profile.locked_subscriptions.contains_key(*k))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+        servers: profile
+            .servers
+            .iter()
+            .filter(|s| !s.locked)
+            .cloned()
+            .collect(),
         preferences: profile.preferences.clone(),
         profiles: profile.profiles.clone(),
         budgets: profile.budgets.clone(),

@@ -61,6 +61,7 @@ object Parser {
     fun isConfigLink(text: String): Boolean {
         val source = text.trim()
         if (source.isEmpty() || source.length > 200_000) return false
+        if (Seal.isSealed(source)) return true
         val schemes = LINK_SCHEMES + listOf("socks://", "socks5://", "socks5h://")
         if (source.lineSequence().any { line -> schemes.any { line.trim().startsWith(it, true) } }) return true
         if (source.any(Char::isWhitespace)) return false

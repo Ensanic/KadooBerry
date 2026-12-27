@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  KADOOBERRY_SEAL_KEY: ${{ secrets.KADOOBERRY_SEAL_KEY }}
+
 # A newer push replaces the build of an older one, which also frees its place in the macOS queue.
 concurrency:
   group: build-${{ github.ref }}

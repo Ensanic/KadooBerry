@@ -82,43 +82,47 @@ function serverActions(s){
   const area=panel(s.name,detail(s));
   verbatim($("sheet-title"));
   if(s.notes)area.append(verbatim(node("p","memo",s.notes)));
-  option(area,"Edit server","Address, TLS settings and notes",()=>editor(s));
-  option(area,"Xray outbound","JSON",async()=>{
-    const data=await invoke("export_server",{id:s.id});
-    const original=JSON.stringify(data.outbound,null,2);
-    const el=panel("Xray outbound","Contains credentials. Edit only a trusted server. Disconnect it before saving.");
-    const code=node("textarea","wide");code.rows=12;code.dir="ltr";code.spellcheck=false;
-    code.maxLength=131072;code.value=original;
-    const forbidden=["outbounds","inbounds","routing","api","dns","policy","stats"];
-    const validate=()=>{
-      let valid=false;
-      try {
-        const x=JSON.parse(code.value);
-        valid=!!x&&typeof x==="object"&&!Array.isArray(x)&&!!x.protocol&&!!x.settings&&!forbidden.some(k=>k in x);
-      }catch{}
-      $("sheet-error").textContent=valid?"":"Invalid outbound";
-      save.disabled=!valid;
-      return valid;
-    };
-    const save=action("Save changes",async()=>{
-      if(!validate())return;
-      if(await submit("editOutbound",{id:s.id,data:code.value},"Changes saved"))delays.delete(s.id);
-    },"primary");
-    const tools=node("div","tools");
-    tools.append(
-      action("Format JSON",()=>{
-        try{code.value=JSON.stringify(JSON.parse(code.value),null,2);validate();}
-        catch{$("sheet-error").textContent=i18n.tr("Invalid outbound");}
-      },"plain"),
-      action("Reset",()=>{code.value=original;validate();},"plain"),
-      action("Copy JSON",async()=>{
-        try{await navigator.clipboard.writeText(code.value);notice("Copied");}
-        catch{notice("Copy failed");}
-      },"plain")
-    );
-    code.oninput=validate;
-    el.append(code,tools,save);
-  });
+  if(s.locked){
+    area.append(node("p","note","Protected configuration — credentials and address are locked and cannot be edited or shared."));
+  }else{
+    option(area,"Edit server","Address, TLS settings and notes",()=>editor(s));
+    option(area,"Xray outbound","JSON",async()=>{
+      const data=await invoke("export_server",{id:s.id});
+      const original=JSON.stringify(data.outbound,null,2);
+      const el=panel("Xray outbound","Contains credentials. Edit only a trusted server. Disconnect it before saving.");
+      const code=node("textarea","wide");code.rows=12;code.dir="ltr";code.spellcheck=false;
+      code.maxLength=131072;code.value=original;
+      const forbidden=["outbounds","inbounds","routing","api","dns","policy","stats"];
+      const validate=()=>{
+        let valid=false;
+        try {
+          const x=JSON.parse(code.value);
+          valid=!!x&&typeof x==="object"&&!Array.isArray(x)&&!!x.protocol&&!!x.settings&&!forbidden.some(k=>k in x);
+        }catch{}
+        $("sheet-error").textContent=valid?"":"Invalid outbound";
+        save.disabled=!valid;
+        return valid;
+      };
+      const save=action("Save changes",async()=>{
+        if(!validate())return;
+        if(await submit("editOutbound",{id:s.id,data:code.value},"Changes saved"))delays.delete(s.id);
+      },"primary");
+      const tools=node("div","tools");
+      tools.append(
+        action("Format JSON",()=>{
+          try{code.value=JSON.stringify(JSON.parse(code.value),null,2);validate();}
+          catch{$("sheet-error").textContent=i18n.tr("Invalid outbound");}
+        },"plain"),
+        action("Reset",()=>{code.value=original;validate();},"plain"),
+        action("Copy JSON",async()=>{
+          try{await navigator.clipboard.writeText(code.value);notice("Copied");}
+          catch{notice("Copy failed");}
+        },"plain")
+      );
+      code.oninput=validate;
+      el.append(code,tools,save);
+    });
+  }
   option(area,"Data budget","Set a limit or reset usage",()=>budgetDialog(s));
   option(area,"Server health","Latency, jitter and reliability",async()=>{
     const el=panel(s.name,"Server health");
@@ -163,14 +167,16 @@ function serverActions(s){
       }
     }));
   });
-  option(area,"Share","QR code or link",async()=>{
-    const el=panel("Share server","Anyone with the code or link can use this configuration.");
-    const data=await invoke("export_server",{id:s.id});
-    if(data.qr){const img=node("img","qr");img.src=data.qr;img.alt="Configuration for "+s.name;el.append(img);}
-    else el.append(node("p","","This configuration is too long for a QR code."));
-    el.append(action("Copy link",async()=>{await navigator.clipboard.writeText(data.shareLink);$("sheet").close();notice("Configuration copied");},"primary"));
-  });
-  option(area,"Duplicate","Create an independent copy",()=>submit("duplicateServer",{id:s.id},"Server duplicated"));
+  if(!s.locked){
+    option(area,"Share","QR code or link",async()=>{
+      const el=panel("Share server","Anyone with the code or link can use this configuration.");
+      const data=await invoke("export_server",{id:s.id});
+      if(data.qr){const img=node("img","qr");img.src=data.qr;img.alt="Configuration for "+s.name;el.append(img);}
+      else el.append(node("p","","This configuration is too long for a QR code."));
+      el.append(action("Copy link",async()=>{await navigator.clipboard.writeText(data.shareLink);$("sheet").close();notice("Configuration copied");},"primary"));
+    });
+    option(area,"Duplicate","Create an independent copy",()=>submit("duplicateServer",{id:s.id},"Server duplicated"));
+  }
   area.append(action("Delete server",async()=>{
     if(await ask("Delete "+s.name+"?","Delete"))await submit("remove",{id:s.id});
   },"plain remove"));

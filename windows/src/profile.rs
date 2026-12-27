@@ -332,6 +332,10 @@ pub struct Server {
     pub notes: String,
     #[serde(default)]
     pub tags: String,
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default)]
+    pub provider: String,
 }
 
 #[derive(Deserialize)]
@@ -419,6 +423,9 @@ impl Server {
     }
 
     pub fn apply_edit(&mut self, edit: &ServerEdit) -> Result<(), String> {
+        if self.locked {
+            return Err("Protected servers cannot be edited.".into());
+        }
         let name = edit.name.trim();
         let host = edit.host.trim();
         if name.is_empty() || name.len() > 128 {
@@ -673,6 +680,7 @@ pub struct Profile {
     // Local consent is deliberately outside portable backups and connection presets.
     pub discord: crate::presence::Settings,
     pub subscriptions: BTreeMap<String, String>,
+    pub locked_subscriptions: BTreeMap<String, String>,
     pub subscription_history: BTreeMap<String, Vec<crate::subscriptions::Revision>>,
     pub usage: BTreeMap<String, crate::subscriptions::Usage>,
     pub subscription_fetched_at: BTreeMap<String, u64>,
@@ -801,6 +809,8 @@ pub(crate) fn outbound(mut raw: Value, label: &str) -> Result<Server, String> {
         favorite: false,
         notes: String::new(),
         tags: String::new(),
+        locked: false,
+        provider: String::new(),
     })
 }
 

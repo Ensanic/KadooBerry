@@ -458,7 +458,12 @@ private fun ServerRow(
         Column(Modifier.weight(1f)) {
             Text(displayName(server.name), color = p.text, style = KasraTypography.titleMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false)
-            Text("${server.protocol} · ${server.address}:${server.port}", color = p.muted,
+            val subtitle = if (server.locked) {
+                "${server.protocol} · 🔒 ${server.provider.ifBlank { Language.tr("Protected") }}"
+            } else {
+                "${server.protocol} · ${server.address}:${server.port}"
+            }
+            Text(subtitle, color = p.muted,
                 style = KasraTypography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, translate = false)
             val tagLine = server.tags.split(" ").filter(String::isNotBlank).joinToString(" ") { "#$it" }
             if (tagLine.isNotEmpty()) Text(tagLine, color=p.accent,

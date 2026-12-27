@@ -5,6 +5,7 @@ mod automation;
 mod dns;
 mod engine;
 mod features;
+mod free_configs;
 mod killswitch;
 mod leak;
 mod logs;
@@ -16,6 +17,7 @@ mod proxy;
 mod qos;
 mod recovery;
 mod remote_backup;
+mod seal;
 mod session;
 mod storage;
 mod subscriptions;
@@ -105,6 +107,8 @@ enum Request {
     Import {
         text: String,
         group: String,
+        #[serde(default)]
+        password: Option<String>,
     },
     Refresh {
         group: String,
@@ -636,6 +640,9 @@ impl Desktop {
                     .iter_mut()
                     .find(|s| s.id == id)
                     .ok_or("Unknown server.")?;
+                if old.locked {
+                    return Err("Protected servers cannot be edited.".into());
+                }
                 let raw: Value = serde_json::from_str(&data).map_err(|_| "Invalid outbound")?;
                 if ["outbounds", "inbounds", "routing", "api", "dns", "policy", "stats"]
                     .iter()
@@ -673,6 +680,9 @@ impl Desktop {
                     .find(|s| s.id == id)
                     .cloned()
                     .ok_or("Unknown server.")?;
+                if source.locked {
+                    return Err("Protected servers cannot be duplicated.".into());
+                }
                 let mut copy = source;
                 copy.id = uuid::Uuid::new_v4().to_string();
                 copy.name = format!("{} (Copy)", copy.name);
@@ -712,6 +722,7 @@ impl Desktop {
                 next.subscriptions
                     .remove(&group)
                     .ok_or("Unknown subscription.")?;
+                next.locked_subscriptions.remove(&group);
                 next.usage.remove(&group);
                 next.subscription_fetched_at.remove(&group);
                 next.subscription_history.remove(&group);
@@ -860,16 +871,51 @@ impl Desktop {
             .servers
             .iter()
             .map(|s| {
-                let (username, password) = s.account();
-                json!({
-                    "chainCompatible":profile::chain_compatible(&s.outbound),"username":username,"password":password,"id":s.id,"name":s.name,"notes":s.notes,"tags":s.tags,"favorite":s.favorite,"group":s.group,
-                    "host":s.host,"port":s.port,"sni":s.sni(),"fingerprint":s.fingerprint(),
-                    "protocol":s.outbound["protocol"]
-                })
+                if s.locked {
+                    json!({
+                        "chainCompatible": profile::chain_compatible(&s.outbound),
+                        "username": "",
+                        "password": "",
+                        "id": s.id,
+                        "name": s.name,
+                        "notes": s.notes,
+                        "tags": s.tags,
+                        "favorite": s.favorite,
+                        "group": s.group,
+                        "host": if s.provider.is_empty() { "Protected" } else { s.provider.as_str() },
+                        "port": 0,
+                        "sni": "",
+                        "fingerprint": "",
+                        "protocol": s.outbound["protocol"],
+                        "locked": true,
+                        "provider": s.provider,
+                    })
+                } else {
+                    let (username, password) = s.account();
+                    json!({
+                        "chainCompatible": profile::chain_compatible(&s.outbound),
+                        "username": username,
+                        "password": password,
+                        "id": s.id,
+                        "name": s.name,
+                        "notes": s.notes,
+                        "tags": s.tags,
+                        "favorite": s.favorite,
+                        "group": s.group,
+                        "host": s.host,
+                        "port": s.port,
+                        "sni": s.sni(),
+                        "fingerprint": s.fingerprint(),
+                        "protocol": s.outbound["protocol"],
+                        "locked": false,
+                        "provider": s.provider,
+                    })
+                }
             })
             .collect();
         Ok(json!({
             "subscriptions":profile.subscriptions.keys().collect::<Vec<_>>(),
+            "lockedSubscriptions":profile.locked_subscriptions,
             "subscriptionHistory":profile.subscription_history.iter().map(|(name, entries)| {
                 (name, entries.iter().map(|entry| json!({"id":entry.id,"at":entry.at,
                     "restored":entry.restored,"added":entry.added,"removed":entry.removed,"changed":entry.changed}))
@@ -891,9 +937,15 @@ async fn dispatch(request: Request, state: State<'_, Shared>) -> Result<Value, S
     tauri::async_runtime::spawn_blocking(move || {
         // Fetch and parse off the session lock, so a slow feed never prevents disconnect.
         let request = match request {
-            Request::Import { text, group } => {
-                Request::Prepared(subscriptions::prepare(&text, &group)?)
-            }
+            Request::Import {
+                text,
+                group,
+                password,
+            } => Request::Prepared(subscriptions::prepare_with_password(
+                &text,
+                &group,
+                password.as_deref(),
+            )?),
             Request::Refresh { group } => {
                 let (url, checkpoint) = {
                     let client = shared.lock().map_err(|_| "Session unavailable.")?;
@@ -1033,6 +1085,9 @@ fn export_server(id: String, state: State<'_, Shared>) -> Result<Value, String> 
         .iter()
         .find(|s| s.id == id)
         .ok_or("Unknown server.")?;
+    if server.locked {
+        return Err("Protected servers cannot be shared or exported.".into());
+    }
     let link = server.export_share_link();
     let qr = qrcode::QrCode::new(link.as_bytes()).ok().map(|code| {
         use base64::Engine as _;
@@ -1053,6 +1108,76 @@ fn export_server(id: String, state: State<'_, Shared>) -> Result<Value, String> 
         "shareLink": link,
         "qrPayload": link,
     }))
+}
+
+#[tauri::command]
+fn seal_peek(link: String) -> Result<Value, String> {
+    seal::peek(&link).map(|p| json!(p))
+}
+
+#[tauri::command]
+async fn seal_create(
+    kind: String,
+    payload: String,
+    name: Option<String>,
+    provider: Option<String>,
+    user_password: Option<String>,
+    creator_password: Option<String>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        seal::create(
+            &kind,
+            &payload,
+            name.as_deref().unwrap_or(""),
+            provider.as_deref().unwrap_or(""),
+            user_password.as_deref(),
+            creator_password.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn seal_inspect(link: String, creator_password: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        seal::inspect(&link, &creator_password).map(|c| json!(c))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn free_scan(
+    sources: Option<Vec<String>>,
+    state: State<'_, Shared>,
+) -> Result<Value, String> {
+    let (folder, prefs) = {
+        let client = state.lock().map_err(|_| "Session unavailable.")?;
+        (client.folder.clone(), client.profile.preferences.clone())
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        free_configs::scan(&folder, &prefs, sources).map(|r| json!(r))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn free_dead_count(state: State<'_, Shared>) -> Result<usize, String> {
+    let client = state.lock().map_err(|_| "Session unavailable.")?;
+    Ok(free_configs::dead_count(&client.folder))
+}
+
+#[tauri::command]
+fn free_clear_dead(state: State<'_, Shared>) -> Result<usize, String> {
+    let client = state.lock().map_err(|_| "Session unavailable.")?;
+    Ok(free_configs::clear_dead_db(&client.folder))
+}
+
+#[tauri::command]
+fn free_sources() -> Vec<&'static str> {
+    free_configs::DEFAULT_SOURCES.to_vec()
 }
 
 #[tauri::command]
@@ -1648,7 +1773,14 @@ fn main() {
             start_leak_test,
             finish_leak_test,
             core_version,
-            updates::install_update
+            updates::install_update,
+            seal_peek,
+            seal_create,
+            seal_inspect,
+            free_scan,
+            free_dead_count,
+            free_clear_dead,
+            free_sources
         ])
         .build(tauri::generate_context!())
         .expect("KadooBerry could not load its profile")

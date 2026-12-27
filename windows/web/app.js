@@ -118,11 +118,13 @@ function info(name, detail) {
 }
 let model, draft, catalog = [], runningApps = [], page = "home", locked = false, toastTimer;
 const delays = new Map(), pending = new Set();
-const titles = {home:"Home",servers:"Servers",split:"Split tunneling",resolver:"DNS",tests:"Tests",settings:"Settings",log:"Activity"};
+const titles = {home:"Home",servers:"Servers",free:"Free",split:"Split tunneling",resolver:"DNS",tests:"Tests",settings:"Settings",log:"Activity"};
 const osDark = matchMedia("(prefers-color-scheme: dark)");
 const isLive = () => model.status.phase === "Connected";
 const current = () => model.servers.find(s => s.id === model.selected);
-const detail = server => server.protocol.toUpperCase()+" · "+server.host+":"+server.port;
+const detail = server => server.locked
+  ? server.protocol.toUpperCase()+" · 🔒 "+(server.provider||"Protected")
+  : server.protocol.toUpperCase()+" · "+server.host+":"+server.port;
 function normalizeRules(rules) {
   const r = structuredClone(rules);
   if (r.ipEnabled === undefined) r.ipEnabled = true;
@@ -284,6 +286,7 @@ function render() {
     $("save-port").textContent = isLive() ? "Save and reconnect" : "Save";
   }
   if (page === "servers") listServers();
+  if (page === "free" && window.renderFreePage) window.renderFreePage();
   if (page === "log") activityView();
   if (page === "split") renderSplit();
   if (page === "resolver") renderDns();
@@ -345,6 +348,8 @@ function proxyLink() {
 }
 
 function openImport() {
+  $("seal-pass").hidden = true;
+  $("seal-pass").value = "";
   $("import-dialog").showModal();
   importMode("text");
 }
@@ -356,13 +361,28 @@ $("file").onchange = async e=>{
   try {
     if (file.size>4000000) throw Error("File must be smaller than 4 MB.");
     $("source").value = await file.text();
+    $("source").dispatchEvent(new Event("input"));
   } catch(e) { $("import-error").textContent=String(e); }
 };
 $("cancel-import").onclick=()=>$("import-dialog").close();
-$("import-dialog").onclose=()=>{ $("import-form").reset(); proxyHint(); };
+$("import-dialog").onclose=()=>{ $("import-form").reset(); $("seal-pass").hidden=true; proxyHint(); };
+$("source").oninput=async()=>{
+  const v=$("source").value.trim();
+  if(v.startsWith("kadooberry://v1/")){
+    try{
+      const prev=await invoke("seal_peek",{link:v});
+      $("seal-pass").hidden=prev.mode!=="pass";
+      if(prev.provider && !$("group").value) $("group").placeholder=prev.provider;
+    }catch{}
+  }else{
+    $("seal-pass").hidden=true;
+  }
+};
 $("import-form").onsubmit=async e=>{
   e.preventDefault();
-  if (await change("import",{text:$("import-proxy").disabled ? $("source").value : proxyLink(),group:$("group").value})) $("import-dialog").close();
+  const text=$("import-proxy").disabled ? $("source").value : proxyLink();
+  const password=$("seal-pass").hidden ? null : ($("seal-pass").value || null);
+  if (await change("import",{text,group:$("group").value,password})) $("import-dialog").close();
 };
 
 let favorites=false, batch=false, sortByPing=false;
