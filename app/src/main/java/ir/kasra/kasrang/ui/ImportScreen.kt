@@ -64,7 +64,6 @@ fun ImportScreen(
     var proxyUser by remember { mutableStateOf("") }
     var proxyPass by remember { mutableStateOf("") }
     var sealPass by remember { mutableStateOf("") }
-    var showSeal by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var scanning by rememberSaveable { mutableStateOf(false) }
     val sealPreview = remember(text) {
@@ -82,10 +81,6 @@ fun ImportScreen(
                 onDismiss()
             }
         }
-    }
-
-    if (showSeal) {
-        SealDialog(onDismiss = { showSeal = false }, onMessage = onMessage)
     }
 
     if (scanning) {
@@ -182,10 +177,6 @@ fun ImportScreen(
                 ActionButton(t("open_file"), Modifier.weight(1f), Icons.Filled.Description) {
                     fileLauncher.launch(arrayOf("*/*"))
                 }
-            }
-            Spacer(Modifier.height(12.dp))
-            ActionButton("Protected link (kadooberry://)", Modifier.fillMaxWidth()) {
-                showSeal = true
             }
             Spacer(Modifier.height(16.dp))
             InputField(subUrl, { subUrl = it }, t("sub_url_hint"), mono = true)
