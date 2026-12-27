@@ -49,7 +49,7 @@ class AppState(context: Context) {
         settings.selectedServerId = server.id
     }
 
-    private suspend fun addServers(new: List<ServerConfig>): Int {
+    internal suspend fun addServers(new: List<ServerConfig>): Int {
         // de-duplicate by raw link / outbound
         val existing = servers.map { it.raw.ifEmpty { it.outboundJson } }.toHashSet()
         val fresh = new.filter { existing.add(it.raw.ifEmpty { it.outboundJson }) }
@@ -300,6 +300,7 @@ class AppState(context: Context) {
         text: String,
         subscriptionUrl: String,
         groupName: String,
+        sealPassword: String? = null,
     ): Pair<Int, String?> = withContext(Dispatchers.IO) {
         try {
             if (subscriptionUrl.isNotBlank()) {
@@ -312,6 +313,28 @@ class AppState(context: Context) {
                 return@withContext parsed.servers.size to null
             }
             val t = text.trim()
+            if (Seal.isSealed(t)) {
+                val sealed = Seal.open(t, sealPassword)
+                val effectiveGroup = groupName.ifBlank {
+                    sealed.name.ifBlank { sealed.provider.ifBlank { if (sealed.kind == "subscription") "Protected" else "" } }
+                }
+                if (sealed.kind == "subscription") {
+                    require(sealed.payload.startsWith("https://")) { "Sealed subscription must use HTTPS." }
+                    val feed = fetch(sealed.payload)
+                    val parsed = Parser.parseText(feed.body, effectiveGroup)
+                    if (parsed.servers.isEmpty()) return@withContext 0 to "No servers found in that subscription."
+                    val lockedServers = parsed.servers.map { it.copy(locked = true, provider = sealed.provider, raw = "") }
+                    replaceSubscription(effectiveGroup, sealed.payload, lockedServers, feed.usage, locked = true, provider = sealed.provider)
+                    return@withContext lockedServers.size to null
+                } else {
+                    require(subscriptions.none { it.name == effectiveGroup }) { "This group belongs to a subscription." }
+                    val parsed = Parser.parseText(sealed.payload, effectiveGroup)
+                    if (parsed.servers.isEmpty()) return@withContext 0 to "Could not find any servers in that protected link."
+                    val lockedServers = parsed.servers.map { it.copy(locked = true, provider = sealed.provider, raw = "") }
+                    val added = addServers(lockedServers)
+                    return@withContext added to null
+                }
+            }
             if ((t.startsWith("http://") || t.startsWith("https://")) && t.lines().none(Parser::isHttpProxy)) {
                 // a bare URL pasted in the main box = subscription
                 return@withContext import("", t, groupName)
@@ -333,9 +356,12 @@ class AppState(context: Context) {
                 val feed = fetch(sub.url)
                 val parsed = Parser.parseText(feed.body, sub.name)
                 if (parsed.servers.isEmpty()) return@withContext 0 to "No servers found."
-                replaceSubscription(sub.name, sub.url, parsed.servers, feed.usage, sub.updatedAt)
-                LogBus.add("Subscription ${sub.name} updated: ${parsed.servers.size} servers")
-                parsed.servers.size to null
+                val servers = if (sub.locked) {
+                    parsed.servers.map { it.copy(locked = true, provider = sub.provider, raw = "") }
+                } else parsed.servers
+                replaceSubscription(sub.name, sub.url, servers, feed.usage, sub.updatedAt, sub.locked, sub.provider)
+                LogBus.add("Subscription ${sub.name} updated: ${servers.size} servers")
+                servers.size to null
             } catch (e: Exception) {
                 LogBus.error("Subscription update failed (${sub.name}): ${e.message}")
                 0 to (e.message ?: "Update failed")
@@ -343,7 +369,13 @@ class AppState(context: Context) {
         }
 
     private suspend fun replaceSubscription(
-        name: String, url: String, fresh: List<ServerConfig>, usage: SubscriptionUsage?, expectedTime: Long? = null,
+        name: String,
+        url: String,
+        fresh: List<ServerConfig>,
+        usage: SubscriptionUsage?,
+        expectedTime: Long? = null,
+        locked: Boolean = false,
+        provider: String = "",
     ) = withContext(Dispatchers.Main.immediate) {
         subscriptionChange.withLock {
             val current = subscriptions.firstOrNull { it.name == name }
@@ -351,13 +383,21 @@ class AppState(context: Context) {
             require(if (current != null) current.url == url else servers.none { it.group == name }) {
                 "Use a different group name for this subscription."
             }
+            val isLocked = locked || current?.locked == true
+            val brand = provider.ifBlank { current?.provider.orEmpty() }
             val old = servers.filter { it.group == name }
             val byConfig = old.associateBy { it.outboundJson }
             val updated = fresh.distinctBy { it.outboundJson }.map { server ->
-                byConfig[server.outboundJson]?.let { server.copy(id = it.id, notes = it.notes, tags = it.tags) } ?: server
+                val base = if (isLocked) server.copy(locked = true, provider = brand, raw = "") else server
+                byConfig[base.outboundJson]?.let { base.copy(id = it.id, notes = it.notes, tags = it.tags) } ?: base
             }
-            applySubscription(name, Subscription(name, url, System.currentTimeMillis(), usage, current?.history.orEmpty()),
-                old, updated, restored = false)
+            applySubscription(
+                name,
+                Subscription(name, url, System.currentTimeMillis(), usage, current?.history.orEmpty(), locked = isLocked, provider = brand),
+                old,
+                updated,
+                restored = false,
+            )
         }
     }
 

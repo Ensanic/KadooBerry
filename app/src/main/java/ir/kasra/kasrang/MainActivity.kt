@@ -354,6 +354,7 @@ class MainActivity : ComponentActivity() {
                                             onLog = { detail = Detail.Log },
                                         )
                                         Tab.Servers -> ServersScreen(state, openImport, ::toast, ::connect, searchTarget) { searchTarget = null }
+                                        Tab.Free -> FreeScreen(state, ::connect, ::toast)
                                         Tab.Split -> SplitScreen(state)
                                         Tab.Tests -> TestsScreen(state)
                                         Tab.DNS -> DnsScreen(state, ::toast)

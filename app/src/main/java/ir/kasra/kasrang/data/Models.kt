@@ -20,6 +20,8 @@ data class ServerConfig(
     val raw: String = "",
     var notes: String = "",
     val tags: String = "",
+    val locked: Boolean = false,
+    val provider: String = "",
 ) {
     // Measurements are transient. Updating one row must not replace the server list.
     var pingMs by mutableStateOf<Long?>(null)
@@ -30,7 +32,9 @@ data class ServerConfig(
         put("id", id); put("name", name); put("protocol", protocol)
         put("address", address); put("port", port); put("summary", summary)
         put("outbound", outboundJson); put("group", group); put("raw", raw)
-        put("notes", notes); put("tags",tags)
+        put("notes", notes); put("tags", tags)
+        if (locked) put("locked", true)
+        if (provider.isNotEmpty()) put("provider", provider)
     }
 
     companion object {
@@ -45,6 +49,8 @@ data class ServerConfig(
             group = o.optString("group"),
             raw = o.optString("raw"),
             notes = o.optString("notes"), tags = o.optString("tags"),
+            locked = o.optBoolean("locked", false),
+            provider = o.optString("provider", ""),
         )
     }
 }
@@ -88,6 +94,8 @@ data class Subscription(
     val history: List<SubscriptionRevision> = emptyList(),
     // A history restore changes updatedAt but never refreshes the provider snapshot.
     val fetchedAt: Long = updatedAt,
+    val locked: Boolean = false,
+    val provider: String = "",
 ) {
     fun refreshDue(now: Long, hours: Int) = hours > 0 &&
         (fetchedAt <= 0 || fetchedAt > now || now - fetchedAt >= hours * 3_600_000L)
@@ -96,6 +104,8 @@ data class Subscription(
         put("name", name); put("url", url); put("updatedAt", updatedAt); put("fetchedAt", fetchedAt)
         usage?.let { put("usage", it.toJson()) }
         if (history.isNotEmpty()) put("history", JSONArray(history.map(SubscriptionRevision::toJson)))
+        if (locked) put("locked", true)
+        if (provider.isNotEmpty()) put("provider", provider)
     }
     companion object {
         fun fromJson(o: JSONObject) = Subscription(
@@ -107,6 +117,8 @@ data class Subscription(
                 }
             }.orEmpty(),
             o.optLong("fetchedAt", o.optLong("updatedAt")),
+            o.optBoolean("locked", false),
+            o.optString("provider", ""),
         )
     }
 }

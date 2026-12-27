@@ -68,7 +68,12 @@ internal fun ServerMenu(state: AppState, server: ServerConfig, favorite: Boolean
         DropdownMenu(expanded = menu, onDismissRequest = { setMenu(false) }) {
             DropdownMenuItem(text = { Text(if (favorite) "Remove from favorites" else "Add to favorites") },
                 onClick = { setMenu(false); toggleFavorite() })
-            listOf("Edit server", "Xray outbound", "Data budget", "Health", "Share", "Duplicate", "Delete").forEach { title ->
+            val items = if (server.locked) {
+                listOf("Data budget", "Health", "Delete")
+            } else {
+                listOf("Edit server", "Xray outbound", "Data budget", "Health", "Share", "Duplicate", "Delete")
+            }
+            items.forEach { title ->
                 DropdownMenuItem(text = { Text(title, color = if (title == "Delete") LocalPalette.current.danger else LocalPalette.current.text) },
                     onClick = {
                         setMenu(false)

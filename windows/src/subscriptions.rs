@@ -201,6 +201,9 @@ pub fn is_config_link(text: &str) -> bool {
     if text.is_empty() || text.len() > 200_000 {
         return false;
     }
+    if crate::seal::is_sealed(text) {
+        return true;
+    }
     let lower = text.to_ascii_lowercase();
     if lower.lines().any(|line| {
         SHARE_LINKS
@@ -229,6 +232,9 @@ pub fn is_config_link(text: &str) -> bool {
 /// True when importing this text again would change nothing.
 pub fn already_imported(text: &str, target: &Profile) -> bool {
     let text = text.trim();
+    if crate::seal::is_sealed(text) {
+        return false;
+    }
     target.subscriptions.values().any(|url| url == text)
         || profile::parse(text).is_ok_and(|servers| {
             servers
@@ -242,6 +248,41 @@ pub struct Import {
     url: Option<String>,
     servers: Vec<Server>,
     usage: Option<Usage>,
+    locked: bool,
+    provider: String,
+}
+
+pub fn prepare_with_password(
+    source: &str,
+    group: &str,
+    password: Option<&str>,
+) -> Result<Import, String> {
+    if crate::seal::is_sealed(source) {
+        let sealed = crate::seal::open(source, password)?;
+        let chosen_group = if !group.trim().is_empty() {
+            group.trim().to_owned()
+        } else if !sealed.name.is_empty() {
+            sealed.name.clone()
+        } else if !sealed.provider.is_empty() {
+            sealed.provider.clone()
+        } else if sealed.kind == "subscription" {
+            "Protected".to_owned()
+        } else {
+            String::new()
+        };
+        let mut import = prepare(&sealed.payload, &chosen_group)?;
+        if sealed.kind == "subscription" && import.url.is_none() {
+            return Err("Sealed subscription does not contain a valid HTTPS URL.".into());
+        }
+        import.locked = true;
+        import.provider = sealed.provider.clone();
+        for server in &mut import.servers {
+            server.locked = true;
+            server.provider = sealed.provider.clone();
+        }
+        return Ok(import);
+    }
+    prepare(source, group)
 }
 
 pub fn prepare(source: &str, group: &str) -> Result<Import, String> {
@@ -296,6 +337,8 @@ pub fn prepare(source: &str, group: &str) -> Result<Import, String> {
         url,
         servers: profile::parse(text)?,
         usage,
+        locked: false,
+        provider: String::new(),
     })
 }
 
@@ -303,6 +346,13 @@ impl Import {
     pub fn apply(self, target: &mut Profile) -> Result<usize, String> {
         let mut old = std::collections::HashMap::new();
         let mut before = Vec::new();
+        let existing_locked_provider = target.locked_subscriptions.get(&self.group).cloned();
+        let is_locked = self.locked || existing_locked_provider.is_some();
+        let provider = if !self.provider.is_empty() {
+            self.provider.clone()
+        } else {
+            existing_locked_provider.unwrap_or_default()
+        };
         if let Some(url) = self.url {
             if target
                 .subscriptions
@@ -314,6 +364,11 @@ impl Import {
                 return Err("Use a different group name for this subscription.".into());
             }
             target.subscriptions.insert(self.group.clone(), url);
+            if is_locked {
+                target
+                    .locked_subscriptions
+                    .insert(self.group.clone(), provider.clone());
+            }
             target
                 .subscription_fetched_at
                 .insert(self.group.clone(), crate::features::now_ms());
@@ -343,6 +398,10 @@ impl Import {
             .collect();
         let mut added = 0;
         for mut server in self.servers {
+            if is_locked {
+                server.locked = true;
+                server.provider = provider.clone();
+            }
             let key = server.outbound.to_string();
             if !seen.insert(key.clone()) {
                 continue;
@@ -484,6 +543,8 @@ mod tests {
             url: Some("https://example.com/sub/a".into()),
             servers: profile::parse(link).unwrap(),
             usage,
+            locked: false,
+            provider: String::new(),
         };
         let mut target = Profile::default();
         assert!(!already_imported(link, &target));

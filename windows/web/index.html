@@ -17,6 +17,7 @@
   <script defer src="chain.js"></script>
   <script defer src="guard.js"></script>
   <script defer src="workspace.js"></script>
+  <script defer src="free.js"></script>
   <script defer src="help.js"></script>
 </head>
 <body>
@@ -42,6 +43,7 @@
     <nav aria-label="Main">
       <button data-go="home" title="Home"><i data-icon="home"></i><span>Home</span></button>
       <button data-go="servers" title="Servers"><i data-icon="servers"></i><span>Servers</span></button>
+      <button data-go="free" title="Free"><i data-icon="bolt"></i><span>Free</span></button>
       <button data-go="split" title="Split tunneling"><i data-icon="route"></i><span>Split tunneling</span></button>
       <button data-go="resolver" title="DNS"><i data-icon="globe"></i><span>DNS</span></button>
       <button data-go="tests" title="Tests"><i data-icon="shield"></i><span>Tests</span></button>
@@ -153,6 +155,7 @@
             <div>
               <button id="first-reply"><i data-icon="play"></i>Connect to first reply</button>
               <button id="chain-open"><i data-icon="route"></i>Chain Tunnel</button>
+              <button id="seal-open"><i data-icon="shield"></i>Protected link (kadooberry://)</button>
               <button id="cleanup" aria-pressed="false"><i data-icon="trash"></i>Clean up failed servers</button>
             </div>
           </details>
@@ -177,6 +180,21 @@
         <div id="feeds" class="feeds" hidden></div>
         <p id="server-count" class="note"></p>
         <div id="server-list" class="list"></div>
+      </section>
+
+      <section id="free" hidden>
+        <div class="tools">
+          <button class="primary" id="free-scan"><i data-icon="bolt"></i>Find servers</button>
+          <button class="plain" id="free-clear-dead"><i data-icon="trash"></i>Clear dead list</button>
+          <span class="grow"></span>
+          <span class="pill" id="free-dead-count">Blocked dead hosts: 0</span>
+        </div>
+        <p id="free-status" class="note">Low-bandwidth scan: failed hosts are saved locally and skipped on future scans.</p>
+        <details class="manual-app">
+          <summary>Free config sources</summary>
+          <textarea id="free-sources" class="wide" rows="4" dir="ltr" spellcheck="false" placeholder="One HTTPS source URL per line"></textarea>
+        </details>
+        <div id="free-list" class="list"></div>
       </section>
 
       <section id="split" hidden>
@@ -540,6 +558,7 @@
         <p class="note" id="proxy-hint"></p>
       </fieldset>
       <input class="wide" id="group" maxlength="128" placeholder="Group name (optional)" aria-label="Group name">
+      <input class="wide" id="seal-pass" type="password" autocomplete="off" placeholder="Link password (if required)" aria-label="Link password" hidden>
       <input type="file" id="file" hidden accept=".txt,.json,.conf,.yaml,.yml">
       <p id="import-error" class="error" role="alert"></p>
       <div class="tools">
