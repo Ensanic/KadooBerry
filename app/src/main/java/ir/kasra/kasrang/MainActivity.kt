@@ -328,7 +328,7 @@ class MainActivity : ComponentActivity() {
                             return@Column
                         }
                         if (ir.kasra.kasrang.service.Peer.watch(this@MainActivity)) {
-                            WatchDashboard(state, ::toggleConnect, ::connect, ::toast, openImport)
+                            WatchDashboard(::toast)
                             return@Column
                         }
                         WatchAddress(state, tab == Tab.Home && detail == null)
