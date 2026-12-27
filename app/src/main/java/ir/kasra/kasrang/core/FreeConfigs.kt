@@ -5,21 +5,27 @@ import ir.kasra.kasrang.data.ServerConfig
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import org.json.JSONObject
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.Collections
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 /**
- * Low-bandwidth Free Config finder with a lightweight local dead-host database.
- * Only runs when the user explicitly taps Find servers in the Free tab.
+ * Low-bandwidth Free Config finder with a compact gzip-compressed binary dead-host DB.
+ * Each dead entry is stored as 12 bytes (8-byte SHA-256 hash + 4-byte epoch minutes).
  */
 object FreeConfigs {
-    private const val DEAD_DB_FILE = "free_dead_hosts.json"
-    private const val DEAD_TTL_SECS = 7L * 24L * 3600L
+    private const val DEAD_DB_FILE = "free_dead.bin.gz"
+    private const val DEAD_MAGIC = 0x4B424431 // "KBD1"
+    private const val DEAD_TTL_MINS = 7 * 24 * 60
     private const val DEAD_MAX_ENTRIES = 5_000
     private const val SOURCE_MAX_BYTES = 128 * 1024
     private const val MAX_CANDIDATES_PER_SCAN = 24
@@ -46,41 +52,57 @@ object FreeConfigs {
         val sourcesOk: Int,
     )
 
-    private fun nowSecs() = System.currentTimeMillis() / 1000L
+    private fun nowMins(): Int = (System.currentTimeMillis() / 60_000L).toInt()
     private fun dbFile(context: Context) = File(context.filesDir, DEAD_DB_FILE)
-    private fun hostKey(host: String, port: Int) = "${host.trim().lowercase()}:$port"
 
-    fun loadDeadDb(context: Context): MutableMap<String, Long> {
+    private fun hostHash(host: String, port: Int): Long {
+        val md = MessageDigest.getInstance("SHA-256")
+        md.update(host.trim().lowercase().toByteArray(Charsets.UTF_8))
+        md.update(':'.code.toByte())
+        md.update(((port shr 8) and 0xFF).toByte())
+        md.update((port and 0xFF).toByte())
+        return ByteBuffer.wrap(md.digest(), 0, 8).long
+    }
+
+    fun loadDeadDb(context: Context): MutableMap<Long, Int> {
         val file = dbFile(context)
         if (!file.isFile) return mutableMapOf()
-        val map = mutableMapOf<String, Long>()
-        val cutoff = nowSecs() - DEAD_TTL_SECS
+        val map = mutableMapOf<Long, Int>()
+        val cutoff = nowMins() - DEAD_TTL_MINS
         runCatching {
-            val obj = JSONObject(file.readText(Charsets.UTF_8))
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                val ts = obj.optLong(k, 0L)
-                if (ts >= cutoff) map[k] = ts
+            DataInputStream(GZIPInputStream(file.inputStream().buffered())).use { input ->
+                if (input.readInt() != DEAD_MAGIC) return@use
+                while (true) {
+                    val key = try { input.readLong() } catch (_: java.io.EOFException) { break }
+                    val ts = input.readInt()
+                    if (ts >= cutoff) map[key] = ts
+                }
             }
         }
         return map
     }
 
-    fun saveDeadDb(context: Context, map: Map<String, Long>) {
-        val cutoff = nowSecs() - DEAD_TTL_SECS
+    fun saveDeadDb(context: Context, map: Map<Long, Int>) {
+        val cutoff = nowMins() - DEAD_TTL_MINS
         val entries = map.entries.filter { it.value >= cutoff }
             .sortedByDescending { it.value }
             .take(DEAD_MAX_ENTRIES)
-        val obj = JSONObject()
-        entries.forEach { (k, v) -> obj.put(k, v) }
-        runCatching { dbFile(context).writeText(obj.toString(), Charsets.UTF_8) }
+        runCatching {
+            DataOutputStream(GZIPOutputStream(dbFile(context).outputStream().buffered())).use { out ->
+                out.writeInt(DEAD_MAGIC)
+                for ((key, ts) in entries) {
+                    out.writeLong(key)
+                    out.writeInt(ts)
+                }
+            }
+        }
     }
 
     fun deadCount(context: Context): Int = loadDeadDb(context).size
 
     fun clearDeadDb(context: Context) {
         runCatching { dbFile(context).delete() }
+        runCatching { File(context.filesDir, "free_dead_hosts.json").delete() }
     }
 
     private fun fetchSource(url: String): String? = runCatching {
@@ -126,7 +148,7 @@ object FreeConfigs {
             ?: DEFAULT_SOURCES
 
         val dead = loadDeadDb(context)
-        val seen = HashSet<String>()
+        val seen = HashSet<Long>()
         val candidates = mutableListOf<ServerConfig>()
         var skippedDead = 0
         var sourcesOk = 0
@@ -136,7 +158,7 @@ object FreeConfigs {
             sourcesOk++
             val parsed = runCatching { Parser.parseText(body, "Free") }.getOrNull() ?: continue
             for (srv in parsed.servers) {
-                val key = hostKey(srv.address, srv.port)
+                val key = hostHash(srv.address, srv.port)
                 if (!seen.add(key)) continue
                 if (dead.containsKey(key)) {
                     skippedDead++
@@ -153,7 +175,7 @@ object FreeConfigs {
         }
 
         val working = Collections.synchronizedList(mutableListOf<FreeServer>())
-        val newlyDeadKeys = Collections.synchronizedList(mutableListOf<String>())
+        val newlyDeadKeys = Collections.synchronizedList(mutableListOf<Long>())
         var testedCount = 0
         val countLock = Any()
         val sem = Semaphore(4)
@@ -164,7 +186,7 @@ object FreeConfigs {
                     sem.withPermit {
                         if (working.size >= TARGET_WORKING) return@withPermit
                         synchronized(countLock) { testedCount++ }
-                        val key = hostKey(srv.address, srv.port)
+                        val key = hostHash(srv.address, srv.port)
                         if (!tcpReachable(srv.address, srv.port)) {
                             newlyDeadKeys.add(key)
                             return@withPermit
@@ -180,7 +202,7 @@ object FreeConfigs {
             }.awaitAll()
         }
 
-        val now = nowSecs()
+        val now = nowMins()
         for (key in newlyDeadKeys) dead[key] = now
         if (newlyDeadKeys.isNotEmpty()) saveDeadDb(context, dead)
 

@@ -5,19 +5,22 @@ use crate::{
     engine,
     profile::{self, Preferences, Server},
 };
+use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    io::Read,
+    io::{Read, Write},
     net::{TcpStream, ToSocketAddrs},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-const DEAD_DB_FILE: &str = "free_dead_hosts.json";
-const DEAD_TTL_SECS: u64 = 7 * 24 * 3600;
+const DEAD_DB_FILE: &str = "free_dead.bin.gz";
+const DEAD_MAGIC: &[u8; 4] = b"KBD1";
+const DEAD_TTL_MINS: u32 = 7 * 24 * 60;
 const DEAD_MAX_ENTRIES: usize = 5_000;
 const SOURCE_MAX_BYTES: u64 = 128 * 1024;
 const MAX_CANDIDATES_PER_SCAN: usize = 24;
@@ -52,44 +55,71 @@ pub struct ScanReport {
     pub sources_ok: usize,
 }
 
-fn now_secs() -> u64 {
-    SystemTime::now()
+fn now_mins() -> u32 {
+    (SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+        / 60) as u32
 }
 
 fn db_path(folder: &Path) -> PathBuf {
     folder.join(DEAD_DB_FILE)
 }
 
-fn host_key(host: &str, port: u16) -> String {
-    format!("{}:{port}", host.trim().to_ascii_lowercase())
+fn host_hash(host: &str, port: u16) -> u64 {
+    let mut h = Sha256::new();
+    h.update(host.trim().to_ascii_lowercase().as_bytes());
+    h.update(b":");
+    h.update(port.to_be_bytes());
+    let digest = h.finalize();
+    u64::from_be_bytes(digest[..8].try_into().unwrap())
 }
 
-pub fn load_dead_db(folder: &Path) -> HashMap<String, u64> {
-    let Ok(text) = fs::read_to_string(db_path(folder)) else {
+pub fn load_dead_db(folder: &Path) -> HashMap<u64, u32> {
+    let Ok(raw) = fs::read(db_path(folder)) else {
         return HashMap::new();
     };
-    let mut map: HashMap<String, u64> = serde_json::from_str(&text).unwrap_or_default();
-    let cutoff = now_secs().saturating_sub(DEAD_TTL_SECS);
-    map.retain(|_, &mut ts| ts >= cutoff);
+    let mut dec = GzDecoder::new(&raw[..]);
+    let mut data = Vec::new();
+    if dec.read_to_end(&mut data).is_err() || data.len() < 4 || &data[..4] != DEAD_MAGIC {
+        return HashMap::new();
+    }
+    let cutoff = now_mins().saturating_sub(DEAD_TTL_MINS);
+    let mut map = HashMap::new();
+    for chunk in data[4..].chunks_exact(12) {
+        let key = u64::from_be_bytes(chunk[0..8].try_into().unwrap());
+        let ts = u32::from_be_bytes(chunk[8..12].try_into().unwrap());
+        if ts >= cutoff {
+            map.insert(key, ts);
+        }
+    }
     map
 }
 
-pub fn save_dead_db(folder: &Path, map: &HashMap<String, u64>) {
-    let mut pruned = map.clone();
-    let cutoff = now_secs().saturating_sub(DEAD_TTL_SECS);
-    pruned.retain(|_, &mut ts| ts >= cutoff);
-    if pruned.len() > DEAD_MAX_ENTRIES {
-        let mut entries: Vec<_> = pruned.into_iter().collect();
+pub fn save_dead_db(folder: &Path, map: &HashMap<u64, u32>) {
+    let cutoff = now_mins().saturating_sub(DEAD_TTL_MINS);
+    let mut entries: Vec<(u64, u32)> = map
+        .iter()
+        .filter(|(_, &ts)| ts >= cutoff)
+        .map(|(&k, &ts)| (k, ts))
+        .collect();
+    if entries.len() > DEAD_MAX_ENTRIES {
         entries.sort_by(|a, b| b.1.cmp(&a.1));
         entries.truncate(DEAD_MAX_ENTRIES);
-        pruned = entries.into_iter().collect();
     }
-    if let Ok(data) = serde_json::to_vec(&pruned) {
+    let mut enc = GzEncoder::new(Vec::new(), Compression::best());
+    if enc.write_all(DEAD_MAGIC).is_err() {
+        return;
+    }
+    for (key, ts) in entries {
+        if enc.write_all(&key.to_be_bytes()).is_err() || enc.write_all(&ts.to_be_bytes()).is_err() {
+            return;
+        }
+    }
+    if let Ok(compressed) = enc.finish() {
         let _ = fs::create_dir_all(folder);
-        let _ = fs::write(db_path(folder), data);
+        let _ = fs::write(db_path(folder), compressed);
     }
 }
 
@@ -99,6 +129,7 @@ pub fn dead_count(folder: &Path) -> usize {
 
 pub fn clear_dead_db(folder: &Path) -> usize {
     let _ = fs::remove_file(db_path(folder));
+    let _ = fs::remove_file(folder.join("free_dead_hosts.json"));
     0
 }
 
@@ -174,8 +205,8 @@ pub fn scan(
             continue;
         };
         for srv in parsed {
-            let key = host_key(&srv.host, srv.port);
-            if !seen.insert(key.clone()) {
+            let key = host_hash(&srv.host, srv.port);
+            if !seen.insert(key) {
                 continue;
             }
             if dead.contains_key(&key) {
@@ -199,7 +230,7 @@ pub fn scan(
     // Parallel low-bandwidth probing (up to 4 concurrent workers).
     let work = Arc::new(Mutex::new(candidates.into_iter()));
     let working = Arc::new(Mutex::new(Vec::<FreeServer>::new()));
-    let newly_dead_keys = Arc::new(Mutex::new(Vec::<String>::new()));
+    let newly_dead_keys = Arc::new(Mutex::new(Vec::<u64>::new()));
     let tested = Arc::new(Mutex::new(0usize));
 
     let mut handles = Vec::new();
@@ -218,7 +249,7 @@ pub fn scan(
             let Some(srv) = next else { break };
             *tested.lock().unwrap() += 1;
 
-            let key = host_key(&srv.host, srv.port);
+            let key = host_hash(&srv.host, srv.port);
             if !tcp_reachable(&srv.host, srv.port) {
                 newly_dead_keys.lock().unwrap().push(key);
                 continue;
@@ -249,11 +280,11 @@ pub fn scan(
         let _ = h.join();
     }
 
-    let now = now_secs();
+    let now = now_mins();
     let new_dead = newly_dead_keys.lock().unwrap();
     let newly_dead = new_dead.len();
-    for key in new_dead.iter() {
-        dead.insert(key.clone(), now);
+    for &key in new_dead.iter() {
+        dead.insert(key, now);
     }
     if newly_dead > 0 {
         save_dead_db(folder, &dead);
@@ -280,14 +311,16 @@ mod tests {
     fn dead_db_persists_prunes_and_clears() {
         let dir = std::env::temp_dir().join(format!("kb-dead-{}", uuid::Uuid::new_v4()));
         let mut map = HashMap::new();
-        map.insert(host_key("dead.example", 443), now_secs());
-        map.insert(host_key("old.example", 443), 1); // expired
+        let live_key = host_hash("dead.example", 443);
+        let old_key = host_hash("old.example", 443);
+        map.insert(live_key, now_mins());
+        map.insert(old_key, 1); // expired
         save_dead_db(&dir, &map);
 
         let loaded = load_dead_db(&dir);
         assert_eq!(loaded.len(), 1);
-        assert!(loaded.contains_key("dead.example:443"));
-        assert!(!loaded.contains_key("old.example:443"));
+        assert!(loaded.contains_key(&live_key));
+        assert!(!loaded.contains_key(&old_key));
 
         assert_eq!(clear_dead_db(&dir), 0);
         assert_eq!(dead_count(&dir), 0);
