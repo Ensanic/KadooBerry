@@ -1318,5 +1318,18 @@
  "History, PIN and diagnostics": "تاریخچه، رمز و عیب‌یابی",
  "Add to favorites": "افزودن به برگزیده‌ها",
  "Remove from favorites": "حذف از برگزیده‌ها",
- "Packet loss, route and MTU without the VPN.": "افت بسته، مسیر و MTU بدون VPN."
+ "Packet loss, route and MTU without the VPN.": "افت بسته، مسیر و MTU بدون VPN.",
+ "Auto-detect": "تشخیص خودکار",
+ "Config(s)": "کانفیگ(ها)",
+ "Subscription(s)": "اشتراک(ها)",
+ "Config(s) or Subscription URL(s) — one per line": "کانفیگ(ها) یا لینک اشتراک(ها) — هر مورد در یک خط",
+ "Detected": "تشخیص داده‌شده",
+ "config(s)": "کانفیگ",
+ "subscription(s)": "اشتراک",
+ "Bundle all configs into one link": "تجمیع همه کانفیگ‌ها در یک لینک",
+ "Generate kadooberry:// link(s)": "ساخت لینک(های) kadooberry://",
+ "Paste at least one config or subscription URL.": "حداقل یک کانفیگ یا لینک اشتراک وارد کنید.",
+ "Copy all links": "کپی همه لینک‌ها",
+ "Copy mapped list": "کپی فهرست با نام و شماره",
+ "protected links created": "لینک محافظت‌شده ساخته شد"
 }
