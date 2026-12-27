@@ -5,11 +5,44 @@
 - The setup and source audit phases are complete on `feat/gpui-migration`, based on `main` at `0134a212c102895ed48612be58345a9ab9e86946249a4e4ac25a1b69acaaaf2e`. The audited desktop is version 2.6.0 at `48ef451c274f800385ef79c547d854ae17d872a28c092e7a3711e9aa4b0148c9`.
 - The recursive tree contains 595 entries, including 542 tracked blobs. All 240 text blobs were retrieved and verified against their Git object IDs. The remaining 302 binary blobs were inventoried by path and object ID. The audit examined desktop behavior and cross-platform boundaries, including Android/Wear, macOS, the browser extension, the documentation site, the Go transport, shared assets, automation, and packaging. Binary payloads were not reverse engineered.
 - Windows and Linux are the migration targets. The existing `windows/` crate also builds macOS. Keep the Tauri macOS entry point and its package path viable. Leave Android, Wear, the browser extension, and the public website outside implementation scope. Desktop compile-time reads from `app/src/main/assets/` are a dependency on data, with no Android edits required.
-- The primary success measure is substantially lower resource usage on low-end machines, subject to feature, visual, security and OS parity. Runtime compatibility, fresh screenshots and performance baselines are open gates. This phase changes documentation only.
+- The primary success measure is substantially lower resource usage on low-end machines, subject to feature, visual, security and OS parity. Runtime compatibility, fresh screenshots and performance baselines are open gates. The setup and audit commits changed documentation only.
+
+## GPUI foundation
+
+The Windows/Linux preview lives in [`desktop-gpui/`](desktop-gpui). It is an independent Cargo package with its own manifest, lockfile, Rust toolchain and build output. The Tauri package still builds from `windows/Cargo.toml` under its existing setup. The preview uses the distinct window identity `ir.kasra.kasrang.gpui` and does not open or write the Tauri profile, start providers or sidecars, implement pages, or participate in update channels.
+
+- `src/app.rs` runs GPUI's native event loop. The native main window starts centered at 1090 × 800 with a 760 × 620 minimum request, matching the reference. Closing the last window quits the preview. A missing graphical session or rejected window request reports a startup failure. Tray and mini behavior are deferred until their platform contracts can be implemented and tested.
+- `src/state.rs` reduces typed appearance and font registration events. `src/shell.rs` owns the state, subscribes to native window appearance, and requests a redraw only when visible state changes. The preview uses the reference palette for system light and dark modes.
+- GPUI's background executor registers existing Inter Regular and SemiBold SFNT assets from the repository. The task returns to the foreground through a weak entity handle. The registration task and appearance subscription belong to the window, and platform text remains available if registration fails. There is no periodic polling, separate async runtime, or additional direct dependency.
+- Cargo enables native Wayland and X11 platform features on Linux and the pinned Win32/D3D11 backend on Windows. The shell uses GPUI elements throughout. Existing font assets are read-only build inputs.
+
+Run the following from the repository root on Linux or Windows. Linux needs the system packages in the pinned GPUI platform guide, including Fontconfig and XKB development libraries and a compatible Vulkan/GL driver. Windows needs MSVC, the Windows SDK, and `fxc.exe` for release shader compilation.
+
+```sh
+cd desktop-gpui
+cargo fmt --check
+cargo test --locked
+cargo build --locked
+cargo run --locked
+```
+
+### Foundation verification and blockers
+
+| Check | Result |
+| --- | --- |
+| Linux x86-64 build, tests, formatting | Passed on Debian 13 with Rust 1.100.0 and the pinned GPUI source. `cargo build --locked`, `cargo test --locked` (2 passed), and `cargo fmt --check` passed. A workspace-local Debian development sysroot supplied the missing Fontconfig and XKB libraries. |
+| Linux X11 runtime | Passed on an isolated Xvfb display with Mesa software rendering. The 1090 × 800 window was mapped and painted, and a native `WM_DELETE_WINDOW` event caused clean exit. |
+| Linux Wayland runtime | The shell opened and attached and committed rendered buffers in Weston nested under Xvfb with a virtual input seat. Weston’s headless backend lacked `wl_seat`, which the pin requires. This smoke test does not establish parity on GNOME/KDE, legacy hardware or fractional scaling. |
+| No display startup | The Linux executable reported a missing graphical session and exited with code 1. |
+| Windows x64 | `cargo check --locked --tests --target x86_64-pc-windows-msvc` passed from Linux using LLVM’s resource compiler. The native Windows executable, rendering, and shutdown still need a Windows host with the SDK and D3D11. |
+| Isolation | Target-specific Cargo trees resolve the pinned native GPUI backends and contain no Tauri, Wry, Chromium or WebView dependencies. The Linux executable’s linked libraries also showed no browser runtime. |
+| Tauri reference | Version alignment and standalone Cargo metadata passed. The separate Linux Tauri check stopped in `glib-sys` because this environment lacks the GTK/WebKit development stack. Its manifest, lockfile, code and package wiring are untouched. |
+
+This implementation ends at the minimal shell. Fresh Tauri baselines, physical low-end GPU tests, Windows native validation, detailed platform parity probes, shared backend extraction, and individual page migration remain separate work. No performance benchmarks were run.
 
 ## Architecture and source pin
 
-**Documentation pin for the first compatibility build** · `https://github.com/zed-industries/gpui.git` revision `dae5f99965b8da7f845223060411f6ad9058de72`. Use the same full revision for `gpui` and `gpui_platform` (workspace version 0.3.0). Use upstream’s pinned Rust `1.100.0` for the spike, with Windows MSVC and SDK including `fxc.exe`, and Linux `gpui_platform` features `x11` and `wayland`. Keep browser and mobile backends out of the desktop binary. Commit a reproducible dependency lock only after the spike resolves and builds on both targets. Upstream README lists optional calloop and khronos-egl fixes. Audit this pin’s resolved dependency graph and reproduce a matching issue before applying an app-level patch. See the [pinned workspace](https://github.com/zed-industries/gpui/tree/dae5f99965b8da7f845223060411f6ad9058de72), [Linux guide](https://github.com/zed-industries/gpui/blob/dae5f99965b8da7f845223060411f6ad9058de72/docs/src/platforms/linux.md), and [Windows guide](https://github.com/zed-industries/gpui/blob/dae5f99965b8da7f845223060411f6ad9058de72/docs/src/platforms/windows.md).
+**Foundation dependency pin** · `https://github.com/zed-industries/gpui.git` revision `dae5f99965b8da7f845223060411f6ad9058de72`. Use the same full revision for `gpui` and `gpui_platform` (workspace version 0.3.0). Use upstream’s pinned Rust `1.100.0` for the spike, with Windows MSVC and SDK including `fxc.exe`, and Linux `gpui_platform` features `x11` and `wayland`. Keep browser and mobile backends out of the desktop binary. The independent foundation crate locks its resolved graph so both targets use the same package revisions. The lock does not establish runtime compatibility. Upstream README lists optional calloop and khronos-egl fixes. Audit this pin’s resolved dependency graph and reproduce a matching issue before applying an app-level patch. See the [pinned workspace](https://github.com/zed-industries/gpui/tree/dae5f99965b8da7f845223060411f6ad9058de72), [Linux guide](https://github.com/zed-industries/gpui/blob/dae5f99965b8da7f845223060411f6ad9058de72/docs/src/platforms/linux.md), and [Windows guide](https://github.com/zed-industries/gpui/blob/dae5f99965b8da7f845223060411f6ad9058de72/docs/src/platforms/windows.md).
 
 Source selection is based on the native platform examples, renderer initialization, DirectWrite/Linux text paths and multilingual tests. Window creation via `gpui_platform::application().run` and `App::open_window`, actions and key bindings, focus/accessibility, virtual lists, canvas and native painting are present. `canvas`, `PathBuilder`, `Window::paint_path` and `Window::paint_quad` cover the required drawing primitives. `EntityInputHandler` and `ElementInputHandler` are building blocks for a KadooBerry editor. The upstream examples and tests are source evidence, and the pin remains provisional for release until the runtime gates pass. See [examples](https://github.com/zed-industries/gpui/tree/dae5f99965b8da7f845223060411f6ad9058de72/crates/gpui/examples), [text tests](https://github.com/zed-industries/gpui/blob/dae5f99965b8da7f845223060411f6ad9058de72/crates/gpui_platform/tests/text_system.rs), and [platform callback notes](https://github.com/zed-industries/gpui/blob/dae5f99965b8da7f845223060411f6ad9058de72/docs/platform-backends.md).
 
