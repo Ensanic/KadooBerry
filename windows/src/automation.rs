@@ -11,7 +11,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::State;
 
 struct Session {
     port: u16,
@@ -20,9 +19,19 @@ struct Session {
 
 static CURRENT: Mutex<Option<Session>> = Mutex::new(None);
 
-#[tauri::command]
-pub fn local_control(action: String, state: State<'_, Shared>) -> Result<Value, String> {
+pub(crate) fn stop() {
+    if let Ok(mut slot) = CURRENT.lock() {
+        if let Some(session) = slot.take() {
+            session.live.store(false, Ordering::Release);
+        }
+    }
+}
+
+pub fn local_control(action: String, state: &Shared) -> Result<Value, String> {
     let mut slot = CURRENT.lock().map_err(|_| "Unavailable")?;
+    if state.stopping() {
+        return Err("Unavailable".into());
+    }
     if action == "status" {
         return Ok(
             json!({"port":slot.as_ref().filter(|s| s.live.load(Ordering::Acquire)).map(|s| s.port)}),
@@ -50,7 +59,7 @@ pub fn local_control(action: String, state: State<'_, Shared>) -> Result<Value, 
     );
     let response = json!({"port":port,"pair":format!("{port}:{token}")});
     let live = Arc::new(AtomicBool::new(true));
-    let shared = state.inner().clone();
+    let shared = state.clone();
     let active = live.clone();
     std::thread::Builder::new().name("local-control".into()).spawn(move || {
         let start=Instant::now();
@@ -139,6 +148,7 @@ fn serve(
     };
     if let Some(request) = request {
         client.execute(request).ok()?;
+        shared.wake();
     }
     let status = client.session_status();
     Some(json!({"phase":status["phase"], "blocked":status["blocked"]}))

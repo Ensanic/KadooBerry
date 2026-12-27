@@ -1,11 +1,9 @@
 use crate::{features, Shared};
 use std::{io::Read, time::Duration};
-use tauri::State;
 
 // No account, endpoint or password is retained. The app supplies only a
 // locally encrypted portable envelope to PUT. Redirects cannot carry auth.
-#[tauri::command]
-pub async fn webdav_backup(
+pub fn webdav_backup(
     endpoint: String,
     username: String,
     secret: String,
@@ -13,7 +11,7 @@ pub async fn webdav_backup(
     upload: bool,
     expected: Option<String>,
     inspect: Option<bool>,
-    state: State<'_, Shared>,
+    state: &Shared,
 ) -> Result<serde_json::Value, String> {
     let url = url::Url::parse(&endpoint).map_err(|_| "Invalid HTTPS file URL")?;
     if url.scheme() != "https"
@@ -57,7 +55,7 @@ pub async fn webdav_backup(
     } else {
         None
     };
-    tauri::async_runtime::spawn_blocking(move || -> Result<serde_json::Value, String> {
+    {
         const LIMIT: u64 = 16 * 1024 * 1024;
         let error = "WebDAV transfer failed. Check the URL and account.";
         let client = reqwest::blocking::Client::builder()
@@ -111,7 +109,5 @@ pub async fn webdav_backup(
             return Err("Backup exceeds 16 MB.".into());
         }
         Ok(serde_json::json!({"etag":tag,"data":text}))
-    })
-    .await
-    .map_err(|_| "WebDAV task failed.")?
+    }
 }

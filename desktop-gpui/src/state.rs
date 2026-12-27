@@ -1,4 +1,5 @@
 use gpui::WindowAppearance;
+use kadooberry::{Snapshot, ThemePreference};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Theme {
@@ -18,12 +19,14 @@ impl From<WindowAppearance> for Theme {
 pub enum Event {
     AppearanceChanged(WindowAppearance),
     InterRegistered,
+    BackendChanged(Result<Snapshot, String>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppState {
     pub theme: Theme,
     pub inter_available: bool,
+    pub backend: Option<Result<Snapshot, String>>,
 }
 
 impl AppState {
@@ -31,17 +34,34 @@ impl AppState {
         Self {
             theme: appearance.into(),
             inter_available: false,
+            backend: None,
+        }
+    }
+
+    pub fn effective_theme(&self) -> Theme {
+        match self.backend.as_ref() {
+            Some(Ok(snapshot)) if snapshot.theme == ThemePreference::Light => Theme::Light,
+            Some(Ok(snapshot)) if snapshot.theme == ThemePreference::Dark => Theme::Dark,
+            _ => self.theme,
         }
     }
 
     /// Report whether the visible state changed so the caller can request a frame.
     pub fn apply(&mut self, event: Event) -> bool {
-        let before = *self;
         match event {
-            Event::AppearanceChanged(appearance) => self.theme = appearance.into(),
-            Event::InterRegistered => self.inter_available = true,
+            Event::AppearanceChanged(appearance) => {
+                let theme = Theme::from(appearance);
+                std::mem::replace(&mut self.theme, theme) != theme
+            }
+            Event::InterRegistered => !std::mem::replace(&mut self.inter_available, true),
+            Event::BackendChanged(result) => {
+                if self.backend.as_ref() == Some(&result) {
+                    return false;
+                }
+                self.backend = Some(result);
+                true
+            }
         }
-        *self != before
     }
 }
 
@@ -68,5 +88,25 @@ mod tests {
         assert!(state.inter_available);
         assert!(!state.apply(Event::InterRegistered));
         assert_eq!(state.theme, Theme::Dark);
+    }
+}
+
+#[cfg(test)]
+mod backend_tests {
+    use super::*;
+
+    #[test]
+    fn backend_updates_apply_saved_theme_and_deduplicate_notifications() {
+        let mut state = AppState::new(WindowAppearance::Light);
+        let snapshot = Snapshot {
+            phase: "Disconnected".into(),
+            theme: ThemePreference::Dark,
+            ..Default::default()
+        };
+        assert!(state.apply(Event::BackendChanged(Ok(snapshot.clone()))));
+        assert_eq!(state.effective_theme(), Theme::Dark);
+        assert!(!state.apply(Event::BackendChanged(Ok(snapshot))));
+        assert!(state.apply(Event::BackendChanged(Err("Could not read profile.".into()))));
+        assert_eq!(state.effective_theme(), Theme::Light);
     }
 }

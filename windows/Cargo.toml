@@ -5,15 +5,24 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 publish = false
 
+[features]
+default = ["tauri-host"]
+tauri-host = ["dep:tauri", "dep:tauri-build"]
+
+[[bin]]
+name = "kadooberry"
+path = "src/main.rs"
+required-features = ["tauri-host"]
+
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2", optional = true }
 
 [dependencies]
 flate2 = "1"
 tokio = { version = "1", features = ["net", "io-util", "rt", "time", "sync"] }
 sha2 = "0.10"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
-tauri = { version = "2", features = ["tray-icon", "custom-protocol"] }
+tauri = { version = "2", optional = true, features = ["tray-icon", "custom-protocol"] }
 native-tls = "0.2"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls"] }
 serde_yaml_ng = "0.10"

@@ -1,13 +1,35 @@
-use std::{cell::Cell, process::ExitCode, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    process::ExitCode,
+    rc::Rc,
+};
 
 use gpui::{
     App, AppContext, AsyncApp, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, px,
     size,
 };
 
+use kadooberry::Backend;
+use tokio::{runtime, sync::oneshot};
+
 use crate::shell::Shell;
 
 pub fn run() -> ExitCode {
+    let runtime = match runtime::Builder::new_multi_thread()
+        .enable_all()
+        .worker_threads(1)
+        .thread_name("kadooberry-service")
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("KadooBerry GPUI could not start the desktop service: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let runtime_handle = runtime.handle().clone();
+    let backend = Rc::new(RefCell::new(None));
+    let started_backend = backend.clone();
     let exit_code = Rc::new(Cell::new(ExitCode::SUCCESS));
     let startup_status = exit_code.clone();
 
@@ -39,10 +61,22 @@ pub fn run() -> ExitCode {
                 app_id: Some("ir.kasra.kasrang.gpui".into()),
                 ..Default::default()
             };
-            let opening = cx.open_window(options, |window, cx| cx.new(|cx| Shell::new(window, cx)));
+            let (ready, receiver) = oneshot::channel();
+            let opening = cx.open_window(options, move |window, cx| {
+                cx.new(|cx| Shell::new(window, receiver, cx))
+            });
 
             cx.spawn(async move |cx: &mut AsyncApp| match opening.await {
                 Ok(_) => {
+                    let worker_runtime = runtime_handle.clone();
+                    *started_backend.borrow_mut() =
+                        Some(runtime_handle.spawn_blocking(move || {
+                            let backend = Backend::open_native(&worker_runtime);
+                            let result =
+                                backend.as_ref().map(Backend::client).map_err(Clone::clone);
+                            let _ = ready.send(result);
+                            backend
+                        }));
                     let _ = cx.try_update(|cx| cx.activate(true));
                 }
                 Err(error) => {
@@ -54,5 +88,20 @@ pub fn run() -> ExitCode {
             .detach();
         });
 
+    // The window loop has ended. Wait for an in-flight open before dropping the
+    // session owner, and stop the engines before shutting down the Tokio runtime.
+    if let Some(startup) = backend.borrow_mut().take() {
+        match runtime.block_on(startup) {
+            Ok(Ok(backend)) => drop(backend),
+            Ok(Err(error)) => {
+                eprintln!("KadooBerry GPUI desktop service failed: {error}");
+                return ExitCode::FAILURE;
+            }
+            Err(error) => {
+                eprintln!("KadooBerry GPUI desktop service task failed: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     exit_code.get()
 }

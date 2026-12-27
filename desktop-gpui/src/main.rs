@@ -10,5 +10,8 @@ mod state;
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn main() -> std::process::ExitCode {
+    if kadooberry::Backend::run_proxy_watcher_if_requested() {
+        return std::process::ExitCode::SUCCESS;
+    }
     app::run()
 }

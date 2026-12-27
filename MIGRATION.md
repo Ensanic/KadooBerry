@@ -9,7 +9,7 @@
 
 ## GPUI foundation
 
-The Windows/Linux preview lives in [`desktop-gpui/`](desktop-gpui). It is an independent Cargo package with its own manifest, lockfile, Rust toolchain and build output. The Tauri package still builds from `windows/Cargo.toml` under its existing setup. The preview uses the distinct window identity `ir.kasra.kasrang.gpui` and does not open or write the Tauri profile, start providers or sidecars, implement pages, or participate in update channels.
+The Windows/Linux preview lives in [`desktop-gpui/`](desktop-gpui). It is an independent Cargo package with its own manifest, lockfile, Rust toolchain and build output. The Tauri package still builds from `windows/Cargo.toml` under its existing setup. The preview uses the distinct window identity `ir.kasra.kasrang.gpui`. Its independent profile, backend connection, and release boundaries are documented in the integration section.
 
 - `src/app.rs` runs GPUI's native event loop. The native main window starts centered at 1090 × 800 with a 760 × 620 minimum request, matching the reference. Closing the last window quits the preview. A missing graphical session or rejected window request reports a startup failure. Tray and mini behavior are deferred until their platform contracts can be implemented and tested.
 - `src/state.rs` reduces typed appearance and font registration events. `src/shell.rs` owns the state, subscribes to native window appearance, and requests a redraw only when visible state changes. The preview uses the reference palette for system light and dark modes.
@@ -38,7 +38,38 @@ cargo run --locked
 | Isolation | Target-specific Cargo trees resolve the pinned native GPUI backends and contain no Tauri, Wry, Chromium or WebView dependencies. The Linux executable’s linked libraries also showed no browser runtime. |
 | Tauri reference | Version alignment and standalone Cargo metadata passed. The separate Linux Tauri check stopped in `glib-sys` because this environment lacks the GTK/WebKit development stack. Its manifest, lockfile, code and package wiring are untouched. |
 
-This implementation ends at the minimal shell. Fresh Tauri baselines, physical low-end GPU tests, Windows native validation, detailed platform parity probes, shared backend extraction, and individual page migration remain separate work. No performance benchmarks were run.
+The foundation milestone ended at the minimal shell. The shared backend was connected in the subsequent integration milestone below.
+
+## Shared backend integration
+
+The `windows` package now exposes a host-independent Rust library. Its default `tauri-host` feature still builds the original application and WebView frontend. The GPUI crate uses the same library with default features disabled. The library owns session execution and validation, profile serialization, monitor and worker lifecycle, and command implementations. Existing engine, routing, storage, import, DNS, protection, backup, proxy and sidecar logic remain in their original modules.
+
+### Command and event boundaries
+
+The Tauri adapter still registers all **45 commands** listed in the source indexes, in the same order and with their existing argument names. Browser assets and capabilities are unchanged. The 33 serialized `dispatch` actions retain their wire names. Prepared imports, checkpointed refreshes, and tested DNS changes can only be constructed inside the backend.
+
+| Command group | Shared path and host edge |
+| --- | --- |
+| Dispatch, config import, profiles, routing, DNS and server selection | Native typed `Request` and `commands::dispatch` share the legacy result and error behavior. Slow import preparation, subscription fetches, and DNS probes stay outside the state lock. Commits still use the original profile validation and storage. |
+| Server tests, HTTP routes and network diagnostics | Availability checks, privacy and low-usage restrictions, protected export, clipboard filtering, tunnel selection, timeouts and diagnostic target validation stay in the shared implementation. External browser leak tests still use the original system browser and local test document. |
+| Traffic, budgets, health, log, timeline, mini read model and local control | Shared backend owns counters, history, and protected projections. Local browser-extension control stays opt-in, loopback-only, paired, restricted to its existing verbs and privacy-gated. The small GPUI status snapshot contains no server names, addresses, credentials or full profiles. |
+| Backup, protected links, free configs and platform dialogs | Both hosts use the original protected payload and scan functions, including file/browse helpers. The native frontend can call them through `Client::run`, which dispatches the operation to Tokio's blocking pool. Tauri's command wrappers invoke the same functions off its event thread. |
+| Host actions and release progress | Tauri keeps `toggle_mini_window`, icon and tray locale updates, close-to-tray and tray menus. Locale for the leak document, privacy suppression and Windows shortcut handling live in the backend. Windows/Linux packaging and native tray, mini-window and icon UI remain later work. Tauri forwards the same scoped `update-progress` event and installer exit callback. The experimental backend explicitly rejects the existing stable and beta updater operations before download or launch. |
+
+The GPUI shell consumes a coalesced watch stream for phase, protection, DNS activity, profile revision, saved appearance and exit requests. It awaits events through a window-owned task and applies them through the existing reducer. The connection-status label and saved theme now come from the backend. The shell has no command polling, and the native monitor parks when no session or scheduled refresh needs it. Active session checks and sampling still drive recovery, timers and budgets. Tauri's existing frontend polling remains part of the reference implementation.
+
+### Profile ownership and shutdown
+
+- GPUI loads and writes the same `profile.bin` schema, legacy rule migrations, DPAPI or Linux key/envelope format, and protected backup formats. It has a separate installed data directory named `ir.kasra.kasrang.gpui` and uses `KadooBerryGpuiData` beside a portable executable. It does not silently repoint to the Tauri store. Existing profiles can be transferred through the shared encrypted backup formats as the native import UI is migrated. Native startup registration has a distinct Windows value and Linux desktop entry.
+- An OS file lock permits one GPUI owner per profile and releases after session cleanup. Startup honors the existing auto-connect and DNS-only argument precedence, proxy recovery, and proxy watcher entry point. GPUI initialization starts after its native window opens. Windows elevation and native startup registration still require live validation on Windows.
+- Both hosts stop accepting session operations during shutdown, wake the monitor and shortcut threads, stop local control, cancel the retained leak test, stop DNS and VPN, release the Kill Switch, and clear Discord activity through its existing worker. Late monitor results cannot acquire the session after shutdown. The GPUI application drops its backend owner before its Tokio runtime.
+
+### Integration verification
+
+- The Linux backend suite passed **61 tests** with `cargo test --locked --no-default-features --lib --manifest-path windows/Cargo.toml` and `KASRANG_TEST_XRAY` pointing to the checksum-verified fixture from `scripts/core.env`. The added regressions cover legacy encrypted profile and app-rule migration, validation without unwanted notifications, native profile ownership, updater isolation, forged internal actions, protected export, and closing a live loopback core through backend shutdown. Privileged firewall/elevation validation remains pending.
+- The GPUI Linux build and all **3 tests** passed. An isolated X11 run painted the integrated status and exited cleanly on native close. A Wayland run in nested Weston attached and committed native buffers. The default Tauri package passed a Linux Cargo check with the workspace-local GTK/WebKit development sysroot. The reference GUI and installers were outside this integration run.
+- The command registration comparison matched all 45 original names and ordering. The version check passed. The GPUI and shared-backend Windows MSVC cross-target check passed, including test compilation. The GPUI target dependency graphs exclude Tauri and browser rendering at build time.
+- Pending native Windows execution, platform installers, real TUN/elevation/Tray and packaged sidecar validation, and broader parity and resource measurements. No pages or release workflows were migrated.
 
 ## Architecture and source pin
 

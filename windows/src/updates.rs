@@ -9,7 +9,6 @@ use std::{
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
-use tauri::{Manager, State};
 
 const RELEASES: &str = "https://github.com/Ensanic/KadooBerry/releases";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
@@ -228,7 +227,7 @@ pub fn check(route: Option<&Tunnel>, beta: bool) -> Result<Update, String> {
 }
 
 #[derive(Clone, Serialize)]
-struct Progress {
+pub struct Progress {
     received: u64,
     length: Option<u64>,
     rate: u64,
@@ -490,7 +489,7 @@ fn apply_delta(base: &Path, patch: &Path, target: &Path) -> std::io::Result<()> 
 }
 
 #[cfg(windows)]
-fn launch(path: &Path, app: &tauri::AppHandle, quiet: bool) -> Result<String, String> {
+fn launch(path: &Path, on_exit: &impl Fn(), quiet: bool) -> Result<String, String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
@@ -522,7 +521,7 @@ fn launch(path: &Path, app: &tauri::AppHandle, quiet: bool) -> Result<String, St
             path.display()
         ));
     }
-    app.exit(0);
+    on_exit();
     Ok("Starting setup…".into())
 }
 
@@ -582,7 +581,7 @@ fn replace_macos_app(dmg: &Path) -> Result<PathBuf, String> {
 }
 
 #[cfg(not(windows))]
-fn launch(path: &Path, app: &tauri::AppHandle, _quiet: bool) -> Result<String, String> {
+fn launch(path: &Path, on_exit: &impl Fn(), _quiet: bool) -> Result<String, String> {
     use std::os::unix::fs::PermissionsExt;
     if package().ends_with(".AppImage") {
         let installed =
@@ -598,7 +597,7 @@ fn launch(path: &Path, app: &tauri::AppHandle, _quiet: bool) -> Result<String, S
         if replace().is_ok() {
             let _ = fs::remove_file(path);
             if std::process::Command::new(&installed).spawn().is_ok() {
-                app.exit(0);
+                on_exit();
                 return Ok("Restarting KadooBerry…".into());
             }
             return Ok("Updated. Restart KadooBerry to use the new version.".into());
@@ -618,7 +617,7 @@ fn launch(path: &Path, app: &tauri::AppHandle, _quiet: bool) -> Result<String, S
             .spawn()
             .is_ok()
         {
-            app.exit(0);
+            on_exit();
             return Ok("Restarting KadooBerry…".into());
         }
         return Ok("Updated. Restart KadooBerry to use the new version.".into());
@@ -639,21 +638,22 @@ fn launch(path: &Path, app: &tauri::AppHandle, _quiet: bool) -> Result<String, S
     .into())
 }
 
-#[tauri::command]
-pub async fn install_update(
-    app: tauri::AppHandle,
-    state: State<'_, Shared>,
+pub fn install_update(
+    state: &Shared,
+    cache: PathBuf,
     version: String,
     stage_only: Option<bool>,
     quiet: Option<bool>,
+    progress: impl Fn(Progress),
+    on_exit: impl Fn(),
 ) -> Result<String, String> {
+    state.require_reference_updates()?;
     let stage = stage_only.unwrap_or(false);
     let quiet = cfg!(windows)
         && quiet.unwrap_or(false)
         && !stage
         && !version.contains('-')
         && crate::portable_dir().is_none();
-    let session = state.inner().clone();
     if stage
         && (version.contains('-')
             || crate::portable_dir().is_some()
@@ -666,57 +666,46 @@ pub async fn install_update(
     {
         return Err("Background downloads disabled.".into());
     }
-    let route = direct_route(&state)?;
-    let cache = app
-        .path()
-        .app_cache_dir()
-        .map_err(|_| "Cache unavailable.")?;
-    tauri::async_runtime::spawn_blocking(move || {
-        use tauri::Emitter;
-        static BUSY: Mutex<()> = Mutex::new(());
-        let _guard = BUSY
-            .try_lock()
-            .map_err(|_| "Download already in progress.")?;
-        let root = cache.join("updates");
-        if let Ok(entries) = fs::read_dir(root) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                if name == CURRENT
-                    || name == version
-                    || (self::version(&name).is_none() && beta_version(&name).is_none())
-                    || !entry.file_type().is_ok_and(|kind| kind.is_dir())
-                {
-                    continue;
-                }
-                let cached = entry.path().join(package());
-                if cached.symlink_metadata().is_ok_and(|m| {
-                    m.is_file()
-                        && m.modified()
-                            .ok()
-                            .and_then(|t| t.elapsed().ok())
-                            .is_some_and(|age| age > Duration::from_secs(604800))
-                }) {
-                    let _ = fs::remove_file(cached);
-                    let _ = fs::remove_dir(entry.path());
-                }
+    let route = direct_route(state)?;
+    static BUSY: Mutex<()> = Mutex::new(());
+    let _guard = BUSY
+        .try_lock()
+        .map_err(|_| "Download already in progress.")?;
+    let root = cache.join("updates");
+    if let Ok(entries) = fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name == CURRENT
+                || name == version
+                || (self::version(&name).is_none() && beta_version(&name).is_none())
+                || !entry.file_type().is_ok_and(|kind| kind.is_dir())
+            {
+                continue;
+            }
+            let cached = entry.path().join(package());
+            if cached.symlink_metadata().is_ok_and(|m| {
+                m.is_file()
+                    && m.modified()
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .is_some_and(|age| age > Duration::from_secs(604800))
+            }) {
+                let _ = fs::remove_file(cached);
+                let _ = fs::remove_dir(entry.path());
             }
         }
-        let path = download(route.as_ref(), cache, version, &|progress| {
-            let _ = app.emit_to("main", "update-progress", progress);
-        })?;
-        if stage {
-            return Ok("Ready to install".into());
+    }
+    let path = download(route.as_ref(), cache, version, &progress)?;
+    if stage {
+        return Ok("Ready to install".into());
+    }
+    {
+        let client = state.lock().map_err(|_| "Session unavailable.")?;
+        if quiet && (client.in_session() || client.holding_back() || client.resolver_id.is_some()) {
+            return Err("Disconnect before quiet installation.".into());
         }
-        if quiet {
-            let client = session.lock().map_err(|_| "Session unavailable.")?;
-            if client.in_session() || client.holding_back() || client.resolver_id.is_some() {
-                return Err("Disconnect before quiet installation.".into());
-            }
-        }
-        launch(&path, &app, quiet)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    }
+    launch(&path, &on_exit, quiet)
 }
 
 #[cfg(test)]

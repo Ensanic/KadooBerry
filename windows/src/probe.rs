@@ -1,13 +1,7 @@
 use crate::Shared;
-use tauri::State;
 
 // No free-form host, command or flag crosses the IPC boundary.
-#[tauri::command]
-pub async fn network_echo(
-    state: State<'_, Shared>,
-    ttl: u8,
-    size: u16,
-) -> Result<(bool, Option<String>), String> {
+pub fn network_echo(state: &Shared, ttl: u8, size: u16) -> Result<(bool, Option<String>), String> {
     let unavailable = "Test unavailable";
     if !(ttl == 64 || (1..=16).contains(&ttl))
         || !matches!(size, 0 | 1280 | 1360 | 1400 | 1420 | 1450 | 1492 | 1500)
@@ -28,7 +22,7 @@ pub async fn network_echo(
     #[cfg(not(windows))]
     return Err(unavailable.into());
     #[cfg(windows)]
-    tauri::async_runtime::spawn_blocking(move || -> Result<(bool, Option<String>), String> {
+    {
         use std::{net::Ipv4Addr, os::windows::process::CommandExt, process::Command};
         let root = std::env::var_os("SystemRoot").ok_or(unavailable)?;
         let mut cmd = Command::new(
@@ -58,7 +52,5 @@ pub async fn network_echo(
                 hop.map(|ip| ip.to_string())
             },
         ))
-    })
-    .await
-    .map_err(|_| unavailable)?
+    }
 }

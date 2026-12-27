@@ -16,7 +16,7 @@ impl Desktop {
         let server_id = self.profile.current()?.id.clone();
         if cfg!(target_os = "windows") && self.profile.preferences.tun && !system::admin() {
             system::elevated_start("--connect")?;
-            self.app.exit(0);
+            self.request_exit();
             return Ok(());
         }
         self.recovery = None;

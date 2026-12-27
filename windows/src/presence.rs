@@ -222,11 +222,15 @@ pub struct Presence {
 }
 
 impl Presence {
-    pub fn new() -> Self {
+    pub fn new(runtime: &tokio::runtime::Handle) -> Self {
         let (desired, rx) = watch::channel(None);
         let (tx, status) = watch::channel("Waiting for Discord");
-        tauri::async_runtime::spawn(worker(rx, tx));
+        runtime.spawn(worker(rx, tx));
         Self { desired, status }
+    }
+
+    pub(crate) fn clear(&self) {
+        self.desired.send_replace(None);
     }
 
     pub fn sync(&self, profile: &Profile, engine: &Engine) {
