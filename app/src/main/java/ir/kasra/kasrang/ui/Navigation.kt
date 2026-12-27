@@ -8,7 +8,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountTree
-import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Language
@@ -29,7 +28,6 @@ import androidx.compose.ui.unit.sp
 enum class Tab(val icon: ImageVector) {
     Home(Icons.Outlined.Home),
     Servers(Icons.Outlined.Dns),
-    Free(Icons.Outlined.Bolt),
     Split(Icons.Outlined.AccountTree),
     DNS(Icons.Outlined.Language),
     Tests(Icons.Outlined.Shield),
@@ -40,7 +38,7 @@ enum class Tab(val icon: ImageVector) {
 @Composable
 fun BottomNav(selected: Tab, onSelect: (Tab) -> Unit) {
     val p = LocalPalette.current
-    val tabs = if (LocalAppearance.current.simple) listOf(Tab.Home, Tab.Servers, Tab.Free, Tab.Settings) else Tab.entries
+    val tabs = if (LocalAppearance.current.simple) listOf(Tab.Home, Tab.Servers, Tab.Tests, Tab.Settings) else Tab.entries
     Column(Modifier.fillMaxWidth().background(p.card)) {
         Hairline()
         Row(Modifier.fillMaxWidth().heightIn(min = 70.dp).padding(horizontal = 4.dp).selectableGroup(),

@@ -118,7 +118,7 @@ function info(name, detail) {
 }
 let model, draft, catalog = [], runningApps = [], page = "home", locked = false, toastTimer;
 const delays = new Map(), pending = new Set();
-const titles = {home:"Home",servers:"Servers",free:"Free",split:"Split tunneling",resolver:"DNS",tests:"Tests",settings:"Settings",log:"Activity"};
+const titles = {home:"Home",servers:"Servers",split:"Split tunneling",resolver:"DNS",tests:"Tests",settings:"Settings",log:"Activity"};
 const osDark = matchMedia("(prefers-color-scheme: dark)");
 const isLive = () => model.status.phase === "Connected";
 const current = () => model.servers.find(s => s.id === model.selected);
@@ -286,7 +286,7 @@ function render() {
     $("save-port").textContent = isLive() ? "Save and reconnect" : "Save";
   }
   if (page === "servers") listServers();
-  if (page === "free" && window.renderFreePage) window.renderFreePage();
+  if (page === "servers" && $("free") && !$("free").hidden && window.renderFreePage) window.renderFreePage();
   if (page === "log") activityView();
   if (page === "split") renderSplit();
   if (page === "resolver") renderDns();

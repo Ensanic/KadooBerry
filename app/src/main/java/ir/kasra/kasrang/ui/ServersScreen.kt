@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material3.*
@@ -238,36 +239,53 @@ fun ServersScreen(
     val selectedId = state.settings.selectedServerId ?: servers.firstOrNull()?.id
     var actions by remember { mutableStateOf(false) }
     var chainOpen by remember { mutableStateOf(false) }
-    if (chainOpen) ChainDialog(state,onSwitch) { chainOpen=false }
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 18.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item {
-            ScreenTitle(t("servers"), if (session.active) session.phase.title else null) {
-                Box {
-                    ToolbarButton(Icons.Rounded.MoreVert, "More actions") { actions = true }
-                    DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
-                        if (!state.settings.ultraLowUsage && !session.active && visible.isNotEmpty())
-                            DropdownMenuItem(text = { Text("Connect to first reply") },
-                                onClick = { actions = false; testAll(quick = true) })
-                        DropdownMenuItem(text = { Text("Chain Tunnel") }, onClick = { actions = false; chainOpen = true })
-                        DropdownMenuItem(text = { Text("Clean up failed servers") },
-                            trailingIcon = if (autoClean) ({ Icon(Icons.Rounded.Check, Language.tr("On"), tint = p.accent) }) else null,
-                            onClick = {
-                                actions = false
-                                if (!autoClean) confirmCleanup = true else {
-                                    failures.clear()
-                                    autoClean = false
-                                    cleanup.edit().putBoolean("enabled", false).apply()
-                                }
-                            })
-                    }
+    var sealOpen by remember { mutableStateOf(false) }
+    var freeTab by rememberSaveable { mutableStateOf(false) }
+    if (chainOpen) ChainDialog(state, onSwitch) { chainOpen = false }
+    if (sealOpen) SealDialog(onDismiss = { sealOpen = false }, onMessage = onMessage)
+    Column(Modifier.fillMaxSize()) {
+        Spacer(Modifier.height(18.dp))
+        ScreenTitle(t("servers"), if (session.active) session.phase.title else null) {
+            ToolbarButton(Icons.Rounded.Lock, "Protected link (kadooberry://)") { sealOpen = true }
+            Box {
+                ToolbarButton(Icons.Rounded.MoreVert, "More actions") { actions = true }
+                DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
+                    if (!freeTab && !state.settings.ultraLowUsage && !session.active && visible.isNotEmpty())
+                        DropdownMenuItem(text = { Text("Connect to first reply") },
+                            onClick = { actions = false; testAll(quick = true) })
+                    DropdownMenuItem(text = { Text("Chain Tunnel") }, onClick = { actions = false; chainOpen = true })
+                    DropdownMenuItem(text = { Text("Protected link (kadooberry://)") }, onClick = { actions = false; sealOpen = true })
+                    DropdownMenuItem(text = { Text("Clean up failed servers") },
+                        trailingIcon = if (autoClean) ({ Icon(Icons.Rounded.Check, Language.tr("On"), tint = p.accent) }) else null,
+                        onClick = {
+                            actions = false
+                            if (!autoClean) confirmCleanup = true else {
+                                failures.clear()
+                                autoClean = false
+                                cleanup.edit().putBoolean("enabled", false).apply()
+                            }
+                        })
                 }
-                ToolbarButton(Icons.Rounded.Add, "Import servers", onClick = onImportClick)
+            }
+            ToolbarButton(Icons.Rounded.Add, "Import servers", onClick = onImportClick)
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.padding(horizontal = 16.dp)) {
+            SegmentedControl(listOf(Language.tr("My servers"), Language.tr("Free")), if (freeTab) 1 else 0) {
+                freeTab = it == 1
             }
         }
+        if (freeTab) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                FreeScreen(state, onSwitch, onMessage)
+            }
+            return@Column
+        }
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
         if (servers.isNotEmpty() || groups.isNotEmpty()) {
             item { SearchField(query, { query = it }, t("search_servers")) }
             item {
@@ -395,6 +413,7 @@ fun ServersScreen(
                     }
                 },
             )
+        }
         }
     }
 }

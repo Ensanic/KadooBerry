@@ -245,6 +245,22 @@
 
   const sealOpen = $("seal-open");
   if (sealOpen) sealOpen.onclick = () => { $("server-menu").open = false; openSealTool(); };
+  const sealBtn = $("seal-btn");
+  if (sealBtn) sealBtn.onclick = openSealTool;
+
+  function setServerView(view) {
+    const isFree = view === "free";
+    if ($("servers-mine")) $("servers-mine").hidden = isFree;
+    if ($("free")) $("free").hidden = !isFree;
+    document.querySelectorAll("[data-server-view]").forEach(b => {
+      b.setAttribute("aria-pressed", String(b.dataset.serverView === view));
+    });
+    if (isFree) window.renderFreePage();
+    if (window.syncThumbs) syncThumbs();
+  }
+  document.querySelectorAll("[data-server-view]").forEach(b => {
+    b.onclick = () => setServerView(b.dataset.serverView);
+  });
 
   initFreeSources();
 })();

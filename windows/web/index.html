@@ -43,7 +43,6 @@
     <nav aria-label="Main">
       <button data-go="home" title="Home"><i data-icon="home"></i><span>Home</span></button>
       <button data-go="servers" title="Servers"><i data-icon="servers"></i><span>Servers</span></button>
-      <button data-go="free" title="Free"><i data-icon="bolt"></i><span>Free</span></button>
       <button data-go="split" title="Split tunneling"><i data-icon="route"></i><span>Split tunneling</span></button>
       <button data-go="resolver" title="DNS"><i data-icon="globe"></i><span>DNS</span></button>
       <button data-go="tests" title="Tests"><i data-icon="shield"></i><span>Tests</span></button>
@@ -146,55 +145,61 @@
       </section>
 
       <section id="servers" hidden>
-        <div class="tools">
-          <label class="search"><i data-icon="search"></i><input type="search" id="server-search" placeholder="Search servers" aria-label="Search servers"></label>
-          <button class="secondary" id="test-all"><i data-icon="signal"></i>Test all</button>
-          <button class="primary" id="fastest"><i data-icon="bolt"></i>Find fastest</button>
-          <details class="menu" id="server-menu">
-            <summary class="secondary" title="More actions" aria-label="More actions"><i data-icon="more"></i></summary>
-            <div>
-              <button id="first-reply"><i data-icon="play"></i>Connect to first reply</button>
-              <button id="chain-open"><i data-icon="route"></i>Chain Tunnel</button>
-              <button id="seal-open"><i data-icon="shield"></i>Protected link (kadooberry://)</button>
-              <button id="cleanup" aria-pressed="false"><i data-icon="trash"></i>Clean up failed servers</button>
-            </div>
+        <div class="segments tabs">
+          <button type="button" data-server-view="mine" aria-pressed="true"><i data-icon="servers"></i>My servers</button>
+          <button type="button" data-server-view="free" aria-pressed="false"><i data-icon="bolt"></i>Free</button>
+        </div>
+        <div id="servers-mine">
+          <div class="tools">
+            <label class="search"><i data-icon="search"></i><input type="search" id="server-search" placeholder="Search servers" aria-label="Search servers"></label>
+            <button class="secondary" id="test-all"><i data-icon="signal"></i>Test all</button>
+            <button class="primary" id="fastest"><i data-icon="bolt"></i>Find fastest</button>
+            <button class="secondary" id="seal-btn" title="Protected link (kadooberry://)" aria-label="Protected link (kadooberry://)"><i data-icon="shield"></i>kadooberry://</button>
+            <details class="menu" id="server-menu">
+              <summary class="secondary" title="More actions" aria-label="More actions"><i data-icon="more"></i></summary>
+              <div>
+                <button id="first-reply"><i data-icon="play"></i>Connect to first reply</button>
+                <button id="chain-open"><i data-icon="route"></i>Chain Tunnel</button>
+                <button id="seal-open"><i data-icon="shield"></i>Protected link (kadooberry://)</button>
+                <button id="cleanup" aria-pressed="false"><i data-icon="trash"></i>Clean up failed servers</button>
+              </div>
+            </details>
+          </div>
+          <div class="tools filters">
+            <button class="secondary" id="favorites"><i data-icon="star"></i>Favorites</button>
+            <button class="secondary" id="sort-ping" aria-pressed="false"><i data-icon="signal"></i>Sort by ping</button>
+            <select id="group-filter" aria-label="Server group"></select>
+            <select id="country-filter" aria-label="Country"></select>
+            <select id="protocol-filter" aria-label="Protocol"></select>
+            <select id="tag-filter" aria-label="All tags" hidden></select>
+            <button class="secondary" id="stream-country" hidden><i data-icon="play"></i>Stream in country</button>
+            <button class="bare" id="feed-history" title="Subscription history" aria-label="Subscription history" hidden><i data-icon="clock"></i></button>
+            <button class="bare" id="refresh-feed" title="Refresh subscription" aria-label="Refresh subscription" hidden><i data-icon="refresh"></i></button>
+            <button class="bare remove" id="remove-feed" title="Delete subscription" aria-label="Delete subscription" hidden><i data-icon="trash"></i></button>
+          </div>
+          <div id="batch-progress" class="tools" hidden>
+            <progress id="batch-bar" aria-label="Testing servers"></progress>
+            <span id="batch-count"></span>
+            <button id="cancel-batch" class="secondary">Stop</button>
+          </div>
+          <div id="feeds" class="feeds" hidden></div>
+          <p id="server-count" class="note"></p>
+          <div id="server-list" class="list"></div>
+        </div>
+        <div id="free" hidden>
+          <div class="tools">
+            <button class="primary" id="free-scan"><i data-icon="bolt"></i>Find servers</button>
+            <button class="plain" id="free-clear-dead"><i data-icon="trash"></i>Clear dead list</button>
+            <span class="grow"></span>
+            <span class="pill" id="free-dead-count">Blocked dead hosts: 0</span>
+          </div>
+          <p id="free-status" class="note">Low-bandwidth scan: failed hosts are saved locally and skipped on future scans.</p>
+          <details class="manual-app">
+            <summary>Free config sources</summary>
+            <textarea id="free-sources" class="wide" rows="4" dir="ltr" spellcheck="false" placeholder="One HTTPS source URL per line"></textarea>
           </details>
+          <div id="free-list" class="list"></div>
         </div>
-        <div class="tools filters">
-          <button class="secondary" id="favorites"><i data-icon="star"></i>Favorites</button>
-          <button class="secondary" id="sort-ping" aria-pressed="false"><i data-icon="signal"></i>Sort by ping</button>
-          <select id="group-filter" aria-label="Server group"></select>
-          <select id="country-filter" aria-label="Country"></select>
-          <select id="protocol-filter" aria-label="Protocol"></select>
-          <select id="tag-filter" aria-label="All tags" hidden></select>
-          <button class="secondary" id="stream-country" hidden><i data-icon="play"></i>Stream in country</button>
-          <button class="bare" id="feed-history" title="Subscription history" aria-label="Subscription history" hidden><i data-icon="clock"></i></button>
-          <button class="bare" id="refresh-feed" title="Refresh subscription" aria-label="Refresh subscription" hidden><i data-icon="refresh"></i></button>
-          <button class="bare remove" id="remove-feed" title="Delete subscription" aria-label="Delete subscription" hidden><i data-icon="trash"></i></button>
-        </div>
-        <div id="batch-progress" class="tools" hidden>
-          <progress id="batch-bar" aria-label="Testing servers"></progress>
-          <span id="batch-count"></span>
-          <button id="cancel-batch" class="secondary">Stop</button>
-        </div>
-        <div id="feeds" class="feeds" hidden></div>
-        <p id="server-count" class="note"></p>
-        <div id="server-list" class="list"></div>
-      </section>
-
-      <section id="free" hidden>
-        <div class="tools">
-          <button class="primary" id="free-scan"><i data-icon="bolt"></i>Find servers</button>
-          <button class="plain" id="free-clear-dead"><i data-icon="trash"></i>Clear dead list</button>
-          <span class="grow"></span>
-          <span class="pill" id="free-dead-count">Blocked dead hosts: 0</span>
-        </div>
-        <p id="free-status" class="note">Low-bandwidth scan: failed hosts are saved locally and skipped on future scans.</p>
-        <details class="manual-app">
-          <summary>Free config sources</summary>
-          <textarea id="free-sources" class="wide" rows="4" dir="ltr" spellcheck="false" placeholder="One HTTPS source URL per line"></textarea>
-        </details>
-        <div id="free-list" class="list"></div>
       </section>
 
       <section id="split" hidden>
