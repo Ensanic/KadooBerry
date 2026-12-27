@@ -1,7 +1,7 @@
 [Setup]
 AppId=ir.kasra.kasrang
 AppName=KadooBerry
-AppVersion=2.5.3
+AppVersion=2.6.0-beta.1
 AppPublisher=ENSANIC
 DefaultDirName={autopf}\KadooBerry
 DisableProgramGroupPage=yes
