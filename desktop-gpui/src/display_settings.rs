@@ -11,7 +11,7 @@ pub struct DisplaySettings {
     current: AppearancePreferences,
     p: Palette,
     l: Locale,
-    focus: [FocusHandle; 16],
+    focus: [FocusHandle; 18],
     hue: Entity<TextInput>,
     error: Option<&'static str>,
 }
@@ -25,7 +25,7 @@ impl DisplaySettings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let focus: [FocusHandle; 16] = std::array::from_fn(|_| cx.focus_handle());
+        let focus: [FocusHandle; 18] = std::array::from_fn(|_| cx.focus_handle());
         let hue =
             cx.new(|cx| TextInput::new(l.text("Custom"), current.hue.to_string().into(), p, cx));
         focus[0].focus(window, cx);
@@ -242,6 +242,41 @@ impl Render for DisplaySettings {
                 });
             },
         );
+        let mini_switches: [(&str, bool, fn(&mut AppearancePreferences)); 3] = [
+            ("Show traffic first", self.current.mini_traffic_first, |p| {
+                p.mini_traffic_first = !p.mini_traffic_first
+            }),
+            ("Hide route map", self.current.mini_hide_map, |p| {
+                p.mini_hide_map = !p.mini_hide_map
+            }),
+            ("Hide server name", self.current.mini_hide_name, |p| {
+                p.mini_hide_name = !p.mini_hide_name
+            }),
+        ];
+        focus.pop(); // The reset action is below the floating dashboard switches.
+        let mut mini = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(l.text("Floating dashboard"));
+        for (i, (name, checked, flip)) in mini_switches.into_iter().enumerate() {
+            let handle = self.focus[15 + i].clone();
+            focus.push(handle.clone());
+            let target = cx.weak_entity();
+            let control = design::activate(
+                design::toggle(p, l, checked, &handle),
+                false,
+                move |_, cx| {
+                    let _ = target.update(cx, |view, cx| {
+                        let mut appearance = view.current;
+                        flip(&mut appearance);
+                        cx.emit(Event::Update(appearance));
+                    });
+                },
+            );
+            mini = mini.child(l.row().justify_between().child(l.text(name)).child(control));
+        }
+        focus.push(self.focus[14].clone());
         body = body
             .child(l.text("Text size"))
             .child(scales)
@@ -253,6 +288,7 @@ impl Render for DisplaySettings {
                     .child(l.text("Simple mode"))
                     .child(simple),
             )
+            .child(mini)
             .child(self.button(
                 14,
                 "display-reset",

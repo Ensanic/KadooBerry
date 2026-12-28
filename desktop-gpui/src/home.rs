@@ -15,7 +15,7 @@ use serde_json::Value;
 use crate::design::{self, Button, Locale, Palette, input::TextInput};
 use crate::home_layout::{self, Card, Editor, EditorEvent, Layout};
 use crate::profiles::{ProfileEvent, Profiles};
-use crate::route_map::{MapRoute, RouteMap};
+use crate::route_map::{self, MapRoute, ProjectionChanged, RouteMap};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Phase {
@@ -214,6 +214,7 @@ struct ImportForm {
 }
 
 pub enum HomeEvent {
+    Mini,
     Empty,
     Servers,
     Leak,
@@ -228,6 +229,9 @@ pub struct Home {
     palette: Palette,
     profile: Option<Profile>,
     map: Option<Entity<RouteMap>>,
+    map_events: Option<Subscription>,
+    globe: bool,
+    projection_saving: bool,
     origin: Option<String>,
     profiles: Option<Entity<Profiles>>,
     layout: Layout,
@@ -246,7 +250,7 @@ pub struct Home {
     refresh_pending: bool,
     error: Option<String>,
     dialog: Option<Dialog>,
-    focus: [FocusHandle; 39],
+    focus: [FocusHandle; 40],
     restore_focus: Option<usize>,
     sampled_at: Instant,
     latency: Option<(String, u64)>,
@@ -281,6 +285,9 @@ impl Home {
             private,
             profile: None,
             map: None,
+            map_events: None,
+            globe: false,
+            projection_saving: false,
             origin: None,
             profiles: None,
             layout: Layout::default(),
@@ -321,11 +328,24 @@ impl Home {
             }),
         };
         cx.spawn(async move |view, cx| {
-            let result = client_for_layout.run(home_layout::load).await;
+            let result = client_for_layout
+                .run(|client| {
+                    Ok((
+                        home_layout::load(client),
+                        route_map::load_projection(client),
+                    ))
+                })
+                .await;
             let _ = view.update(cx, |view, cx| {
                 view.layout_loaded = true;
                 match result {
-                    Ok(layout) => view.layout = layout,
+                    Ok((layout, globe)) => {
+                        view.globe = globe;
+                        match layout {
+                            Ok(layout) => view.layout = layout,
+                            Err(error) => view.error = Some(error),
+                        }
+                    }
                     Err(error) => view.error = Some(error),
                 }
                 view.schedule(cx);
@@ -334,6 +354,31 @@ impl Home {
         })
         .detach();
         view
+    }
+
+    fn save_projection(&mut self, cx: &mut Context<Self>) {
+        if self.projection_saving {
+            return;
+        }
+        self.projection_saving = true;
+        let globe = self.globe;
+        let client = self.client.clone();
+        cx.spawn(async move |view, cx| {
+            let result = client
+                .run(move |client| route_map::save_projection(client, globe))
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.projection_saving = false;
+                if let Err(error) = result {
+                    view.error = Some(error);
+                    cx.notify();
+                }
+                if globe != view.globe {
+                    view.save_projection(cx);
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn appearance(&mut self, palette: Palette, locale: Locale, cx: &mut Context<Self>) {
@@ -369,6 +414,7 @@ impl Home {
             self.address = None;
             self.origin = None;
             self.map = None;
+            self.map_events = None;
             self.profiles = None;
             self.profile_subscription = None;
             self.finish_layout(cx);
@@ -634,6 +680,7 @@ impl Home {
             paused: phase == Phase::Paused,
             failed: phase == Phase::Failed || profile.status["blocked"] == true,
             reconnecting: phase == Phase::Reconnecting,
+            motion: !profile.preferences.ultra_low_usage,
         };
         map.update(cx, |view, cx| view.update_route(route, cx));
     }
@@ -929,7 +976,7 @@ impl Home {
         cx: &Context<Self>,
         action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Stateful<Div> {
-        const IDS: [&str; 39] = [
+        const IDS: [&str; 40] = [
             "power",
             "alternate",
             "mode-tun",
@@ -969,6 +1016,7 @@ impl Home {
             "home-tools-import",
             "home-tools-activity",
             "home-open-budget",
+            "home-mini",
         ];
         let mut element = design::button(
             IDS[i],
@@ -1390,8 +1438,16 @@ impl Render for Home {
             .gap(px(15.));
         let modal_open = self.dialog.is_some();
         let layout = self.effective_layout();
-        if !self.private && layout.map && self.map.is_none() {
-            self.map = Some(cx.new(|cx| RouteMap::new(l, p, cx)));
+        if !self.private && self.layout_loaded && layout.map && self.map.is_none() {
+            let map = cx.new(|cx| RouteMap::new(l, p, self.globe, window, cx));
+            self.map_events = Some(cx.subscribe(
+                &map,
+                |home, _, changed: &ProjectionChanged, cx| {
+                    home.globe = changed.0;
+                    home.save_projection(cx);
+                },
+            ));
+            self.map = Some(map);
             self.update_map(cx);
         }
         let Some(profile) = self.profile.as_ref() else {
@@ -1454,6 +1510,24 @@ impl Render for Home {
                                     cx,
                                     Home::customize,
                                 ))
+                                .child(
+                                    self.button(
+                                        39,
+                                        "",
+                                        Some("mini"),
+                                        Button::Plain,
+                                        false,
+                                        false,
+                                        cx,
+                                        |_, _, cx| cx.emit(HomeEvent::Mini),
+                                    )
+                                    .tooltip(move |_, cx| {
+                                        cx.new(|_| {
+                                            design::Tooltip(l.text("Floating dashboard"), p, l)
+                                        })
+                                        .into()
+                                    }),
+                                )
                                 .when(!p.simple, |tools| {
                                     tools.child(self.button(
                                         27,

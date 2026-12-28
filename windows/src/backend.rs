@@ -34,6 +34,19 @@ pub struct Snapshot {
     pub exit_requested: bool,
 }
 
+#[derive(Default, Debug, Clone, PartialEq, Eq)]
+pub struct NativeTrayState {
+    pub close_to_tray: bool,
+    pub servers: Vec<(String, String)>,
+}
+
+pub enum NativeTrayAction {
+    Connect,
+    Pause,
+    Disconnect,
+    Select(String),
+}
+
 pub(crate) enum Host {
     Native,
     #[cfg(feature = "tauri-host")]
@@ -122,6 +135,68 @@ impl Client {
         if let Some(thread) = self.shared.hotkeys.get() {
             thread.unpark();
         }
+    }
+
+    pub fn native_tray_state(&self) -> Result<NativeTrayState, String> {
+        let desktop = self.lock()?;
+        if !desktop.host.is_native() {
+            return Err("The native tray is unavailable in the reference host.".into());
+        }
+        let profile = &desktop.profile;
+        let mut state = NativeTrayState {
+            close_to_tray: profile.preferences.tray,
+            ..Default::default()
+        };
+        if profile.preferences.tray_servers && !system::private_session() {
+            state.servers = [true, false]
+                .into_iter()
+                .flat_map(|favorite| {
+                    profile
+                        .servers
+                        .iter()
+                        .filter(move |server| server.favorite == favorite)
+                })
+                .take(12)
+                .map(|server| {
+                    (
+                        server.id.clone(),
+                        server
+                            .name
+                            .chars()
+                            .filter(|ch| !ch.is_control())
+                            .take(56)
+                            .collect(),
+                    )
+                })
+                .collect();
+        }
+        Ok(state)
+    }
+
+    pub fn apply_native_tray(&self, action: NativeTrayAction) -> Result<(), String> {
+        let mut desktop = self.lock()?;
+        if !desktop.host.is_native() {
+            return Err("The native tray is unavailable in the reference host.".into());
+        }
+        let request = match action {
+            NativeTrayAction::Connect if desktop.engine.running() => return Ok(()),
+            NativeTrayAction::Connect => crate::Request::Connect,
+            NativeTrayAction::Pause => crate::Request::Pause,
+            NativeTrayAction::Disconnect => crate::Request::Disconnect,
+            NativeTrayAction::Select(_)
+                if system::private_session() || !desktop.profile.preferences.tray_servers =>
+            {
+                return Ok(())
+            }
+            NativeTrayAction::Select(id) => crate::Request::Select { id },
+        };
+        let result = desktop.execute(request).map(|_| ());
+        if let Err(error) = &result {
+            desktop.engine.report(logs::Level::Error, error.clone());
+        }
+        drop(desktop);
+        self.wake();
+        result
     }
 
     /// Recheck the phase while holding the same session lock as interactive requests.

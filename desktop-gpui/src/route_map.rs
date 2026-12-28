@@ -1,10 +1,30 @@
 //! Native flat route map and interactive globe using the existing offline atlas.
-use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
 
 use gpui::{prelude::*, *};
 use serde::Deserialize;
 
 use crate::design::{self, Button, Locale, Palette};
+
+fn bundled_atlas() -> Result<Arc<Atlas>, String> {
+    static ATLAS: OnceLock<Result<Arc<Atlas>, String>> = OnceLock::new();
+    ATLAS
+        .get_or_init(|| {
+            serde_json::from_str(include_str!("../../windows/web/atlas.json"))
+                .map(|mut atlas: Atlas| {
+                    atlas.index_bounds();
+                    Arc::new(atlas)
+                })
+                .map_err(|error| error.to_string())
+        })
+        .clone()
+}
 
 type Coordinate = [f32; 2];
 type SpherePoint = [f32; 3];
@@ -16,6 +36,76 @@ struct Atlas {
     // The reference rotates four opacities in asset order.
     #[serde(deserialize_with = "ordered_borders")]
     borders: Vec<(String, Vec<Vec<Coordinate>>)>,
+    #[serde(skip)]
+    bounds: Vec<[f32; 4]>,
+}
+
+impl Atlas {
+    fn index_bounds(&mut self) {
+        self.bounds = self
+            .borders
+            .iter()
+            .map(|(_, rings)| {
+                rings.iter().flatten().fold(
+                    [
+                        f32::INFINITY,
+                        f32::INFINITY,
+                        f32::NEG_INFINITY,
+                        f32::NEG_INFINITY,
+                    ],
+                    |mut bounds, &[x, y]| {
+                        bounds[0] = bounds[0].min(x);
+                        bounds[1] = bounds[1].min(y);
+                        bounds[2] = bounds[2].max(x);
+                        bounds[3] = bounds[3].max(y);
+                        bounds
+                    },
+                )
+            })
+            .collect();
+    }
+
+    fn country_at(&self, point: Coordinate) -> Option<usize> {
+        let [x, y] = point;
+        self.borders.iter().zip(&self.bounds).position(
+            |((code, rings), &[min_x, min_y, max_x, max_y])| {
+                code.len() == 2
+                    && (min_x..=max_x).contains(&x)
+                    && (min_y..=max_y).contains(&y)
+                    && rings
+                        .iter()
+                        .fold(false, |inside, ring| inside ^ ring_contains(ring, point))
+            },
+        )
+    }
+}
+
+fn ring_contains(ring: &[Coordinate], [x, y]: Coordinate) -> bool {
+    ring.iter()
+        .zip(ring.iter().cycle().skip(1))
+        .fold(false, |inside, (&[ax, ay], &[bx, by])| {
+            if (ay > y) != (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax {
+                !inside
+            } else {
+                inside
+            }
+        })
+}
+
+pub fn load_projection(client: &kadooberry::Client) -> bool {
+    client
+        .native_ui_directory()
+        .ok()
+        .and_then(|path| std::fs::read(path.join("ui-map-projection")).ok())
+        .is_some_and(|content| content == b"3d")
+}
+
+pub fn save_projection(client: &kadooberry::Client, globe: bool) -> Result<(), String> {
+    crate::settings_guard::save_file(
+        &client.native_ui_directory()?,
+        "ui-map-projection",
+        if globe { b"3d" } else { b"2d" },
+    )
 }
 
 fn ordered_borders<'de, D>(decoder: D) -> Result<Vec<(String, Vec<Vec<Coordinate>>)>, D::Error>
@@ -50,6 +140,7 @@ pub struct MapRoute {
     pub paused: bool,
     pub failed: bool,
     pub reconnecting: bool,
+    pub motion: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -57,6 +148,9 @@ enum View {
     Flat { detail: bool },
     Globe { yaw: f32, tilt: f32 },
 }
+
+pub struct ProjectionChanged(pub bool);
+impl EventEmitter<ProjectionChanged> for RouteMap {}
 
 pub struct RouteMap {
     atlas: Option<Arc<Atlas>>,
@@ -67,8 +161,10 @@ pub struct RouteMap {
     projection: FocusHandle,
     canvas_focus: FocusHandle,
     drag: Option<(Point<Pixels>, f32, f32)>,
+    hovered_country: Option<usize>,
     cache: Rc<RefCell<Option<(PaintKey, Geometry)>>>,
     _loading: Task<()>,
+    _activation: Subscription,
 }
 
 #[derive(PartialEq)]
@@ -85,18 +181,27 @@ struct PaintKey {
 struct Geometry {
     paths: Vec<(Path, Hsla)>,
     pins: Vec<(Point<Pixels>, Pixels, Hsla)>,
+    flat: Option<(Point<Pixels>, Coordinate, f32)>,
+    animated_arc: Option<[Point<Pixels>; 3]>,
+    animated_exit: Option<Point<Pixels>>,
 }
 
 impl RouteMap {
-    pub fn new(l: Locale, p: Palette, cx: &mut Context<Self>) -> Self {
-        let atlas = cx.background_executor().spawn(async {
-            serde_json::from_str::<Atlas>(include_str!("../../windows/web/atlas.json"))
-                .map(Arc::new)
-        });
+    pub fn new(
+        l: Locale,
+        p: Palette,
+        globe: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let atlas = cx.background_executor().spawn(async { bundled_atlas() });
         let loading = cx.spawn(async move |view, cx| match atlas.await {
             Ok(atlas) => {
                 let _ = view.update(cx, |view, cx| {
                     view.atlas = Some(atlas);
+                    if matches!(view.view, View::Globe { .. }) {
+                        view.view = view.centered_globe(&view.route);
+                    }
                     cx.notify();
                 });
             }
@@ -105,14 +210,23 @@ impl RouteMap {
         Self {
             atlas: None,
             route: MapRoute::default(),
-            view: View::Flat { detail: false },
+            view: if globe {
+                View::Globe {
+                    yaw: 15.,
+                    tilt: 24.,
+                }
+            } else {
+                View::Flat { detail: false }
+            },
             palette: p,
             locale: l,
             projection: cx.focus_handle(),
             canvas_focus: cx.focus_handle(),
             drag: None,
+            hovered_country: None,
             cache: Rc::new(RefCell::new(None)),
             _loading: loading,
+            _activation: cx.observe_window_activation(window, |_, _, cx| cx.notify()),
         }
     }
 
@@ -160,7 +274,24 @@ impl RouteMap {
             View::Globe { .. } => View::Flat { detail: false },
         };
         self.drag = None;
+        self.hovered_country = None;
+        cx.emit(ProjectionChanged(matches!(self.view, View::Globe { .. })));
         cx.notify();
+    }
+
+    fn hover_country(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let country = self.cache.borrow().as_ref().and_then(|(_, geometry)| {
+            let (origin, [x, y], scale) = geometry.flat?;
+            let delta = position - origin;
+            self.atlas.as_ref()?.country_at([
+                x + f32::from(delta.x) / scale,
+                y - f32::from(delta.y) / scale,
+            ])
+        });
+        if country != self.hovered_country {
+            self.hovered_country = country;
+            cx.notify();
+        }
     }
 
     fn marker_caption(&self, code: Option<&str>, fallback: &str) -> Div {
@@ -193,6 +324,16 @@ impl Render for RouteMap {
         let map = self.view;
         let route = self.route.clone();
         let cache = self.cache.clone();
+        let animate = route.motion
+            && route.active
+            && !route.paused
+            && !route.failed
+            && route.to.is_some()
+            && window.is_window_active()
+            && !cx.reduce_motion();
+        let period = Duration::from_millis(if route.reconnecting { 1350 } else { 3000 });
+        let progress = Rc::new(Cell::new(None));
+        let paint_progress = progress.clone();
         let paint = canvas(
             |_, _, _| (),
             move |bounds, _, window, _| {
@@ -223,6 +364,22 @@ impl Render for RouteMap {
                     for (path, color) in &geometry.paths {
                         window.paint_path(path.clone(), *color);
                     }
+                    if let Some(t) = paint_progress.get() {
+                        if let Some(exit) = geometry.animated_exit {
+                            let radius = px(6. + t * 15.);
+                            paint_disk(
+                                window,
+                                exit,
+                                radius,
+                                Hsla::from(rgb(ink)).opacity(0.45 * (1. - t)),
+                            );
+                        }
+                        if let Some([start, control, end]) = geometry.animated_arc {
+                            let a = 1. - t;
+                            let position = start * (a * a) + control * (2. * a * t) + end * (t * t);
+                            paint_disk(window, position, px(3.), rgb(p.text).into());
+                        }
+                    }
                     for (center, radius, color) in &geometry.pins {
                         let bounds = Bounds::new(
                             *center - point(*radius, *radius),
@@ -242,6 +399,20 @@ impl Render for RouteMap {
         )
         .w_full()
         .h(px(height));
+        let paint = if animate {
+            paint
+                .with_animation(
+                    "route-traffic",
+                    Animation::new(period).repeat_synced().with_max_fps(24.),
+                    move |canvas, value| {
+                        progress.set(Some(value));
+                        canvas
+                    },
+                )
+                .into_any_element()
+        } else {
+            paint.into_any_element()
+        };
         let target = cx.weak_entity();
         let button = design::activate(
             design::button(
@@ -305,6 +476,13 @@ impl Render for RouteMap {
                         tilt: (tilt + f32::from(delta.y) * 90. / height).clamp(-89., 89.),
                     };
                     cx.notify();
+                } else if !globe {
+                    view.hover_country(event.position, cx);
+                }
+            }))
+            .on_hover(cx.listener(|view, over: &bool, _, cx| {
+                if !over && view.hovered_country.take().is_some() {
+                    cx.notify();
                 }
             }))
             .on_key_down(cx.listener(move |view, event: &KeyDownEvent, _, cx| {
@@ -352,6 +530,26 @@ impl Render for RouteMap {
             .relative()
             .w_full()
             .child(picture)
+            .children(
+                self.hovered_country
+                    .and_then(|i| self.atlas.as_ref()?.borders.get(i))
+                    .and_then(|(code, _)| crate::servers::country_name(code))
+                    .map(|name| {
+                        div()
+                            .absolute()
+                            .bottom(px(5.))
+                            .left(px(5.))
+                            .bg(rgb(p.surface))
+                            .text_color(rgb(p.text))
+                            .border_1()
+                            .border_color(rgb(p.line))
+                            .rounded(px(design::CONTROL))
+                            .px(px(7.))
+                            .py(px(3.))
+                            .text_size(px(12.))
+                            .child(l.text(name))
+                    }),
+            )
             .child(
                 div()
                     .absolute()
@@ -422,6 +620,13 @@ impl Geometry {
             }
         }
         let scale = (width / 366.).min(height / 150.) * zoom;
+        if scale > 0. {
+            geometry.flat = Some((
+                key.area.origin + point(px(width / 2.), px(height / 2.)),
+                center,
+                scale,
+            ));
+        }
         let project = |[lon, lat]: Coordinate| {
             key.area.origin
                 + point(
@@ -576,9 +781,12 @@ impl Geometry {
                 path = path.dash_array(&[px(6.), px(5.)]);
             }
             path.move_to(a);
-            path.curve_to(b, a + delta * 0.5 - point(px(0.), px(lift)));
+            let control = a + delta * 0.5 - point(px(0.), px(lift));
+            path.curve_to(b, control);
+            self.animated_arc = Some([a, control, b]);
             self.path(path, rgb(key.ink));
         }
+        self.animated_exit = exit;
         for (pos, color) in [(start, key.good), (exit, key.ink)] {
             if let Some(pos) = pos {
                 self.pins.push((pos, px(5.), rgb(key.surface).into()));
@@ -586,6 +794,20 @@ impl Geometry {
             }
         }
     }
+}
+
+fn paint_disk(window: &mut Window, center: Point<Pixels>, radius: Pixels, color: Hsla) {
+    window.paint_quad(quad(
+        Bounds::new(
+            center - point(radius, radius),
+            size(radius * 2., radius * 2.),
+        ),
+        radius,
+        color,
+        px(0.),
+        transparent_black(),
+        Default::default(),
+    ));
 }
 
 fn unit([lon, lat]: Coordinate) -> SpherePoint {
@@ -630,6 +852,14 @@ fn circle(path: &mut PathBuilder, center: Point<Pixels>, radius: Pixels) {
 mod tests {
     use super::{Atlas, unit};
     #[test]
+    fn flat_hit_testing_resolves_land_but_not_ocean() {
+        let atlas = super::bundled_atlas().unwrap();
+        let paris = atlas.country_at([2.35, 48.86]).unwrap();
+        assert_eq!(atlas.borders[paris].0, "FR");
+        assert!(atlas.country_at([-145., 0.]).is_none());
+    }
+
+    #[test]
     fn offline_atlas_and_sphere_are_available() {
         let atlas: Atlas =
             serde_json::from_str(include_str!("../../windows/web/atlas.json")).unwrap();
@@ -642,5 +872,103 @@ mod tests {
             .map(|component| component * component)
             .sum();
         assert!((length_squared - 1.).abs() < 0.000_01);
+    }
+}
+
+/// Compact reference projection. Geometry is rebuilt only for a new area or endpoint.
+pub(crate) struct MiniMap {
+    atlas: Option<Arc<Atlas>>,
+    country: Option<&'static str>,
+    cache: Rc<RefCell<Option<(Bounds<Pixels>, Option<&'static str>, Geometry)>>>,
+    _loading: Task<()>,
+}
+
+impl MiniMap {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let atlas = cx.background_executor().spawn(async { bundled_atlas() });
+        let loading = cx.spawn(async move |view, cx| {
+            if let Ok(atlas) = atlas.await {
+                let _ = view.update(cx, |view, cx| {
+                    view.atlas = Some(atlas);
+                    cx.notify();
+                });
+            }
+        });
+        Self {
+            atlas: None,
+            country: None,
+            cache: Rc::new(RefCell::new(None)),
+            _loading: loading,
+        }
+    }
+
+    pub fn country(&mut self, country: Option<&'static str>, cx: &mut Context<Self>) {
+        if self.country != country {
+            self.country = country;
+            cx.notify();
+        }
+    }
+}
+
+impl Render for MiniMap {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let atlas = self.atlas.clone();
+        let country = self.country;
+        let cache = self.cache.clone();
+        div().w_full().h(px(72.)).overflow_hidden().child(
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    let Some(atlas) = &atlas else { return };
+                    let mut cache = cache.borrow_mut();
+                    if cache
+                        .as_ref()
+                        .is_none_or(|(area, code, _)| *area != bounds || *code != country)
+                    {
+                        let mut geometry = Geometry::default();
+                        let sx = f32::from(bounds.size.width) / 560.;
+                        let sy = f32::from(bounds.size.height) / 144.;
+                        let project = |[x, y]: Coordinate| {
+                            bounds.origin + point(px((280. + x) * sx), px((85. - y) * sy))
+                        };
+                        let mut dots = PathBuilder::fill();
+                        for coord in &atlas.dots {
+                            let p = project(*coord);
+                            dots.move_to(p);
+                            dots.line_to(p + point(px(1.5 * sx), px(0.)));
+                            dots.line_to(p + point(px(1.5 * sx), px(1.5 * sy)));
+                            dots.line_to(p + point(px(0.), px(1.5 * sy)));
+                            dots.close();
+                        }
+                        geometry.path(dots, rgb(0x9477bd));
+                        let mut outlines = PathBuilder::stroke(px(0.45));
+                        for (_, rings) in &atlas.borders {
+                            for ring in rings {
+                                if let Some((first, rest)) = ring.split_first() {
+                                    outlines.move_to(project(*first));
+                                    for coord in rest {
+                                        outlines.line_to(project(*coord));
+                                    }
+                                    outlines.close();
+                                }
+                            }
+                        }
+                        geometry.path(outlines, rgb(0x17171f));
+                        if let Some(marker) = country.and_then(|code| atlas.markers.get(code)) {
+                            let mut pin = PathBuilder::fill();
+                            circle(&mut pin, project(*marker), px(3.));
+                            geometry.path(pin, rgb(0xe5d8ff));
+                        }
+                        *cache = Some((bounds, country, geometry));
+                    }
+                    if let Some((_, _, geometry)) = cache.as_ref() {
+                        for (path, color) in &geometry.paths {
+                            window.paint_path(path.clone(), *color);
+                        }
+                    }
+                },
+            )
+            .size_full(),
+        )
     }
 }

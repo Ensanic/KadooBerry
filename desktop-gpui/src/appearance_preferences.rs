@@ -23,6 +23,9 @@ pub struct AppearancePreferences {
     pub simple: bool,
     pub contrast: bool,
     pub reduce_motion: bool,
+    pub mini_traffic_first: bool,
+    pub mini_hide_map: bool,
+    pub mini_hide_name: bool,
 }
 impl Default for AppearancePreferences {
     fn default() -> Self {
@@ -34,6 +37,9 @@ impl Default for AppearancePreferences {
             simple: false,
             contrast: false,
             reduce_motion: false,
+            mini_traffic_first: false,
+            mini_hide_map: false,
+            mini_hide_name: false,
         }
     }
 }

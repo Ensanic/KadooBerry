@@ -20,6 +20,8 @@ mod home;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod home_layout;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+mod mini;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod profiles;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod protected_links;
@@ -43,6 +45,8 @@ mod split;
 mod state;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod support;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod tray;
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn main() -> std::process::ExitCode {

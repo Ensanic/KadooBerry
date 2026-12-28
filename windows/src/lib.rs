@@ -28,7 +28,7 @@ pub mod tauri_host;
 #[cfg(feature = "tauri-host")]
 mod tauri_system;
 use backend::Host;
-pub use backend::{Backend, Client, Snapshot, ThemePreference};
+pub use backend::{Backend, Client, NativeTrayAction, NativeTrayState, Snapshot, ThemePreference};
 pub use dns::DnsServer;
 pub use leak::Report as LeakReport;
 pub use presence::Settings as DiscordSettings;

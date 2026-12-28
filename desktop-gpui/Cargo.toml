@@ -14,6 +14,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 futures = "0.3"
+raw-window-handle = "0.6"
+png = "0.18"
 base64 = "0.22"
 url = "2"
 getrandom = "0.2"
@@ -25,8 +27,11 @@ unicode-segmentation = "1"
 gpui = { git = "https://github.com/zed-industries/gpui.git", rev = "dae5f99965b8da7f845223060411f6ad9058de72", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+x11rb = "0.13"
+ksni = { version = "=0.3.6", default-features = false, features = ["async-io"] }
 gpui_platform = { git = "https://github.com/zed-industries/gpui.git", rev = "dae5f99965b8da7f845223060411f6ad9058de72", default-features = false, features = ["wayland", "x11"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Globalization"] }
+tray-icon = { version = "=0.27.0", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_Globalization", "Win32_UI_WindowsAndMessaging"] }
 gpui_platform = { git = "https://github.com/zed-industries/gpui.git", rev = "dae5f99965b8da7f845223060411f6ad9058de72", default-features = false }

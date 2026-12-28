@@ -45,6 +45,8 @@ macro_rules! switch {
 const START: &[Switch] = &[
     switch!(auto_connect, "Connect when KadooBerry opens", ""),
     switch!(login, "Open at sign-in", ""),
+    switch!(tray, "Keep running in the tray when closed", ""),
+    switch!(tray_servers, "Quick server selection in the tray", ""),
 ];
 const PROTECTION: &[Switch] = &[
     switch!(

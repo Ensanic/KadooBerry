@@ -65,7 +65,13 @@ pub fn run() -> ExitCode {
             };
             let (ready, receiver) = oneshot::channel();
             let opening = cx.open_window(options, move |window, cx| {
-                cx.new(|cx| Shell::new(window, receiver, cx))
+                let shell = cx.new(|cx| Shell::new(window, receiver, cx));
+                let target = shell.downgrade();
+                window.on_window_should_close(cx, move |window, cx| {
+                    let _ = target.update(cx, |shell, cx| shell.close_main(window, cx));
+                    false
+                });
+                shell
             });
 
             cx.spawn(async move |cx: &mut AsyncApp| match opening.await {

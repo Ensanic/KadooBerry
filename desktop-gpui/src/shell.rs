@@ -3,8 +3,9 @@ use gpui::{
     Subscription, Task, Window, div, prelude::*, px, rgb,
 };
 
+use futures::{FutureExt, select_biased};
 use kadooberry::Client;
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::state::{AppState, Event, Theme};
 
@@ -14,11 +15,13 @@ use crate::design::{self, Button, Locale, Palette};
 use crate::diagnostics::Diagnostics;
 use crate::guide::{self, CurrentGuide, Guide};
 use crate::home::{Home, HomeEvent};
+use crate::mini::{self, Mini};
 use crate::resolver::Resolver;
 use crate::schedule::{Schedule, ScheduleTask};
 use crate::servers::{ServerEvent, Servers};
 use crate::settings::{Settings, SettingsEvent};
 use crate::split::Split;
+use crate::tray::{self, Model as TrayModel};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -34,6 +37,13 @@ enum Page {
 pub struct Shell {
     state: AppState,
     client: Option<Client>,
+    mini: Option<gpui::WindowHandle<Mini>>,
+    mini_opening: bool,
+    tray_available: bool,
+    tray_close: bool,
+    tray_hidden: bool,
+    tray_preferences: watch::Sender<(AppearancePreferences, Locale, bool)>,
+    tray_task: Option<Task<()>>,
     home: Option<Entity<Home>>,
     home_events: Option<Subscription>,
     guide: Entity<Guide>,
@@ -97,6 +107,7 @@ impl Shell {
             Err(error) => eprintln!("KadooBerry GPUI could not load Inter: {error:#}"),
         });
 
+        let main = window.window_handle();
         let guide = cx.new(|cx| {
             Guide::new(
                 Palette::new(state.effective_theme() == Theme::Dark),
@@ -146,6 +157,7 @@ impl Shell {
                     shell.visual = visual;
                     shell.guide_seen = guide_seen;
                     shell.set_schedule(schedule, cx);
+                    shell.start_tray(main, client.clone(), cx);
                     cx.set_reduce_motion(visual.reduce_motion);
                     if shell.language.is_none() {
                         if let Some(persian) = startup_language {
@@ -187,6 +199,13 @@ impl Shell {
         Self {
             state,
             client: None,
+            mini: None,
+            mini_opening: false,
+            tray_available: false,
+            tray_close: false,
+            tray_hidden: false,
+            tray_preferences: watch::Sender::new((AppearancePreferences::default(), locale, true)),
+            tray_task: None,
             home: None,
             home_events: None,
             guide,
@@ -426,7 +445,9 @@ impl Shell {
         }
         if (self.page == Page::Home) != (page == Page::Home) {
             if let Some(home) = &self.home {
-                home.update(cx, |view, cx| view.active(page == Page::Home, cx));
+                home.update(cx, |view, cx| {
+                    view.active(page == Page::Home && !self.tray_hidden, cx)
+                });
             }
         }
         if self.page != page {
@@ -480,6 +501,7 @@ impl Shell {
             .palette(self.state.effective_theme() == Theme::Dark);
         let l = self.locale;
         self.guide.update(cx, |view, cx| view.appearance(p, l, cx));
+        self.refresh_mini(cx);
         if let Some(view) = &self.home {
             view.update(cx, |view, cx| view.appearance(p, l, cx));
         }
@@ -666,6 +688,198 @@ impl Shell {
         self.go(Page::Tests, cx);
     }
 
+    pub fn close_main(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.tray_available && self.tray_close {
+            self.set_tray_hidden(true, cx);
+            tray::hide(window);
+        } else {
+            cx.quit();
+        }
+    }
+
+    fn set_tray_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
+        if self.tray_hidden == hidden {
+            return;
+        }
+        self.tray_hidden = hidden;
+        if self.page == Page::Home {
+            if let Some(home) = &self.home {
+                home.update(cx, |home, cx| home.active(!hidden, cx));
+            }
+        }
+        if self.page == Page::Activity {
+            if let Some(activity) = &self.activity {
+                activity.update(cx, |activity, cx| {
+                    if hidden {
+                        activity.leave();
+                    } else {
+                        activity.enter(cx);
+                    }
+                });
+            }
+        }
+        cx.notify();
+    }
+
+    fn start_tray(&mut self, main: gpui::AnyWindowHandle, client: Client, cx: &mut Context<Self>) {
+        self.refresh_tray_preferences();
+        let mut preferences = self.tray_preferences.subscribe();
+        let task = cx.spawn(async move |shell, cx| {
+            let (events, mut actions) = mpsc::channel(32);
+            let mut snapshots = client.snapshots();
+            let mut revision = snapshots.borrow_and_update().revision;
+            let (visual, locale, private) = *preferences.borrow_and_update();
+            let mut state = client.run(Client::native_tray_state).await.unwrap_or_default();
+            if private { state.servers.clear(); }
+            let mut model = TrayModel::new(state, visual, locale);
+            let host = match tray::Host::start(&client, model.clone(), events).await {
+                Ok(host) => host,
+                Err(error) => {
+                    eprintln!("KadooBerry tray is unavailable: {error}");
+                    return;
+                }
+            };
+            let _ = shell.update(cx, |shell, _| {
+                shell.tray_available = true;
+                shell.tray_close = model.state.close_to_tray;
+            });
+            loop {
+                select_biased! {
+                    action = actions.recv().fuse() => {
+                        let Some(action) = action else { break };
+                        match action {
+                            tray::Event::Quit => { let _ = cx.try_update(|cx| cx.quit()); break; }
+                            tray::Event::Open => {
+                                let _ = main.update(cx, |_, window, _| tray::open(window));
+                                let _ = shell.update(cx, |shell, cx| shell.set_tray_hidden(false, cx));
+                            }
+                            #[cfg(target_os = "linux")]
+                            tray::Event::Availability(available) => {
+                                let restore = shell.update(cx, |shell, cx| {
+                                    shell.tray_available = available;
+                                    let restore = !available && shell.tray_hidden;
+                                    if restore { shell.set_tray_hidden(false, cx); }
+                                    restore
+                                }).unwrap_or(false);
+                                if restore {
+                                    let _ = main.update(cx, |_, window, _| tray::open(window));
+                                }
+                            }
+                            tray::Event::Run(action) => {
+                                let private = preferences.borrow().2;
+                                if private && matches!(action, kadooberry::NativeTrayAction::Select(_)) {
+                                    continue;
+                                }
+                                if let Err(error) = client.run(move |client| client.apply_native_tray(action)).await {
+                                    let _ = main.update(cx, |_, window, _| tray::open(window));
+                                    let _ = shell.update(cx, |shell, cx| {
+                                        shell.set_tray_hidden(false, cx);
+                                        shell.privacy_error = Some(error);
+                                        cx.notify();
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    change = snapshots.changed().fuse() => {
+                        if change.is_err() { break; }
+                        let next = snapshots.borrow_and_update().revision;
+                        if next == revision { continue; }
+                        revision = next;
+                    }
+                    changed = preferences.changed().fuse() => if changed.is_err() { break; },
+                }
+                let (visual, locale, private) = *preferences.borrow_and_update();
+                let mut state = client.run(Client::native_tray_state).await.unwrap_or_default();
+                if private { state.servers.clear(); }
+                let next = TrayModel::new(state, visual, locale);
+                if model != next {
+                    let _ = shell.update(cx, |shell, _| shell.tray_close = next.state.close_to_tray);
+                    if let Err(error) = host.update(next.clone()).await {
+                        eprintln!("KadooBerry tray update failed: {error}");
+                        let restore = shell.update(cx, |shell, cx| {
+                            shell.tray_available = false;
+                            let restore = shell.tray_hidden;
+                            shell.set_tray_hidden(false, cx);
+                            restore
+                        }).unwrap_or(false);
+                        if restore {
+                            let _ = main.update(cx, |_, window, _| tray::open(window));
+                        }
+                        break;
+                    }
+                    model = next;
+                }
+            }
+        });
+        self.tray_task = Some(task);
+    }
+
+    fn refresh_tray_preferences(&self) {
+        let next = (self.visual, self.locale, self.private || self.privacy_busy);
+        self.tray_preferences.send_if_modified(|current| {
+            if *current == next {
+                return false;
+            }
+            *current = next;
+            true
+        });
+    }
+
+    fn toggle_mini(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(handle) = self.mini.take() {
+            if handle
+                .update(cx, |_, window, _| window.remove_window())
+                .is_ok()
+            {
+                return;
+            }
+        }
+        let Some(client) = self.client.clone().filter(|_| !self.mini_opening) else {
+            return;
+        };
+        self.mini_opening = true;
+        let (visual, locale, private) = (self.visual, self.locale, self.private);
+        let options = mini::options(window, cx);
+        let opening = cx.open_window(options, move |window, cx| {
+            window.set_window_title("KadooBerry Mini");
+            mini::configure_window(window);
+            cx.new(|cx| Mini::new(client, visual, locale, private, cx))
+        });
+        cx.spawn(async move |shell, cx| {
+            let result = opening.await;
+            let _ = shell.update(cx, |shell, cx| {
+                shell.mini_opening = false;
+                match result {
+                    Ok(handle) => {
+                        shell.mini = Some(handle);
+                        shell.refresh_mini(cx);
+                    }
+                    Err(error) => {
+                        shell.privacy_error = Some(error.to_string());
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn refresh_mini(&mut self, cx: &mut Context<Self>) {
+        self.refresh_tray_preferences();
+        if let Some(handle) = self.mini {
+            let private = self.private || self.privacy_busy;
+            if handle
+                .update(cx, |mini, _, cx| {
+                    mini.appearance(self.visual, self.locale, private, cx)
+                })
+                .is_err()
+            {
+                self.mini = None;
+            }
+        }
+    }
+
     fn toggle_privacy(&mut self, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else {
             return;
@@ -675,6 +889,7 @@ impl Shell {
         self.privacy_error = None;
         // When enabling privacy, remove rendered history before the background request begins.
         if hidden {
+            self.refresh_mini(cx);
             self.go(Page::Home, cx);
             self.activity = None;
             self.split = None;
@@ -696,6 +911,7 @@ impl Shell {
                     Ok(()) => shell.private = hidden,
                     Err(error) => shell.privacy_error = Some(error),
                 }
+                shell.refresh_mini(cx);
                 shell
                     .guide
                     .update(cx, |view, cx| view.private(shell.private, cx));
@@ -947,6 +1163,7 @@ impl Render for Shell {
                             cx.notify();
                         }
                     }
+                    HomeEvent::Mini => shell.toggle_mini(window, cx),
                     HomeEvent::Servers => shell.open_servers(window, cx),
                     HomeEvent::Activity => shell.open_activity(cx),
                     HomeEvent::Budget(id) => {

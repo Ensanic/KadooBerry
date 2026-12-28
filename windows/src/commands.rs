@@ -266,7 +266,8 @@ pub fn widget_state(state: &Client) -> Result<Value, String> {
     let mut client = state.lock().map_err(|_| "Session unavailable.")?;
     let status = client.session_status();
     let (up_bps, down_bps) = client.engine.last_bps();
-    let server = client.profile.current().ok().cloned();
+    let server = client.profile.current().ok();
+    let show_name = !client.host.is_native() || !system::private_session();
     let budget_pct = server
         .as_ref()
         .and_then(|s| client.profile.budgets.get(&s.id))
@@ -279,7 +280,7 @@ pub fn widget_state(state: &Client) -> Result<Value, String> {
         "resumeAtMs": status["resumeAtMs"],
         "pauseRemainingSec": status["pauseRemainingSec"],
         "serverId": server.as_ref().map(|s| &s.id),
-        "serverName": server.as_ref().map(|s| s.name.as_str()).unwrap_or(""),
+        "serverName": server.filter(|_| show_name).map(|s| s.name.as_str()).unwrap_or(""),
         "upBps": up_bps,
         "downBps": down_bps,
         "ultraLowUsage": client.profile.preferences.ultra_low_usage,
