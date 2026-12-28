@@ -46,6 +46,8 @@ pub struct TextInput {
     last_layout: Option<InputLine>,
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
+    secret: bool,
+    preserve_lines: bool,
 }
 
 struct InputLine {
@@ -71,6 +73,47 @@ impl TextInput {
             last_layout: None,
             last_bounds: None,
             is_selecting: false,
+            secret: false,
+            preserve_lines: false,
+        }
+    }
+
+    pub fn secret(mut self) -> Self {
+        self.secret = true;
+        self
+    }
+
+    pub fn preserve_lines(mut self) -> Self {
+        self.preserve_lines = true;
+        self
+    }
+
+    fn display(&self) -> SharedString {
+        if self.secret {
+            return "•".repeat(self.content.chars().count()).into();
+        }
+        if self.preserve_lines && self.content.contains(['\r', '\n']) {
+            return self.content.replace(['\r', '\n'], " ").into();
+        }
+        self.content.clone()
+    }
+
+    fn display_offset(&self, offset: usize) -> usize {
+        if self.secret {
+            self.content[..offset].chars().count() * '•'.len_utf8()
+        } else {
+            offset
+        }
+    }
+
+    fn content_offset(&self, offset: usize) -> usize {
+        if self.secret {
+            self.content
+                .char_indices()
+                .nth(offset / '•'.len_utf8())
+                .map_or(self.content.len(), |(offset, _)| offset)
+        } else {
+            offset.min(self.content.len())
         }
     }
 
@@ -202,12 +245,16 @@ impl TextInput {
             .read_clipboard(ClipboardKind::Standard)
             .and_then(|item| item.text())
         {
-            self.replace_text_in_range(None, &text.replace("\n", " "), window, cx);
+            if self.preserve_lines {
+                self.replace_text_in_range(None, &text, window, cx);
+            } else if !self.secret || !text.contains(['\r', '\n']) {
+                self.replace_text_in_range(None, &text.replace(['\r', '\n'], " "), window, cx);
+            }
         }
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() {
+        if !self.secret && !self.selected_range.is_empty() {
             cx.write_clipboard(
                 ClipboardKind::Standard,
                 ClipboardItem::new_string(self.content[self.selected_range.clone()].to_string()),
@@ -215,7 +262,7 @@ impl TextInput {
         }
     }
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() {
+        if !self.secret && !self.selected_range.is_empty() {
             cx.write_clipboard(
                 ClipboardKind::Standard,
                 ClipboardItem::new_string(self.content[self.selected_range.clone()].to_string()),
@@ -254,7 +301,7 @@ impl TextInput {
         if position.y > bounds.bottom() {
             return self.content.len();
         }
-        line.shaped.closest_index_for_x(position.x - bounds.left())
+        self.content_offset(line.shaped.closest_index_for_x(position.x - bounds.left()))
     }
 
     fn select_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
@@ -333,6 +380,9 @@ impl TextInput {
             underline: None,
             strikethrough: None,
         };
+        if self.secret || self.content.is_empty() {
+            return vec![run];
+        }
         let Some(marked_range) = &self.marked_range else {
             return vec![run];
         };
@@ -371,7 +421,11 @@ impl EntityInputHandler for TextInput {
     ) -> Option<String> {
         let range = self.range_from_utf16(&range_utf16);
         actual_range.replace(self.range_to_utf16(&range));
-        Some(self.content[range].to_string())
+        if self.secret {
+            Some("•".repeat(self.content[range].encode_utf16().count()))
+        } else {
+            Some(self.content[range].to_string())
+        }
     }
 
     fn selected_text_range(
@@ -497,26 +551,25 @@ impl EntityInputHandler for TextInput {
         let InputLine { shaped, font } = self.last_layout.as_ref()?;
         // An IME can request bounds after changing the text, before the next paint.
         let refreshed_layout;
-        let layout: &LineLayout = if shaped.text == self.content {
+        let display = self.display();
+        let layout: &LineLayout = if shaped.text == display {
             shaped
         } else {
-            let runs = self.text_runs(self.content.len(), font.clone(), black());
-            refreshed_layout = window.text_system().layout_line(
-                self.content.clone(),
-                shaped.font_size,
-                &runs,
-                None,
-            );
+            let runs = self.text_runs(display.len(), font.clone(), black());
+            refreshed_layout =
+                window
+                    .text_system()
+                    .layout_line(display, shaped.font_size, &runs, None);
             &refreshed_layout
         };
         let range = self.range_from_utf16(&range_utf16);
         Some(Bounds::from_corners(
             point(
-                bounds.left() + layout.x_for_index(range.start),
+                bounds.left() + layout.x_for_index(self.display_offset(range.start)),
                 bounds.top(),
             ),
             point(
-                bounds.left() + layout.x_for_index(range.end),
+                bounds.left() + layout.x_for_index(self.display_offset(range.end)),
                 bounds.bottom(),
             ),
         ))
@@ -543,11 +596,11 @@ impl EntityInputHandler for TextInput {
         let line_point = self.last_bounds?.localize(&point)?;
         let last_layout = &self.last_layout.as_ref()?.shaped;
 
-        if last_layout.text != self.content {
+        if last_layout.text != self.display() {
             return None;
         }
         let utf8_index = last_layout.closest_index_for_x(line_point.x);
-        Some(self.offset_to_utf16(utf8_index))
+        Some(self.offset_to_utf16(self.content_offset(utf8_index)))
     }
 }
 
@@ -596,9 +649,10 @@ impl Element for TextElement {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let input = self.input.read(cx);
-        let content = input.content.clone();
-        let selected_range = input.selected_range.clone();
-        let cursor = input.cursor_offset();
+        let content = input.display();
+        let selected_range = input.display_offset(input.selected_range.start)
+            ..input.display_offset(input.selected_range.end);
+        let cursor = input.display_offset(input.cursor_offset());
         let style = window.text_style();
 
         let (display_text, text_color) = if content.is_empty() {

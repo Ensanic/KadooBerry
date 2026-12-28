@@ -202,6 +202,11 @@ impl Diagnostics {
         )
     }
 
+    pub fn open_leak(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open(Sheet::Leak, window, cx);
+        cx.notify();
+    }
+
     fn open(&mut self, sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) {
         self.sheet = Some(sheet);
         self.sheet_generation = self.sheet_generation.wrapping_add(1);

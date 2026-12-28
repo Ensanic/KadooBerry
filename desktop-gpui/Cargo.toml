@@ -14,6 +14,11 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
+url = "2"
+getrandom = "0.2"
+pbkdf2 = { version = "0.12", features = ["hmac"] }
+sha2 = "0.10"
+subtle = "2"
 jiff = "1.1"
 unicode-segmentation = "1"
 gpui = { git = "https://github.com/zed-industries/gpui.git", rev = "dae5f99965b8da7f845223060411f6ad9058de72", default-features = false }

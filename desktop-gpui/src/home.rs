@@ -1,5 +1,6 @@
 //! Session dashboard and native traffic display.
 use std::{
+    io::Read,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -10,6 +11,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::design::{self, Button, Locale, Palette, input::TextInput};
+use crate::profiles::{ProfileEvent, Profiles};
 use crate::route_map::{MapRoute, RouteMap};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -91,8 +93,100 @@ impl Profile {
 enum Dialog {
     Pause,
     Lan(Option<Value>),
-    Import([Entity<TextInput>; 2]),
+    Import(Box<ImportForm>),
 }
+
+const IMPORT_HINTS: [&str; 8] = [
+    "One link per line",
+    "Group name (optional)",
+    "Link password (if required)",
+    "Name (optional)",
+    "192.0.2.1",
+    "1080",
+    "Username (optional)",
+    "Password (optional)",
+];
+
+#[derive(Clone, Copy)]
+enum ProxyKind {
+    Socks,
+    Http,
+    Https,
+}
+impl ProxyKind {
+    fn scheme(self) -> &'static str {
+        match self {
+            Self::Socks => "socks5",
+            Self::Http => "http",
+            Self::Https => "https",
+        }
+    }
+    fn link(
+        self,
+        name: &str,
+        host: &str,
+        port: &str,
+        user: &str,
+        password: &str,
+    ) -> Result<String, String> {
+        let host = host.trim().trim_start_matches('[').trim_end_matches(']');
+        if host.is_empty()
+            || host.len() > 253
+            || host
+                .chars()
+                .any(|c| c.is_whitespace() || "/\\@?#%".contains(c))
+        {
+            return Err("A hostname or IP address, without http:// or a port".into());
+        }
+        let port = port
+            .trim()
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port != 0)
+            .ok_or("Port must be between 1 and 65535.")?;
+        let host = if host.contains(':') {
+            format!("[{host}]")
+        } else {
+            host.to_owned()
+        };
+        let scheme = self.scheme();
+        let mut link = url::Url::parse(&format!("{scheme}://{host}:{port}"))
+            .map_err(|_| "A hostname or IP address, without http:// or a port")?;
+        if !user.is_empty() || !password.is_empty() {
+            link.set_username(user)
+                .map_err(|_| "Invalid proxy username.")?;
+            link.set_password(Some(password))
+                .map_err(|_| "Invalid proxy password.")?;
+        }
+        link.set_fragment(Some(name.trim()));
+        // Preserve the explicit port and authority-only form used by the desktop parser.
+        let serialized = link.as_str();
+        let authority_end = serialized[scheme.len() + 3..]
+            .find(['/', '?', '#'])
+            .map_or(serialized.len(), |i| i + scheme.len() + 3);
+        let authority = &serialized[..authority_end];
+        let name = link.fragment().unwrap_or_default();
+        if link.port().is_none() {
+            Ok(format!("{authority}:{port}#{name}"))
+        } else {
+            Ok(format!("{authority}#{name}"))
+        }
+    }
+}
+
+struct ImportForm {
+    fields: [Entity<TextInput>; 8],
+    manual: bool,
+    proxy: ProxyKind,
+    picking: bool,
+    _input: Subscription,
+}
+
+pub enum HomeEvent {
+    Servers,
+    Leak,
+}
+impl EventEmitter<HomeEvent> for Home {}
 
 pub struct Home {
     client: Client,
@@ -101,6 +195,8 @@ pub struct Home {
     profile: Option<Profile>,
     map: Option<Entity<RouteMap>>,
     origin: Option<String>,
+    profiles: Option<Entity<Profiles>>,
+    profile_subscription: Option<Subscription>,
     active: bool,
     private: bool,
     busy: Option<&'static str>,
@@ -109,7 +205,7 @@ pub struct Home {
     refresh_pending: bool,
     error: Option<String>,
     dialog: Option<Dialog>,
-    focus: [FocusHandle; 20],
+    focus: [FocusHandle; 29],
     restore_focus: Option<usize>,
     sampled_at: Instant,
     latency: Option<(String, u64)>,
@@ -142,6 +238,8 @@ impl Home {
             profile: None,
             map: None,
             origin: None,
+            profiles: None,
+            profile_subscription: None,
             active: false,
             busy: None,
             refreshing: false,
@@ -190,6 +288,8 @@ impl Home {
             self.address_visible = false;
             self.dialog = None;
             self.restore_focus = None;
+            self.profiles = None;
+            self.profile_subscription = None;
         }
     }
 
@@ -199,6 +299,8 @@ impl Home {
             self.address = None;
             self.origin = None;
             self.map = None;
+            self.profiles = None;
+            self.profile_subscription = None;
             self.address_visible = false;
             self.dialog = None;
         }
@@ -494,21 +596,157 @@ impl Home {
         cx.notify();
     }
 
+    fn profiles(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view =
+            cx.new(|cx| Profiles::new(self.client.clone(), self.locale, self.palette, window, cx));
+        self.profile_subscription =
+            Some(cx.subscribe(&view, |home, _, event: &ProfileEvent, cx| {
+                home.profiles = None;
+                home.profile_subscription = None;
+                home.restore_focus = Some(27);
+                if matches!(event, ProfileEvent::Applied) {
+                    home.refresh(cx);
+                }
+                cx.notify();
+            }));
+        self.profiles = Some(view);
+        cx.notify();
+    }
+
     pub fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let fields = std::array::from_fn(|i| {
             cx.new(|cx| {
-                TextInput::new(
-                    self.locale
-                        .text(["Paste a link or configuration", "Group"][i]),
+                let field = TextInput::new(
+                    self.locale.text(IMPORT_HINTS[i]),
                     "".into(),
                     self.palette,
                     cx,
-                )
+                );
+                match i {
+                    0 => field.preserve_lines(),
+                    2 | 7 => field.secret(),
+                    _ => field,
+                }
             })
         });
         let focus = fields[0].focus_handle(cx);
-        self.modal(Dialog::Import(fields), 0, 14, window, cx);
+        let observer = cx.observe(&fields[0], |_, _, cx| cx.notify());
+        self.modal(
+            Dialog::Import(Box::new(ImportForm {
+                fields,
+                manual: false,
+                proxy: ProxyKind::Socks,
+                picking: false,
+                _input: observer,
+            })),
+            0,
+            14,
+            window,
+            cx,
+        );
         focus.focus(window, cx);
+    }
+
+    fn pick_config(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::Import(form)) = &mut self.dialog else {
+            return;
+        };
+        if form.manual || form.picking {
+            return;
+        }
+        form.picking = true;
+        self.error = None;
+        let target = form.fields[0].clone();
+        let prompt = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(self.locale.text("Open file")),
+        });
+        cx.spawn(async move |view, cx| {
+            let result = match prompt.await {
+                Ok(Ok(Some(paths))) => match paths.into_iter().next() {
+                    Some(path) => {
+                        cx.background_executor()
+                            .spawn(async move {
+                                let file =
+                                    std::fs::File::open(path).map_err(|error| error.to_string())?;
+                                let mut data = Vec::new();
+                                file.take(4_000_001)
+                                    .read_to_end(&mut data)
+                                    .map_err(|error| error.to_string())?;
+                                if data.len() > 4_000_000 {
+                                    return Err("File must be smaller than 4 MB.".to_owned());
+                                }
+                                Ok(Some(String::from_utf8_lossy(&data).into_owned()))
+                            })
+                            .await
+                    }
+                    None => Ok(None),
+                },
+                Ok(Ok(None)) => Ok(None),
+                Ok(Err(error)) => Err(error.to_string()),
+                Err(error) => Err(error.to_string()),
+            };
+            let _ = view.update(cx, |view, cx| {
+                if let Some(Dialog::Import(form)) = &mut view.dialog {
+                    if form.fields[0].entity_id() != target.entity_id() {
+                        return;
+                    }
+                    form.picking = false;
+                    match result {
+                        Ok(Some(data)) => {
+                            target.update(cx, |field, cx| field.set_value(data.into(), cx))
+                        }
+                        Ok(None) => {}
+                        Err(error) => view.error = Some(error),
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn submit_import(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::Import(form)) = &self.dialog else {
+            return;
+        };
+        if self.private || form.picking || self.busy.is_some() {
+            return;
+        }
+        let [source, group, pin, name, host, port, user, password] =
+            form.fields.each_ref().map(|field| field.read(cx).value());
+        let text = if form.manual {
+            match form.proxy.link(name, host, port, user, password) {
+                Ok(link) => link,
+                Err(error) => {
+                    self.error = Some(error);
+                    cx.notify();
+                    return;
+                }
+            }
+        } else {
+            source.to_owned()
+        };
+        if text.trim().is_empty() {
+            return;
+        }
+        let password =
+            (!form.manual && text.trim_start().starts_with("kadooberry://v1/") && !pin.is_empty())
+                .then(|| pin.to_owned());
+        let group = group.to_owned();
+        self.run(
+            Request::Import {
+                text,
+                group,
+                password,
+            },
+            "Importing…",
+            true,
+            cx,
+        );
     }
 
     fn lan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -540,7 +778,7 @@ impl Home {
         cx: &Context<Self>,
         action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Stateful<Div> {
-        const IDS: [&str; 20] = [
+        const IDS: [&str; 29] = [
             "power",
             "alternate",
             "mode-tun",
@@ -561,6 +799,15 @@ impl Home {
             "option-third",
             "option-fourth",
             "import",
+            "import-text",
+            "import-proxy",
+            "import-socks",
+            "import-http",
+            "import-https",
+            "import-file",
+            "import-cancel",
+            "profiles",
+            "server-shortcut",
         ];
         let mut element = design::button(
             IDS[i],
@@ -960,8 +1207,37 @@ impl Render for Home {
         };
         content = content
             .child(
-                l.typography(div(), 26., 1.2, FontWeight::SEMIBOLD)
-                    .child(l.text("Home")),
+                l.row()
+                    .justify_between()
+                    .child(
+                        l.typography(div(), 26., 1.2, FontWeight::SEMIBOLD)
+                            .child(l.text("Home")),
+                    )
+                    .when(!private, |header| {
+                        header.child(
+                            l.row()
+                                .child(self.button(
+                                    27,
+                                    "Profiles",
+                                    Some("profiles"),
+                                    Button::Secondary,
+                                    false,
+                                    self.busy.is_some(),
+                                    cx,
+                                    Home::profiles,
+                                ))
+                                .child(self.button(
+                                    7,
+                                    "Import",
+                                    Some("plus"),
+                                    Button::Secondary,
+                                    false,
+                                    self.busy.is_some(),
+                                    cx,
+                                    Home::import,
+                                )),
+                        )
+                    }),
             )
             .child(
                 l.row()
@@ -1103,6 +1379,16 @@ impl Render for Home {
                             blocked || phase == Phase::Reconnecting || self.address_pending,
                             cx,
                             |view, _, cx| view.lookup(cx),
+                        ))
+                        .child(self.button(
+                            13,
+                            "Leak test",
+                            Some("shield"),
+                            Button::Secondary,
+                            false,
+                            !connected || self.busy.is_some(),
+                            cx,
+                            |_, _, cx| cx.emit(HomeEvent::Leak),
                         )),
                 ),
             );
@@ -1135,6 +1421,26 @@ impl Render for Home {
                 ))
                 .child(div().text_color(rgb(p.muted)).child(
                     server_detail.map_or_else(|| l.text("Choose a configuration"), Into::into),
+                ))
+                .child(self.button(
+                    28,
+                    "",
+                    Some("arrow"),
+                    Button::Plain,
+                    false,
+                    false,
+                    cx,
+                    |view, window, cx| {
+                        if view
+                            .profile
+                            .as_ref()
+                            .is_some_and(|profile| profile.server.is_some())
+                        {
+                            cx.emit(HomeEvent::Servers);
+                        } else {
+                            view.import(window, cx);
+                        }
+                    },
                 )),
         );
         if !private {
@@ -1333,39 +1639,129 @@ impl Render for Home {
                         }
                     }
                 }
-                Dialog::Import(fields) => {
-                    panel = panel
-                        .child(fields[0].clone())
-                        .child(fields[1].clone())
-                        .child(self.button(
-                            19,
-                            "Import",
-                            Some("plus"),
-                            Button::Primary,
-                            false,
-                            self.busy.is_some(),
-                            cx,
-                            |view, _, cx| {
-                                let Some(Dialog::Import(fields)) = &view.dialog else {
-                                    return;
-                                };
-                                let text = fields[0].read(cx).value().to_owned();
-                                let group = fields[1].read(cx).value().to_owned();
-                                if text.trim().is_empty() {
-                                    return;
-                                }
-                                view.run(
-                                    Request::Import {
-                                        text,
-                                        group,
-                                        password: None,
-                                    },
-                                    "Importing…",
-                                    true,
+                Dialog::Import(form) => {
+                    let locked = self.busy.is_some() || form.picking;
+                    panel = panel.child(
+                        design::tabs(p, l)
+                            .child(self.button(
+                                20,
+                                "Links or file",
+                                None,
+                                Button::Tab,
+                                !form.manual,
+                                locked,
+                                cx,
+                                |view, _, cx| {
+                                    if let Some(Dialog::Import(form)) = &mut view.dialog {
+                                        form.manual = false;
+                                        cx.notify();
+                                    }
+                                },
+                            ))
+                            .child(self.button(
+                                21,
+                                "Manual proxy",
+                                None,
+                                Button::Tab,
+                                form.manual,
+                                locked,
+                                cx,
+                                |view, _, cx| {
+                                    if let Some(Dialog::Import(form)) = &mut view.dialog {
+                                        form.manual = true;
+                                        cx.notify();
+                                    }
+                                },
+                            )),
+                    );
+                    if form.manual {
+                        let mut options = design::tabs(p, l).flex_wrap();
+                        for (i, kind, label) in [
+                            (22, ProxyKind::Socks, "SOCKS5"),
+                            (23, ProxyKind::Http, "HTTP"),
+                            (24, ProxyKind::Https, "HTTPS (TLS to the proxy)"),
+                        ] {
+                            options = options.child(self.button(
+                                i,
+                                label,
+                                None,
+                                Button::Tab,
+                                kind.scheme() == form.proxy.scheme(),
+                                locked,
+                                cx,
+                                move |view, _, cx| {
+                                    if let Some(Dialog::Import(form)) = &mut view.dialog {
+                                        form.proxy = kind;
+                                        cx.notify();
+                                    }
+                                },
+                            ));
+                        }
+                        panel = panel.child(options);
+                        for (i, label) in [
+                            "Name (optional)",
+                            "Host",
+                            "Port",
+                            "Username (optional)",
+                            "Password (optional)",
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        {
+                            panel = panel.child(
+                                div().child(l.text(label)).child(form.fields[3 + i].clone()),
+                            );
+                        }
+                    } else {
+                        panel = panel.child(form.fields[0].clone());
+                    }
+                    panel = panel.child(form.fields[1].clone());
+                    if !form.manual
+                        && form.fields[0]
+                            .read(cx)
+                            .value()
+                            .trim_start()
+                            .starts_with("kadooberry://v1/")
+                    {
+                        panel = panel.child(form.fields[2].clone());
+                    }
+                    panel = panel.child(
+                        l.row()
+                            .justify_between()
+                            .flex_wrap()
+                            .when(!form.manual, |row| {
+                                row.child(self.button(
+                                    25,
+                                    "Open file",
+                                    Some("file"),
+                                    Button::Plain,
+                                    false,
+                                    locked,
                                     cx,
-                                );
-                            },
-                        ));
+                                    |view, _, cx| view.pick_config(cx),
+                                ))
+                            })
+                            .child(self.button(
+                                26,
+                                "Cancel",
+                                None,
+                                Button::Plain,
+                                false,
+                                locked,
+                                cx,
+                                Home::close,
+                            ))
+                            .child(self.button(
+                                19,
+                                "Import",
+                                Some("plus"),
+                                Button::Primary,
+                                false,
+                                locked,
+                                cx,
+                                |view, _, cx| view.submit_import(cx),
+                            )),
+                    );
                 }
             }
             if let Some(error) = &self.error {
@@ -1374,12 +1770,33 @@ impl Render for Home {
             let focus: Vec<_> = match dialog {
                 Dialog::Pause => self.focus[14..19].to_vec(),
                 Dialog::Lan(_) => self.focus[14..17].to_vec(),
-                Dialog::Import(fields) => vec![
-                    self.focus[14].clone(),
-                    fields[0].focus_handle(cx),
-                    fields[1].focus_handle(cx),
-                    self.focus[19].clone(),
-                ],
+                Dialog::Import(form) => {
+                    let mut focus = vec![
+                        self.focus[14].clone(),
+                        self.focus[20].clone(),
+                        self.focus[21].clone(),
+                    ];
+                    if form.manual {
+                        focus.extend(self.focus[22..25].iter().cloned());
+                        focus.extend(form.fields[3..].iter().map(|field| field.focus_handle(cx)));
+                    } else {
+                        focus.push(form.fields[0].focus_handle(cx));
+                    }
+                    focus.push(form.fields[1].focus_handle(cx));
+                    if !form.manual {
+                        if form.fields[0]
+                            .read(cx)
+                            .value()
+                            .trim_start()
+                            .starts_with("kadooberry://v1/")
+                        {
+                            focus.push(form.fields[2].focus_handle(cx));
+                        }
+                        focus.push(self.focus[25].clone());
+                    }
+                    focus.extend([self.focus[26].clone(), self.focus[19].clone()]);
+                    focus
+                }
             };
             let busy = self.busy.is_some();
             root = root.child(design::sheet(p, l, panel).on_key_down(cx.listener(
@@ -1404,13 +1821,13 @@ impl Render for Home {
                 },
             )));
         }
-        root
+        root.children(self.profiles.clone())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Traffic, clock, speed};
+    use super::{ProxyKind, Traffic, clock, speed};
     use serde_json::json;
 
     #[test]
@@ -1424,5 +1841,22 @@ mod tests {
         assert_eq!(speed(traffic.points[0].up_bps), "2.0 KB/s");
         assert_eq!(traffic.total_down_bytes, 2048);
         assert_eq!(clock(3603), "01:00:03");
+    }
+
+    #[test]
+    fn manual_proxy_keeps_the_default_port_and_encodes_credentials() {
+        let secure = ProxyKind::Https
+            .link("Test box", "example.org", "443", "", "")
+            .unwrap();
+        assert_eq!(secure, "https://example.org:443#Test%20box");
+        let socks = ProxyKind::Socks
+            .link("", "[2001:db8::1]", "1080", "a@b", "p#q")
+            .unwrap();
+        assert_eq!(socks, "socks5://a%40b:p%23q@[2001:db8::1]:1080#");
+        assert!(
+            ProxyKind::Http
+                .link("", "https://example.org", "3128", "", "")
+                .is_err()
+        );
     }
 }

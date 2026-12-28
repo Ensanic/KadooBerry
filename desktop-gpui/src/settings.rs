@@ -1,11 +1,16 @@
 //! Native settings backed by the same profile and validation used by the reference host.
-use std::collections::{BTreeSet, HashMap};
+use std::{
+    collections::{BTreeSet, HashMap},
+    time::{Duration, Instant},
+};
 
 use gpui::{prelude::*, *};
 use kadooberry::{Client, DiscordSettings, Preferences, Request, commands};
 use serde_json::Value;
 
 use crate::design::{self, Button, Locale, Palette, input::TextInput};
+use crate::settings_guard::{self, PinAction};
+use crate::support::{self, Support};
 
 pub enum SettingsEvent {
     Language(Option<Locale>),
@@ -103,7 +108,7 @@ struct Group {
     description: &'static str,
     switches: &'static [Switch],
 }
-const GROUPS: [Group; 7] = [
+const GROUPS: [Group; 8] = [
     Group {
         id: "start",
         icon: "power",
@@ -147,6 +152,13 @@ const GROUPS: [Group; 7] = [
         switches: PRIVACY,
     },
     Group {
+        id: "backup",
+        icon: "shield",
+        heading: "Encrypted backup",
+        description: "Transfer your setup between devices",
+        switches: &[],
+    },
+    Group {
         id: "discord",
         icon: "signal",
         heading: "Discord Rich Presence",
@@ -161,6 +173,24 @@ const HINTS: [&str; 4] = [
     "DNS server inside the VPN",
     "Test URL",
 ];
+
+struct PinDialog {
+    action: PinAction,
+    input: Entity<TextInput>,
+    confirmation: Option<Entity<TextInput>>,
+}
+
+#[derive(Default)]
+struct Guard {
+    available: Option<bool>,
+    unlocked: bool,
+    attempts: u8,
+    retry_at: Option<Instant>,
+    pending: bool,
+    epoch: u64,
+    error: Option<String>,
+    dialog: Option<PinDialog>,
+}
 
 pub struct Settings {
     client: Client,
@@ -177,7 +207,12 @@ pub struct Settings {
     busy: bool,
     error: Option<String>,
     core: Option<String>,
+    guard: Guard,
+    support: Option<Entity<Support>>,
+    support_event: Option<Subscription>,
+    notice: Option<&'static str>,
     _observer: Subscription,
+    _activation: Subscription,
 }
 
 impl Settings {
@@ -186,10 +221,16 @@ impl Settings {
         p: Palette,
         l: Locale,
         language: Option<Locale>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let fields = HINTS.map(|hint| cx.new(|cx| TextInput::new(l.text(hint), "".into(), p, cx)));
         let observer = cx.observe(&fields[0], |_, _, cx| cx.notify());
+        let activation = cx.observe_window_activation(window, |view: &mut Self, window, cx| {
+            if !window.is_window_active() {
+                view.lock(cx);
+            }
+        });
         let mut settings = Self {
             client,
             p,
@@ -205,9 +246,15 @@ impl Settings {
             busy: false,
             error: None,
             core: None,
+            guard: Guard::default(),
+            support: None,
+            support_event: None,
+            notice: None,
             _observer: observer,
+            _activation: activation,
         };
         settings.refresh(cx);
+        settings.load_guard(cx);
         settings
     }
 
@@ -228,6 +275,269 @@ impl Settings {
             });
         }
         cx.notify();
+    }
+
+    fn support(&mut self, kind: support::Kind, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.new(|cx| Support::new(self.client.clone(), kind, self.l, self.p, window, cx));
+        self.notice = None;
+        self.support_event = Some(cx.subscribe(
+            &view,
+            |settings, _, outcome: &support::Outcome, cx| {
+                settings.support = None;
+                settings.support_event = None;
+                match outcome {
+                    support::Outcome::Close => {}
+                    support::Outcome::Saved => settings.notice = Some("Encrypted backup saved"),
+                    support::Outcome::Restored => {
+                        settings.notice = Some("Backup restored");
+                        settings.refresh(cx);
+                    }
+                }
+                cx.notify();
+            },
+        ));
+        self.support = Some(view);
+        cx.notify();
+    }
+
+    fn load_guard(&mut self, cx: &mut Context<Self>) {
+        let client = self.client.clone();
+        cx.spawn(async move |view, cx| {
+            let result = client.run(settings_guard::enabled).await;
+            let _ = view.update(cx, |view, cx| {
+                match result {
+                    Ok(enabled) => view.guard.available = Some(enabled),
+                    Err(error) => view.guard.error = Some(error),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn show_error(&mut self, error: String, cx: &mut Context<Self>) {
+        self.error = Some(error);
+        cx.notify();
+    }
+
+    pub fn leave(&mut self, cx: &mut Context<Self>) {
+        self.lock(cx);
+        self.support = None;
+        self.support_event = None;
+        cx.notify();
+    }
+
+    pub fn lock(&mut self, cx: &mut Context<Self>) {
+        if let Some(support) = &self.support {
+            support.update(cx, Support::remask);
+        }
+        if self.guard.available == Some(true) || self.guard.dialog.is_some() {
+            self.guard.unlocked = false;
+            self.support = None;
+            self.support_event = None;
+            self.guard.dialog = None;
+            self.guard.epoch = self.guard.epoch.wrapping_add(1);
+            cx.notify();
+        }
+    }
+
+    fn pin_dialog(&mut self, action: PinAction, window: &mut Window, cx: &mut Context<Self>) {
+        if self.guard.pending {
+            return;
+        }
+        let p = self.p;
+        let l = self.l;
+        let input = cx.new(|cx| TextInput::new(l.text("PIN"), "".into(), p, cx).secret());
+        let confirmation = (action == PinAction::Setup)
+            .then(|| cx.new(|cx| TextInput::new(l.text("Confirm PIN"), "".into(), p, cx).secret()));
+        input.focus_handle(cx).focus(window, cx);
+        self.guard.error = None;
+        self.guard.dialog = Some(PinDialog {
+            action,
+            input,
+            confirmation,
+        });
+        cx.notify();
+    }
+
+    fn submit_pin(&mut self, cx: &mut Context<Self>) {
+        let Some(dialog) = &self.guard.dialog else {
+            return;
+        };
+        if self.guard.pending {
+            return;
+        }
+        let pin = dialog.input.read(cx).value().to_owned();
+        let error = if self
+            .guard
+            .retry_at
+            .is_some_and(|time| time > Instant::now())
+        {
+            Some("Too many attempts. Wait a minute.")
+        } else if !settings_guard::valid_pin(&pin) {
+            Some("Use 6 to 12 digits.")
+        } else if dialog
+            .confirmation
+            .as_ref()
+            .is_some_and(|field| field.read(cx).value() != pin)
+        {
+            Some("PINs do not match.")
+        } else {
+            None
+        };
+        if let Some(error) = error {
+            self.guard.error = Some(error.into());
+            cx.notify();
+            return;
+        }
+        let action = dialog.action;
+        let epoch = self.guard.epoch;
+        let client = self.client.clone();
+        self.guard.pending = true;
+        self.guard.error = None;
+        cx.spawn(async move |view, cx| {
+            let result = client
+                .run(move |client| settings_guard::apply(action, &pin, client))
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.guard.pending = false;
+                match result {
+                    Ok(true) => {
+                        view.guard.attempts = 0;
+                        view.guard.retry_at = None;
+                        view.guard.available = Some(action != PinAction::Remove);
+                        view.guard.unlocked = view.guard.epoch == epoch;
+                        view.guard.dialog = None;
+                    }
+                    Ok(false) => {
+                        view.guard.attempts += 1;
+                        if view.guard.attempts >= 5 {
+                            view.guard.attempts = 0;
+                            view.guard.retry_at = Some(Instant::now() + Duration::from_secs(60));
+                        }
+                        view.guard.error = Some("Incorrect PIN.".into());
+                        if let Some(dialog) = &view.guard.dialog {
+                            dialog.input.update(cx, TextInput::clear);
+                        }
+                    }
+                    Err(error) => view.guard.error = Some(error),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn remove_pin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pin_dialog(PinAction::Remove, window, cx);
+    }
+
+    fn guard_panel(&mut self, cx: &Context<Self>) -> Option<Div> {
+        let dialog = self.guard.dialog.as_ref()?;
+        let l = self.l;
+        let p = self.p;
+        let (action, input, repeat) = (
+            dialog.action,
+            dialog.input.clone(),
+            dialog.confirmation.clone(),
+        );
+        let detail = match action {
+            PinAction::Setup => "Use 6 to 12 digits. This locks the Settings screen only.",
+            PinAction::Verify => "Enter your Settings PIN.",
+            PinAction::Remove => "Remove Settings PIN?",
+        };
+        let pending = self.guard.pending;
+        let cancel = self.button(
+            "pin-cancel",
+            "Cancel",
+            Button::Plain,
+            false,
+            pending,
+            cx,
+            |view, _, cx| {
+                view.guard.dialog = None;
+                view.guard.error = None;
+                cx.notify();
+            },
+        );
+        let submit = self.button(
+            "pin-submit",
+            match action {
+                PinAction::Setup => "Save",
+                PinAction::Verify => "Unlock settings",
+                PinAction::Remove => "Remove",
+            },
+            if action == PinAction::Remove {
+                Button::Danger
+            } else {
+                Button::Primary
+            },
+            false,
+            pending,
+            cx,
+            |view, _, cx| view.submit_pin(cx),
+        );
+        let mut handles = vec![input.focus_handle(cx)];
+        if let Some(repeat) = &repeat {
+            handles.push(repeat.focus_handle(cx));
+        }
+        for key in ["pin-cancel", "pin-submit"] {
+            if let Some(focus) = self.focus.get(key) {
+                handles.push(focus.clone());
+            }
+        }
+        let key_target = cx.weak_entity();
+        Some(
+            design::sheet(
+                p,
+                l,
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        l.typography(div(), 22., 1.2, FontWeight::SEMIBOLD)
+                            .child(l.text("Settings PIN")),
+                    )
+                    .child(l.text(detail))
+                    .child(input)
+                    .children(repeat)
+                    .children(
+                        self.guard
+                            .error
+                            .as_ref()
+                            .map(|error| div().text_color(rgb(p.danger)).child(l.text(error))),
+                    )
+                    .child(l.row().justify_end().child(cancel).child(submit)),
+            )
+            .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                let key = event.keystroke.key.as_str();
+                if key == "tab" {
+                    let current = handles
+                        .iter()
+                        .position(|handle| handle.is_focused(window))
+                        .unwrap_or(0);
+                    let next = if event.keystroke.modifiers.shift {
+                        (current + handles.len() - 1) % handles.len()
+                    } else {
+                        (current + 1) % handles.len()
+                    };
+                    handles[next].focus(window, cx);
+                } else if key == "enter" && handles[0].is_focused(window) {
+                    let _ = key_target.update(cx, Settings::submit_pin);
+                } else if key == "escape" && !pending {
+                    let _ = key_target.update(cx, |view, cx| {
+                        view.guard.dialog = None;
+                        view.guard.error = None;
+                        cx.notify();
+                    });
+                } else {
+                    return;
+                }
+                cx.stop_propagation();
+            }),
+        )
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -521,7 +831,18 @@ impl Settings {
                 }
                 content.child(l.text("Log level")).child(choices).child(div().whitespace_normal().text_color(rgb(p.muted))
                     .child(l.text("How much Xray writes to the activity log. Info and Debug can include the addresses you visit.")))
+                    .child(self.button("settings-pin","Settings PIN",Button::Plain,false,self.guard.pending,cx,|view,window,cx| {
+                        if view.guard.available==Some(true) {view.remove_pin(window,cx);}
+                        else {view.pin_dialog(PinAction::Setup,window,cx);}
+                    }))
+
+                    .child(self.button("local-control","Browser & local control",Button::Plain,false,false,cx,|view,window,cx|view.support(support::Kind::Local,window,cx)))
+
             }
+            "backup"=>content.child(l.text("Move servers, subscriptions, routing rules, profiles and budgets between Android, Windows and Linux. Restoring a backup turns off TUN proxy and LAN sharing."))
+                .child(l.row().flex_wrap()
+                    .child(self.button("save-backup","Save backup",Button::Primary,false,false,cx,|view,window,cx|view.support(support::Kind::Save,window,cx)))
+                    .child(self.button("restore-backup","Restore from file",Button::Secondary,false,false,cx,|view,window,cx|view.support(support::Kind::Restore,window,cx)))),
             "discord" => self.discord_body(content, cx),
             _ => content,
         }
@@ -616,8 +937,37 @@ impl Render for Settings {
                     .child(l.text("Settings")),
             )
             .child(self.fields[0].clone());
+        let guard_known = self.guard.available.is_some();
+        let locked = self.guard.available == Some(true) && !self.guard.unlocked;
+        if !guard_known || locked {
+            let message = self.guard.error.as_deref().unwrap_or(if locked {
+                "Enter your Settings PIN."
+            } else {
+                "Loading…"
+            });
+            let mut card = design::card(p).child(l.text(message));
+            if locked {
+                card = card.child(self.button(
+                    "unlock-pin",
+                    "Unlock settings",
+                    Button::Primary,
+                    false,
+                    self.guard.pending,
+                    cx,
+                    |view, window, cx| view.pin_dialog(PinAction::Verify, window, cx),
+                ));
+            }
+            let overlay = self.guard_panel(cx);
+            return div()
+                .relative()
+                .size_full()
+                .child(content.child(card))
+                .children(overlay);
+        }
         let Some(prefs) = &self.prefs else {
-            return content.child(l.text(self.error.as_deref().unwrap_or("Loading…")));
+            return div()
+                .size_full()
+                .child(content.child(l.text(self.error.as_deref().unwrap_or("Loading…"))));
         };
         let current_theme = prefs.theme.clone();
         let query = self.fields[0].read(cx).value().trim().to_lowercase();
@@ -759,9 +1109,19 @@ impl Render for Settings {
         if let Some(error) = &self.error {
             content = content.child(div().text_color(rgb(p.danger)).child(l.text(error)));
         }
-        content.child(design::card(p).gap(px(8.)).child(design::brand(l,p))
+        let content = content.children(
+            self.notice
+                .map(|notice| div().text_color(rgb(p.good)).child(l.text(notice))),
+        );
+        let content = content.child(design::card(p).gap(px(8.)).child(design::brand(l,p))
             .child(l.text("KadooBerry Desktop"))
             .child(l.text("Profiles are encrypted on this device. KadooBerry uses a local Xray executable and is licensed under GPL v3 or later."))
-            .children(self.core.as_ref().map(|core| div().text_color(rgb(p.muted)).child(core.clone()))))
+            .children(self.core.as_ref().map(|core| div().text_color(rgb(p.muted)).child(core.clone()))));
+        div()
+            .relative()
+            .size_full()
+            .child(content)
+            .children(self.guard_panel(cx))
+            .children(self.support.clone())
     }
 }

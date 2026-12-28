@@ -116,6 +116,15 @@ impl Client {
         }
     }
 
+    /// Return the isolated native host directory for desktop UI preferences.
+    pub fn native_ui_directory(&self) -> Result<PathBuf, String> {
+        let desktop = self.lock()?;
+        if !desktop.host.is_native() {
+            return Err("Native UI preferences are unavailable in the reference host.".into());
+        }
+        Ok(desktop.folder.clone())
+    }
+
     pub(crate) fn require_reference_updates(&self) -> Result<(), String> {
         if self.lock()?.host.is_native() {
             return Err("The GPUI preview does not use the stable or beta update channels.".into());

@@ -11,7 +11,7 @@ use crate::state::{AppState, Event, Theme};
 use crate::activity::Activity;
 use crate::design::{self, Button, Locale, Palette};
 use crate::diagnostics::Diagnostics;
-use crate::home::Home;
+use crate::home::{Home, HomeEvent};
 use crate::resolver::Resolver;
 use crate::servers::{ServerEvent, Servers};
 use crate::settings::{Settings, SettingsEvent};
@@ -32,6 +32,7 @@ pub struct Shell {
     state: AppState,
     client: Option<Client>,
     home: Option<Entity<Home>>,
+    home_events: Option<Subscription>,
     activity: Option<Entity<Activity>>,
     resolver: Option<Entity<Resolver>>,
     tests: Option<Entity<Diagnostics>>,
@@ -41,6 +42,7 @@ pub struct Shell {
     settings: Option<Entity<Settings>>,
     settings_events: Option<Subscription>,
     language: Option<Locale>,
+    language_pending: bool,
     page: Page,
     private: bool,
     privacy_busy: bool,
@@ -94,9 +96,26 @@ impl Shell {
                     return;
                 }
             };
+            let startup_language = client
+                .run(crate::settings_guard::language)
+                .await
+                .ok()
+                .flatten();
             if shell
                 .update(cx, |shell, cx| {
                     shell.client = Some(client.clone());
+                    if shell.language.is_none() {
+                        if let Some(persian) = startup_language {
+                            shell.set_language(
+                                Some(if persian {
+                                    Locale::Persian
+                                } else {
+                                    Locale::English
+                                }),
+                                cx,
+                            );
+                        }
+                    }
                     cx.notify();
                 })
                 .is_err()
@@ -126,6 +145,7 @@ impl Shell {
             state,
             client: None,
             home: None,
+            home_events: None,
             activity: None,
             resolver: None,
             tests: None,
@@ -135,6 +155,7 @@ impl Shell {
             settings: None,
             settings_events: None,
             language,
+            language_pending: false,
             page: Page::Home,
             private: true,
             privacy_busy: false,
@@ -151,7 +172,7 @@ impl Shell {
         let refresh_dns = matches!((&self.state.backend, &event),
             (Some(Ok(before)), Event::BackendChanged(Ok(after)))
                 if before.revision != after.revision || before.dns_active != after.dns_active
-                    || before.phase != after.phase);
+                    || before.phase != after.phase || before.blocked != after.blocked);
         let was_dark = self.state.effective_theme() == Theme::Dark;
         if self.state.apply(event) {
             let dark = self.state.effective_theme() == Theme::Dark;
@@ -247,6 +268,11 @@ impl Shell {
     }
 
     fn go(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.page == Page::Settings && page != Page::Settings {
+            if let Some(settings) = &self.settings {
+                settings.update(cx, Settings::leave);
+            }
+        }
         if self.page == Page::Servers && page != Page::Servers {
             if let Some(servers) = &self.servers {
                 servers.update(cx, Servers::leave);
@@ -264,6 +290,34 @@ impl Shell {
         }
         self.page = page;
         cx.notify();
+    }
+
+    fn save_language(&mut self, language: Option<Locale>, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        if self.language_pending {
+            return;
+        }
+        self.language_pending = true;
+        let persian = language.map(Locale::rtl);
+        cx.spawn(async move |shell, cx| {
+            let result = client
+                .run(move |client| crate::settings_guard::save_language(persian, client))
+                .await;
+            let _ = shell.update(cx, |shell, cx| {
+                shell.language_pending = false;
+                match result {
+                    Ok(()) => shell.set_language(language, cx),
+                    Err(error) => {
+                        if let Some(settings) = &shell.settings {
+                            settings.update(cx, |view, cx| view.show_error(error, cx));
+                        }
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     fn set_language(&mut self, language: Option<Locale>, cx: &mut Context<Self>) {
@@ -306,12 +360,13 @@ impl Shell {
             }
         } else {
             let palette = Palette::new(self.state.effective_theme() == Theme::Dark);
-            let view = cx.new(|cx| Settings::new(client, palette, self.locale, self.language, cx));
+            let view =
+                cx.new(|cx| Settings::new(client, palette, self.locale, self.language, window, cx));
             self.settings_events = Some(cx.subscribe_in(
                 &view,
                 window,
                 |shell, _, event: &SettingsEvent, _, cx| match event {
-                    SettingsEvent::Language(language) => shell.set_language(*language, cx),
+                    SettingsEvent::Language(language) => shell.save_language(*language, cx),
                 },
             ));
             self.settings = Some(view);
@@ -332,6 +387,7 @@ impl Shell {
                 &view,
                 window,
                 |shell, _, event: &ServerEvent, window, cx| match event {
+                    ServerEvent::Connected => shell.go(Page::Home, cx),
                     ServerEvent::Import => {
                         shell.go(Page::Home, cx);
                         if let Some(home) = &shell.home {
@@ -492,6 +548,19 @@ impl Render for Shell {
         if let (None, Some(client)) = (&self.home, self.client.clone()) {
             let view = cx.new(|cx| Home::new(client, l, p, self.private, window, cx));
             view.update(cx, |view, cx| view.active(self.page == Page::Home, cx));
+            self.home_events = Some(cx.subscribe_in(
+                &view,
+                window,
+                |shell, _, event: &HomeEvent, window, cx| match event {
+                    HomeEvent::Servers => shell.open_servers(window, cx),
+                    HomeEvent::Leak => {
+                        shell.open_tests(window, cx);
+                        if let Some(view) = &shell.tests {
+                            view.update(cx, |view, cx| view.open_leak(window, cx));
+                        }
+                    }
+                },
+            ));
             self.home = Some(view);
         }
         let status = match &self.state.backend {

@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::design::{self, Button, Locale, Palette, input::TextInput};
+use crate::free_configs::{Connected, FreeConfigs};
 
 #[derive(Deserialize)]
 struct Country {
@@ -175,6 +176,7 @@ const FILTER_IDS: [&str; 4] = ["group", "country", "protocol", "tag"];
 
 pub enum ServerEvent {
     Import,
+    Connected,
 }
 pub struct Servers {
     client: Client,
@@ -183,6 +185,9 @@ pub struct Servers {
     p: Palette,
     search: Entity<TextInput>,
     chain_search: Entity<TextInput>,
+    free_open: bool,
+    free: Option<Entity<FreeConfigs>>,
+    _free_observer: Option<Subscription>,
     filters: [String; 4],
     menu: Option<usize>,
     favorites: bool,
@@ -221,6 +226,9 @@ impl Servers {
             model: Model::default(),
             search,
             chain_search,
+            free_open: false,
+            free: None,
+            _free_observer: None,
             filters: Default::default(),
             menu: None,
             favorites: false,
@@ -244,6 +252,9 @@ impl Servers {
     pub fn appearance(&mut self, p: Palette, l: Locale, cx: &mut Context<Self>) {
         self.p = p;
         self.l = l;
+        if let Some(view) = &self.free {
+            view.update(cx, |view, cx| view.appearance(p, l, cx));
+        }
         for field in [&self.search, &self.chain_search] {
             field.update(cx, |field, cx| {
                 field.appearance(p, l.text("Search servers"));
@@ -255,6 +266,19 @@ impl Servers {
 
     pub fn enter(&mut self, cx: &mut Context<Self>) {
         self.run(Request::Load, false, cx);
+    }
+
+    fn open_free(&mut self, cx: &mut Context<Self>) {
+        if self.free.is_none() {
+            let client = self.client.clone();
+            let view = cx.new(|cx| FreeConfigs::new(client, self.p, self.l, cx));
+            self._free_observer = Some(cx.subscribe(&view, |_, _, _: &Connected, cx| {
+                cx.emit(ServerEvent::Connected)
+            }));
+            self.free = Some(view);
+        }
+        self.free_open = true;
+        cx.notify();
     }
 
     pub fn leave(&mut self, cx: &mut Context<Self>) {
@@ -1095,9 +1119,32 @@ impl Render for Servers {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p;
         let l = self.l;
-        let rows = self.matches(cx);
-        let no_probe = self.model.quiet() || rows.is_empty() || self.batch.is_some() || self.busy;
-        let mut body = div()
+        let view_tabs = design::tabs(p, l)
+            .child(self.button(
+                "my-servers",
+                "My servers",
+                Some("servers"),
+                Button::Tab,
+                !self.free_open,
+                false,
+                cx,
+                |view, _, cx| {
+                    view.free_open = false;
+                    view.enter(cx);
+                    cx.notify();
+                },
+            ))
+            .child(self.button(
+                "free-servers",
+                "Free",
+                Some("bolt"),
+                Button::Tab,
+                self.free_open,
+                false,
+                cx,
+                |view, _, cx| view.open_free(cx),
+            ));
+        let page = div()
             .id("server-page")
             .size_full()
             .overflow_y_scroll()
@@ -1108,48 +1155,68 @@ impl Render for Servers {
             .flex_col()
             .gap(px(12.))
             .child(
-                l.typography(div(), 26., 1.2, FontWeight::SEMIBOLD)
-                    .child(l.text("Servers")),
-            )
-            .child(
                 l.row()
-                    .flex_wrap()
-                    .child(div().flex_1().min_w(px(180.)).child(self.search.clone()))
+                    .justify_between()
+                    .child(
+                        l.typography(div(), 26., 1.2, FontWeight::SEMIBOLD)
+                            .child(l.text("Servers")),
+                    )
                     .child(self.button(
-                        "test-all",
-                        "Test all",
-                        Some("signal"),
-                        Button::Secondary,
-                        false,
-                        no_probe,
-                        cx,
-                        |view, _, cx| view.batch(false, cx),
-                    ))
-                    .child(self.button(
-                        "fastest",
-                        "Find fastest",
-                        Some("bolt"),
-                        Button::Primary,
-                        false,
-                        no_probe,
-                        cx,
-                        |view, _, cx| view.batch(true, cx),
-                    ))
-                    .child(self.button(
-                        "chain",
-                        "Chain Tunnel",
-                        Some("route"),
+                        "import-toolbar",
+                        "Import",
+                        Some("plus"),
                         Button::Secondary,
                         false,
                         self.busy,
                         cx,
-                        |view, window, cx| {
-                            view.chain = view.model.chain.clone();
-                            view.chain_search.update(cx, TextInput::clear);
-                            view.open(Sheet::Chain, window, cx);
-                        },
+                        |_, _, cx| cx.emit(ServerEvent::Import),
                     )),
-            );
+            )
+            .child(view_tabs);
+        if self.free_open {
+            return div().size_full().child(page.children(self.free.clone()));
+        }
+        let rows = self.matches(cx);
+        let no_probe = self.model.quiet() || rows.is_empty() || self.batch.is_some() || self.busy;
+        let mut body = page.child(
+            l.row()
+                .flex_wrap()
+                .child(div().flex_1().min_w(px(180.)).child(self.search.clone()))
+                .child(self.button(
+                    "test-all",
+                    "Test all",
+                    Some("signal"),
+                    Button::Secondary,
+                    false,
+                    no_probe,
+                    cx,
+                    |view, _, cx| view.batch(false, cx),
+                ))
+                .child(self.button(
+                    "fastest",
+                    "Find fastest",
+                    Some("bolt"),
+                    Button::Primary,
+                    false,
+                    no_probe,
+                    cx,
+                    |view, _, cx| view.batch(true, cx),
+                ))
+                .child(self.button(
+                    "chain",
+                    "Chain Tunnel",
+                    Some("route"),
+                    Button::Secondary,
+                    false,
+                    self.busy,
+                    cx,
+                    |view, window, cx| {
+                        view.chain = view.model.chain.clone();
+                        view.chain_search.update(cx, TextInput::clear);
+                        view.open(Sheet::Chain, window, cx);
+                    },
+                )),
+        );
         let mut filters = l
             .row()
             .items_start()
