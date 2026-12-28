@@ -39,6 +39,7 @@ pub struct Shell {
     client: Option<Client>,
     mini: Option<gpui::WindowHandle<Mini>>,
     mini_opening: bool,
+    mini_position: mini::Position,
     tray_available: bool,
     tray_close: bool,
     tray_hidden: bool,
@@ -201,6 +202,7 @@ impl Shell {
             client: None,
             mini: None,
             mini_opening: false,
+            mini_position: Default::default(),
             tray_available: false,
             tray_close: false,
             tray_hidden: false,
@@ -840,11 +842,12 @@ impl Shell {
         };
         self.mini_opening = true;
         let (visual, locale, private) = (self.visual, self.locale, self.private);
-        let options = mini::options(window, cx);
+        let options = mini::options(window, &self.mini_position, cx);
+        let position = self.mini_position.clone();
         let opening = cx.open_window(options, move |window, cx| {
             window.set_window_title("KadooBerry Mini");
             mini::configure_window(window);
-            cx.new(|cx| Mini::new(client, visual, locale, private, cx))
+            cx.new(|cx| Mini::new(client, visual, locale, private, position, window, cx))
         });
         cx.spawn(async move |shell, cx| {
             let result = opening.await;

@@ -1,5 +1,5 @@
 //! Native floating dashboard. The window owns its subscription and display clock.
-use std::time::Duration;
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 use futures::{FutureExt, select_biased};
 use gpui::{prelude::*, *};
@@ -13,18 +13,44 @@ use crate::{
     servers,
 };
 
-pub fn options(parent: &Window, cx: &App) -> WindowOptions {
+pub type Position = Rc<Cell<Option<Point<Pixels>>>>;
+
+fn clamp_origin(origin: Point<Pixels>, size: Size<Pixels>, area: Bounds<Pixels>) -> Point<Pixels> {
+    let edge = area.origin + point(area.size.width, area.size.height);
+    point(
+        origin
+            .x
+            .clamp(area.origin.x, (edge.x - size.width).max(area.origin.x)),
+        origin
+            .y
+            .clamp(area.origin.y, (edge.y - size.height).max(area.origin.y)),
+    )
+}
+
+pub fn options(parent: &Window, position: &Position, cx: &App) -> WindowOptions {
     let size = size(px(324.), px(238.));
-    let display = parent.display(cx);
+    let saved = position.get();
+    let display = saved
+        .and_then(|origin| {
+            cx.displays()
+                .into_iter()
+                .find(|display| display.visible_bounds().contains(&origin))
+        })
+        .or_else(|| parent.display(cx));
     let bounds = display.as_ref().map_or_else(
         || Bounds::centered(None, size, cx),
         |screen| {
             let area = screen.visible_bounds();
-            let origin = point(
-                (area.origin.x + area.size.width - size.width - px(16.)).max(area.origin.x),
-                (area.origin.y + area.size.height - size.height - px(16.)).max(area.origin.y),
-            );
-            Bounds::new(origin, size)
+            let origin = saved
+                .filter(|origin| area.contains(origin))
+                .unwrap_or_else(|| {
+                    area.origin
+                        + point(
+                            area.size.width - size.width - px(16.),
+                            area.size.height - size.height - px(16.),
+                        )
+                });
+            Bounds::new(clamp_origin(origin, size, area), size)
         },
     );
     WindowOptions {
@@ -104,6 +130,19 @@ fn x11_floating(window: u32) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn remember(window: &Window, position: &Position) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let native = HasWindowHandle::window_handle(window)
+        .ok()
+        .map(|handle| handle.as_raw());
+    if matches!(
+        native,
+        Some(RawWindowHandle::Win32(_) | RawWindowHandle::Xcb(_) | RawWindowHandle::Xlib(_))
+    ) {
+        position.set(Some(window.bounds().origin));
+    }
+}
+
 #[derive(Default, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 struct Widget {
@@ -131,6 +170,8 @@ pub struct Mini {
     busy: bool,
     error: Option<String>,
     _subscription: Task<()>,
+    _position: Subscription,
+    _visibility: Subscription,
 }
 
 impl Mini {
@@ -139,13 +180,33 @@ impl Mini {
         visual: AppearancePreferences,
         locale: Locale,
         private: bool,
+        position: Position,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscription_client = client.clone();
         let clock = cx.background_executor().clone();
         let mut snapshots = client.snapshots();
+        let (visibility, mut visible) = tokio::sync::watch::channel(window.is_visible());
+        let observer = cx.observe_window_visibility(window, move |_, state, _, _| {
+            visibility.send_if_modified(|previous| {
+                let current = state.is_visible();
+                if *previous == current {
+                    return false;
+                }
+                *previous = current;
+                true
+            });
+        });
         let subscription = cx.spawn(async move |view, cx| {
             loop {
+                let presented = *visible.borrow_and_update();
+                if !presented {
+                    if visible.changed().await.is_err() {
+                        break;
+                    }
+                    continue;
+                }
                 snapshots.borrow_and_update();
                 let result = subscription_client.run(read).await;
                 let ticking = result
@@ -157,13 +218,17 @@ impl Mini {
                 {
                     break;
                 }
-                if ticking {
-                    select_biased! {
-                        changed = snapshots.changed().fuse() => if changed.is_err() { break; },
-                        _ = clock.timer(Duration::from_secs(1)).fuse() => {}
+                let next_tick = async {
+                    if ticking {
+                        clock.timer(Duration::from_secs(1)).await;
+                    } else {
+                        futures::future::pending::<()>().await;
                     }
-                } else if snapshots.changed().await.is_err() {
-                    break;
+                };
+                select_biased! {
+                    visibility = visible.changed().fuse() => if visibility.is_err() { break; },
+                    changed = snapshots.changed().fuse() => if changed.is_err() { break; },
+                    _ = next_tick.fuse() => {}
                 }
             }
         });
@@ -178,6 +243,9 @@ impl Mini {
             busy: false,
             error: None,
             _subscription: subscription,
+            _visibility: observer,
+            _position: cx
+                .observe_window_bounds(window, move |_, window, _| remember(window, &position)),
         }
     }
 
@@ -289,6 +357,8 @@ impl Mini {
                 .bg(transparent_black())
                 .border_color(transparent_black())
                 .text_color(rgb(0xeef0ff))
+        } else if i == 2 {
+            button.flex_1().text_color(rgb(0xeef0ff))
         } else {
             button.flex_1()
         };
@@ -302,6 +372,26 @@ fn read(client: &Client) -> Result<Widget, String> {
     let mut value = commands::widget_state(client)?;
     value["hasServer"] = value["serverId"].is_string().into();
     serde_json::from_value(value).map_err(|error| error.to_string())
+}
+
+fn clean_name(name: &str) -> String {
+    let range = name
+        .char_indices()
+        .zip(name.char_indices().skip(1))
+        .find_map(|((start, a), (second, b))| {
+            let regional = '🇦'..='🇿';
+            (regional.contains(&a) && regional.contains(&b)).then_some(start..second + b.len_utf8())
+        });
+    let Some(range) = range else {
+        return name.to_owned();
+    };
+    let mut label = name.to_owned();
+    label.replace_range(range, "");
+    if label.trim().is_empty() {
+        name.to_owned()
+    } else {
+        label.trim().to_owned()
+    }
 }
 
 fn speed(value: u64) -> String {
@@ -363,7 +453,8 @@ impl Render for Mini {
         };
         let traffic = div()
             .truncate()
-            .my(px(if self.private { 46. } else { 8. }))
+            .mt(px(if self.private { 46. } else { 8. }))
+            .mb(px(if self.private { 46. } else { 10. }))
             .text_size(px(if self.private { 16. } else { 13. }))
             .text_color(rgb(0xc3bfff))
             .child(traffic);
@@ -386,7 +477,11 @@ impl Render for Mini {
                 .child(div().truncate().child(if s.server_name.is_empty() {
                     l.text("Choose a server in KadooBerry")
                 } else {
-                    s.server_name.clone().into()
+                    if country.is_some() {
+                        clean_name(&s.server_name).into()
+                    } else {
+                        s.server_name.clone().into()
+                    }
                 }))
         });
         let header = l
@@ -474,6 +569,7 @@ impl Render for Mini {
             .bg(rgb(0x17171f))
             .text_color(rgb(0xeef0ff))
             .text_size(px(14.))
+            .line_height(px(18.9))
             .px(px(16.))
             .py(px(12.))
             .child(header)
@@ -495,5 +591,20 @@ impl Render for Mini {
                 .child(traffic)
                 .child(footer)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clamp_origin;
+    use gpui::{Bounds, point, px, size};
+
+    #[test]
+    fn clamps_window_to_a_partially_offscreen_monitor_with_negative_coordinates() {
+        let area = Bounds::new(point(px(-800.), px(-100.)), size(px(800.), px(600.)));
+        assert_eq!(
+            clamp_origin(point(px(-20.), px(493.)), size(px(324.), px(238.)), area),
+            point(px(-324.), px(262.))
+        );
     }
 }

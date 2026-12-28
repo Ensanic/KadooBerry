@@ -875,6 +875,25 @@ mod tests {
     }
 }
 
+fn mini_backdrop() -> &'static Arc<RenderImage> {
+    static BACKDROP: OnceLock<Arc<RenderImage>> = OnceLock::new();
+    BACKDROP.get_or_init(|| {
+        let (width, height) = (96, 24);
+        let mut pixels = Vec::with_capacity(width * height * 4);
+        for y in 0..height {
+            for x in 0..width {
+                let nx = 2. * (x as f32 + 0.5) / width as f32 - 1.;
+                let ny = 2. * (y as f32 + 0.5) / height as f32 - 1.;
+                let fade = (1. - nx.hypot(ny) / (std::f32::consts::SQRT_2 * 0.7)).max(0.);
+                pixels.extend_from_slice(&[0x46, 0x27, 0x32, (255. * fade) as u8]);
+            }
+        }
+        let frame = ImageFrame::from_bgra(width as u32, height as u32, pixels, Duration::ZERO)
+            .expect("fixed mini map backdrop dimensions");
+        Arc::new(RenderImage::from_frames([frame]))
+    })
+}
+
 /// Compact reference projection. Geometry is rebuilt only for a new area or endpoint.
 pub(crate) struct MiniMap {
     atlas: Option<Arc<Atlas>>,
@@ -919,6 +938,14 @@ impl Render for MiniMap {
             canvas(
                 |_, _, _| (),
                 move |bounds, _, window, _| {
+                    let _ = window.paint_image(
+                        bounds,
+                        bounds,
+                        Default::default(),
+                        mini_backdrop().clone(),
+                        0,
+                        false,
+                    );
                     let Some(atlas) = &atlas else { return };
                     let mut cache = cache.borrow_mut();
                     if cache
