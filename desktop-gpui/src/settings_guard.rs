@@ -114,7 +114,25 @@ pub fn save_language(persian: Option<bool>, client: &Client) -> Result<(), Strin
     )
 }
 
-fn save_file(folder: &Path, name: &str, data: &[u8]) -> Result<(), String> {
+const SIDEBAR_FILE: &str = "ui-sidebar";
+
+pub fn collapsed_sidebar(client: &Client) -> bool {
+    client
+        .native_ui_directory()
+        .ok()
+        .and_then(|folder| fs::read(folder.join(SIDEBAR_FILE)).ok())
+        .is_some_and(|value| value == b"collapsed")
+}
+
+pub fn save_sidebar(collapsed: bool, client: &Client) -> Result<(), String> {
+    save_file(
+        &client.native_ui_directory()?,
+        SIDEBAR_FILE,
+        if collapsed { b"collapsed" } else { b"expanded" },
+    )
+}
+
+pub(crate) fn save_file(folder: &Path, name: &str, data: &[u8]) -> Result<(), String> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]

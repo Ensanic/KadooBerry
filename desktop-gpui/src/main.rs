@@ -12,6 +12,8 @@ mod free_configs;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod home;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+mod home_layout;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod profiles;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod resolver;

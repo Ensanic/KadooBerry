@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::design::{self, Button, Locale, Palette, input::TextInput};
+use crate::home_layout::{self, Card, Editor, EditorEvent, Layout};
 use crate::profiles::{ProfileEvent, Profiles};
 use crate::route_map::{MapRoute, RouteMap};
 
@@ -68,6 +69,7 @@ struct Profile {
     preferences: Preferences,
     status: Value,
     server: Option<Value>,
+    budget: Value,
 }
 
 impl Profile {
@@ -86,6 +88,7 @@ impl Profile {
             preferences,
             status: value["status"].take(),
             server,
+            budget: value["budget"].take(),
         })
     }
 }
@@ -185,6 +188,8 @@ struct ImportForm {
 pub enum HomeEvent {
     Servers,
     Leak,
+    Activity,
+    Budget(String),
 }
 impl EventEmitter<HomeEvent> for Home {}
 
@@ -196,6 +201,13 @@ pub struct Home {
     map: Option<Entity<RouteMap>>,
     origin: Option<String>,
     profiles: Option<Entity<Profiles>>,
+    layout: Layout,
+    layout_loaded: bool,
+    layout_pending: bool,
+    layout_previous: Option<Layout>,
+    layout_preview: Option<Layout>,
+    layout_editor: Option<Entity<Editor>>,
+    layout_subscription: Option<Subscription>,
     profile_subscription: Option<Subscription>,
     active: bool,
     private: bool,
@@ -205,7 +217,7 @@ pub struct Home {
     refresh_pending: bool,
     error: Option<String>,
     dialog: Option<Dialog>,
-    focus: [FocusHandle; 29],
+    focus: [FocusHandle; 39],
     restore_focus: Option<usize>,
     sampled_at: Instant,
     latency: Option<(String, u64)>,
@@ -230,7 +242,8 @@ impl Home {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        Self {
+        let client_for_layout = client.clone();
+        let view = Self {
             client,
             locale,
             palette,
@@ -239,6 +252,13 @@ impl Home {
             map: None,
             origin: None,
             profiles: None,
+            layout: Layout::default(),
+            layout_loaded: false,
+            layout_pending: false,
+            layout_previous: None,
+            layout_preview: None,
+            layout_editor: None,
+            layout_subscription: None,
             profile_subscription: None,
             active: false,
             busy: None,
@@ -266,7 +286,21 @@ impl Home {
                     cx.notify();
                 }
             }),
-        }
+        };
+        cx.spawn(async move |view, cx| {
+            let result = client_for_layout.run(home_layout::load).await;
+            let _ = view.update(cx, |view, cx| {
+                view.layout_loaded = true;
+                match result {
+                    Ok(layout) => view.layout = layout,
+                    Err(error) => view.error = Some(error),
+                }
+                view.schedule(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        view
     }
 
     pub fn appearance(&mut self, palette: Palette, locale: Locale, cx: &mut Context<Self>) {
@@ -290,6 +324,7 @@ impl Home {
             self.restore_focus = None;
             self.profiles = None;
             self.profile_subscription = None;
+            self.finish_layout(cx);
         }
     }
 
@@ -301,6 +336,7 @@ impl Home {
             self.map = None;
             self.profiles = None;
             self.profile_subscription = None;
+            self.finish_layout(cx);
             self.address_visible = false;
             self.dialog = None;
         }
@@ -422,7 +458,11 @@ impl Home {
             self._clock = None;
         }
 
-        if self.active && phase == Phase::Connected && !profile.preferences.ultra_low_usage {
+        if self.active
+            && phase == Phase::Connected
+            && !profile.preferences.ultra_low_usage
+            && self.effective_layout().visible(Card::Traffic)
+        {
             if self._traffic.is_none() {
                 let client = self.client.clone();
                 let range = ["1m", "5m", "session"][self.range];
@@ -593,6 +633,75 @@ impl Home {
         if let Some(index) = self.restore_focus.take() {
             self.focus[index].focus(window, cx);
         }
+        cx.notify();
+    }
+
+    fn effective_layout(&self) -> Layout {
+        self.layout_preview.unwrap_or(self.layout)
+    }
+
+    fn finish_layout(&mut self, cx: &mut Context<Self>) {
+        self.layout_editor = None;
+        self.layout_subscription = None;
+        self.layout_preview = None;
+        self.layout_previous = None;
+        self.schedule(cx);
+    }
+
+    fn customize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let layout = self.effective_layout();
+        if self.private || !self.layout_loaded || self.layout_pending {
+            return;
+        }
+        let view = cx.new(|cx| Editor::new(layout, self.locale, self.palette, window, cx));
+        self.layout_preview = None;
+        self.schedule(cx);
+        self.layout_subscription = Some(cx.subscribe(&view, |home, _, event: &EditorEvent, cx| {
+            home.layout_editor = None;
+            home.layout_subscription = None;
+            match event {
+                EditorEvent::Close => home.restore_focus = Some(29),
+                EditorEvent::Preview(layout) => {
+                    home.layout_preview = Some(*layout);
+                    home.restore_focus = Some(30);
+                }
+                EditorEvent::Save(layout) => home.commit_layout(*layout, true, cx),
+            }
+            home.schedule(cx);
+            cx.notify();
+        }));
+        self.layout_editor = Some(view);
+        cx.notify();
+    }
+
+    fn commit_layout(&mut self, layout: Layout, keep_undo: bool, cx: &mut Context<Self>) {
+        if self.layout_pending {
+            return;
+        }
+        self.layout_pending = true;
+        let client = self.client.clone();
+        let prior = self.layout;
+        cx.spawn(async move |view, cx| {
+            let result = client
+                .run(move |client| home_layout::save(layout, client))
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.layout_pending = false;
+                match result {
+                    Ok(()) => {
+                        view.layout = layout;
+                        view.layout_previous =
+                            (keep_undo && view.active && !view.private).then_some(prior);
+                    }
+                    Err(error) => view.error = Some(error),
+                }
+                view.layout_preview = None;
+                view.restore_focus = Some(29);
+                view.schedule(cx);
+                cx.notify();
+            });
+        })
+        .detach();
         cx.notify();
     }
 
@@ -778,7 +887,7 @@ impl Home {
         cx: &Context<Self>,
         action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Stateful<Div> {
-        const IDS: [&str; 29] = [
+        const IDS: [&str; 39] = [
             "power",
             "alternate",
             "mode-tun",
@@ -808,6 +917,16 @@ impl Home {
             "import-cancel",
             "profiles",
             "server-shortcut",
+            "customize",
+            "layout-edit",
+            "layout-cancel",
+            "layout-save",
+            "layout-undo",
+            "home-tools-servers",
+            "home-tools-profiles",
+            "home-tools-import",
+            "home-tools-activity",
+            "home-open-budget",
         ];
         let mut element = design::button(
             IDS[i],
@@ -1162,7 +1281,8 @@ impl Render for Home {
             .flex_col()
             .gap(px(15.));
         let modal_open = self.dialog.is_some();
-        if !self.private && self.map.is_none() {
+        let layout = self.effective_layout();
+        if !self.private && layout.map && self.map.is_none() {
             self.map = Some(cx.new(|cx| RouteMap::new(l, p, cx)));
             self.update_map(cx);
         }
@@ -1217,6 +1337,16 @@ impl Render for Home {
                         header.child(
                             l.row()
                                 .child(self.button(
+                                    29,
+                                    "Customize home",
+                                    Some("tune"),
+                                    Button::Plain,
+                                    false,
+                                    !self.layout_loaded || self.layout_pending,
+                                    cx,
+                                    Home::customize,
+                                ))
+                                .child(self.button(
                                     27,
                                     "Profiles",
                                     Some("profiles"),
@@ -1239,6 +1369,73 @@ impl Render for Home {
                         )
                     }),
             )
+            .when(self.layout_preview.is_some(), |content| {
+                content.child(
+                    l.row()
+                        .justify_end()
+                        .flex_wrap()
+                        .child(self.button(
+                            30,
+                            "Back to editor",
+                            None,
+                            Button::Secondary,
+                            false,
+                            self.layout_pending,
+                            cx,
+                            Home::customize,
+                        ))
+                        .child(self.button(
+                            31,
+                            "Cancel",
+                            None,
+                            Button::Plain,
+                            false,
+                            self.layout_pending,
+                            cx,
+                            |view, _, cx| {
+                                view.layout_preview = None;
+                                view.schedule(cx);
+                                view.restore_focus = Some(29);
+                                cx.notify();
+                            },
+                        ))
+                        .child(self.button(
+                            32,
+                            "Save",
+                            None,
+                            Button::Primary,
+                            false,
+                            self.layout_pending,
+                            cx,
+                            |view, _, cx| {
+                                if let Some(layout) = view.layout_preview {
+                                    view.commit_layout(layout, true, cx);
+                                }
+                            },
+                        )),
+                )
+            })
+            .when(self.layout_previous.is_some() && !private, |content| {
+                content.child(
+                    l.row()
+                        .justify_between()
+                        .child(l.text("Home updated"))
+                        .child(self.button(
+                            33,
+                            "Undo",
+                            None,
+                            Button::Plain,
+                            false,
+                            self.layout_pending,
+                            cx,
+                            |view, _, cx| {
+                                if let Some(layout) = view.layout_previous {
+                                    view.commit_layout(layout, false, cx);
+                                }
+                            },
+                        )),
+                )
+            })
             .child(
                 l.row()
                     .gap(px(0.))
@@ -1252,6 +1449,7 @@ impl Render for Home {
                     .children(
                         self.map
                             .clone()
+                            .filter(|_| layout.map && !private)
                             .map(|map| div().w(relative(0.55)).min_w_0().p(px(10.)).child(map)),
                     ),
             );
@@ -1276,7 +1474,8 @@ impl Render for Home {
                     .child(l.text("Ultra Low Usage · Tests and data budgets are paused")),
             );
         }
-        content = content.child(
+        let mut cards: [Option<AnyElement>; 7] = std::array::from_fn(|_| None);
+        cards[Card::Readings as usize] = Some(
             l.row()
                 .child(design::card(p).flex_1().min_w_0().child(self.metric(
                     "clock",
@@ -1308,7 +1507,8 @@ impl Render for Home {
                                 |view, _, cx| view.ping(cx),
                             )),
                     ),
-                ),
+                )
+                .into_any_element(),
         );
         if !private {
             let address = self
@@ -1330,71 +1530,73 @@ impl Render for Home {
             } else {
                 l.text("Not checked")
             };
-            content = content.child(
-                design::card(p).child(
-                    l.row()
-                        .flex_wrap()
-                        .child(self.metric(
-                            "globe",
-                            if connected {
-                                "VPN IP address"
-                            } else {
-                                "Your IP address"
-                            },
-                            address_text,
-                        ))
-                        .children(
-                            self.address
-                                .as_ref()
-                                .and_then(|value| value["country"].as_str())
-                                .map(|code| l.text(code)),
-                        )
-                        .child(self.button(
-                            8,
-                            if self.address_visible {
-                                "Hide IP address"
-                            } else {
-                                "Show IP address"
-                            },
-                            Some(if self.address_visible {
-                                "eyeOff"
-                            } else {
-                                "eye"
-                            }),
-                            Button::Plain,
-                            self.address_visible,
-                            address.is_none() || self.address_pending,
-                            cx,
-                            |view, _, cx| {
-                                view.address_visible = !view.address_visible;
-                                cx.notify();
-                            },
-                        ))
-                        .child(self.button(
-                            9,
-                            "Look up IP address",
-                            Some("refresh"),
-                            Button::Plain,
-                            false,
-                            blocked || phase == Phase::Reconnecting || self.address_pending,
-                            cx,
-                            |view, _, cx| view.lookup(cx),
-                        ))
-                        .child(self.button(
-                            13,
-                            "Leak test",
-                            Some("shield"),
-                            Button::Secondary,
-                            false,
-                            !connected || self.busy.is_some(),
-                            cx,
-                            |_, _, cx| cx.emit(HomeEvent::Leak),
-                        )),
-                ),
+            cards[Card::Address as usize] = Some(
+                design::card(p)
+                    .child(
+                        l.row()
+                            .flex_wrap()
+                            .child(self.metric(
+                                "globe",
+                                if connected {
+                                    "VPN IP address"
+                                } else {
+                                    "Your IP address"
+                                },
+                                address_text,
+                            ))
+                            .children(
+                                self.address
+                                    .as_ref()
+                                    .and_then(|value| value["country"].as_str())
+                                    .map(|code| l.text(code)),
+                            )
+                            .child(self.button(
+                                8,
+                                if self.address_visible {
+                                    "Hide IP address"
+                                } else {
+                                    "Show IP address"
+                                },
+                                Some(if self.address_visible {
+                                    "eyeOff"
+                                } else {
+                                    "eye"
+                                }),
+                                Button::Plain,
+                                self.address_visible,
+                                address.is_none() || self.address_pending,
+                                cx,
+                                |view, _, cx| {
+                                    view.address_visible = !view.address_visible;
+                                    cx.notify();
+                                },
+                            ))
+                            .child(self.button(
+                                9,
+                                "Look up IP address",
+                                Some("refresh"),
+                                Button::Plain,
+                                false,
+                                blocked || phase == Phase::Reconnecting || self.address_pending,
+                                cx,
+                                |view, _, cx| view.lookup(cx),
+                            ))
+                            .child(self.button(
+                                13,
+                                "Leak test",
+                                Some("shield"),
+                                Button::Secondary,
+                                false,
+                                !connected || self.busy.is_some(),
+                                cx,
+                                |_, _, cx| cx.emit(HomeEvent::Leak),
+                            )),
+                    )
+                    .into_any_element(),
             );
         }
         if connected && !prefs.ultra_low_usage {
-            content = content.child(self.meter(cx));
+            cards[Card::Traffic as usize] = Some(self.meter(cx).into_any_element());
         }
         let server = profile
             .server
@@ -1444,7 +1646,7 @@ impl Render for Home {
                 )),
         );
         if !private {
-            content = content.child(server_card);
+            cards[Card::Server as usize] = Some(server_card.into_any_element());
             let mode = if prefs.tun {
                 0
             } else if prefs.system_proxy {
@@ -1485,7 +1687,7 @@ impl Render for Home {
                     move |view, _, cx| view.mode(i, cx),
                 ))
             });
-            content = content.child(
+            cards[Card::Mode as usize] = Some(
                 design::card(p)
                     .gap(px(8.))
                     .child(
@@ -1520,8 +1722,101 @@ impl Render for Home {
                                     Home::lan,
                                 ))
                             }),
-                    ),
+                    )
+                    .into_any_element(),
             );
+        }
+        if !private && layout.visible(Card::Tools) {
+            cards[Card::Tools as usize] = Some(
+                l.row()
+                    .flex_wrap()
+                    .child(self.button(
+                        34,
+                        "Servers",
+                        None,
+                        Button::Secondary,
+                        false,
+                        false,
+                        cx,
+                        |_, _, cx| cx.emit(HomeEvent::Servers),
+                    ))
+                    .child(self.button(
+                        35,
+                        "Profiles",
+                        None,
+                        Button::Secondary,
+                        false,
+                        false,
+                        cx,
+                        Home::profiles,
+                    ))
+                    .child(self.button(
+                        36,
+                        "Import",
+                        None,
+                        Button::Secondary,
+                        false,
+                        self.busy.is_some(),
+                        cx,
+                        Home::import,
+                    ))
+                    .child(self.button(
+                        37,
+                        "Activity",
+                        None,
+                        Button::Secondary,
+                        false,
+                        false,
+                        cx,
+                        |_, _, cx| cx.emit(HomeEvent::Activity),
+                    ))
+                    .into_any_element(),
+            );
+        }
+        if !private && !prefs.ultra_low_usage && profile.budget["enabled"] == true {
+            if let Some(id) = profile
+                .server
+                .as_ref()
+                .and_then(|server| server["id"].as_str())
+                .map(str::to_owned)
+            {
+                let used = profile.budget["usedBytes"].as_u64().unwrap_or_default();
+                let limit = profile.budget["limitBytes"].as_u64().unwrap_or_default();
+                let percent = (u128::from(used) * 100 / u128::from(limit.max(1))).min(100);
+                let label = format!(
+                    "{} · {} / {} · {percent}%",
+                    l.text("Data budget"),
+                    bytes(used),
+                    bytes(limit)
+                );
+                let target = cx.weak_entity();
+                let control = design::button(
+                    "home-open-budget",
+                    label.into(),
+                    p,
+                    Button::Secondary,
+                    &self.focus[38],
+                    false,
+                    false,
+                )
+                .w_full()
+                .justify_between()
+                .text_color(rgb(if percent >= 80 { p.warn } else { p.text }))
+                .child(design::icon("arrow", l, 16., p.muted));
+                cards[Card::Budget as usize] = Some(
+                    design::activate(control, false, move |_, cx| {
+                        let _ = target.update(cx, |_, cx| cx.emit(HomeEvent::Budget(id.clone())));
+                    })
+                    .into_any_element(),
+                );
+            }
+        }
+        for card in layout.cards {
+            if card.visible {
+                if let Some(element) = cards[card.id as usize].take() {
+                    content = content.child(element);
+                }
+            }
         }
         if !modal_open {
             if let Some(error) = &self.error {
@@ -1822,6 +2117,7 @@ impl Render for Home {
             )));
         }
         root.children(self.profiles.clone())
+            .children(self.layout_editor.clone())
     }
 }
 

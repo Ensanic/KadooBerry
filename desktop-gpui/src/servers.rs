@@ -228,6 +228,7 @@ pub struct Servers {
     health_running: bool,
     health_status: Option<String>,
     focus_sheet: bool,
+    queued_budget: Option<String>,
     _fields: [Subscription; 2],
 }
 impl EventEmitter<ServerEvent> for Servers {}
@@ -273,6 +274,7 @@ impl Servers {
             health_running: false,
             health_status: None,
             focus_sheet: false,
+            queued_budget: None,
             _fields: fields,
         };
         view.run(Request::Load, false, cx);
@@ -298,6 +300,16 @@ impl Servers {
         self.run(Request::Load, false, cx);
     }
 
+    pub fn open_budget(&mut self, id: String, cx: &mut Context<Self>) {
+        self.free_open = false;
+        if self.busy {
+            self.queued_budget = Some(id);
+        } else if self.server(&id).is_some() {
+            self.sheet = Some(Sheet::Manage(id.clone()));
+            self.detail(id, Detail::Budget, cx);
+        }
+    }
+
     fn open_free(&mut self, cx: &mut Context<Self>) {
         if self.free.is_none() {
             let client = self.client.clone();
@@ -314,6 +326,7 @@ impl Servers {
     pub fn leave(&mut self, cx: &mut Context<Self>) {
         self.stop(cx);
         self.clear_health_task();
+        self.queued_budget = None;
         self.sheet = None;
     }
 
@@ -347,6 +360,9 @@ impl Servers {
                 }
             }
             Err(error) => self.error = Some(error),
+        }
+        if let Some(id) = self.queued_budget.take() {
+            self.open_budget(id, cx);
         }
         cx.notify();
     }

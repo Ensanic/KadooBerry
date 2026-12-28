@@ -309,7 +309,7 @@ pub fn icon(name: &str, locale: Locale, size: f32, color: u32) -> Svg {
         .text_color(rgb(color))
 }
 
-pub fn brand(locale: Locale, palette: Palette) -> Div {
+pub fn brand_mark(locale: Locale) -> Div {
     let layer = |path: &'static str, color| {
         svg()
             .absolute()
@@ -318,7 +318,7 @@ pub fn brand(locale: Locale, palette: Palette) -> Div {
             .size(px(34.))
             .text_color(rgb(color))
     };
-    let mark = div()
+    div()
         .relative()
         .size(px(34.))
         .flex_none()
@@ -338,13 +338,16 @@ pub fn brand(locale: Locale, palette: Palette) -> Div {
                 "mark-accent.svg"
             },
             0xac88ff,
-        ));
+        ))
+}
+
+pub fn brand(locale: Locale, palette: Palette) -> Div {
     locale
         .row()
         .gap(px(9.))
         .text_color(rgb(palette.text))
         .font_weight(FontWeight::BOLD)
-        .child(mark)
+        .child(brand_mark(locale))
         .child(locale.text("KadooBerry"))
 }
 

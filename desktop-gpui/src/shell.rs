@@ -43,12 +43,14 @@ pub struct Shell {
     settings_events: Option<Subscription>,
     language: Option<Locale>,
     language_pending: bool,
+    sidebar_collapsed: bool,
+    sidebar_pending: bool,
     page: Page,
     private: bool,
     privacy_busy: bool,
     privacy_error: Option<String>,
     locale: Locale,
-    navigation: [FocusHandle; 8],
+    navigation: [FocusHandle; 9],
     _appearance: Subscription,
     _font_registration: Task<()>,
     _backend_updates: Task<()>,
@@ -96,14 +98,19 @@ impl Shell {
                     return;
                 }
             };
-            let startup_language = client
-                .run(crate::settings_guard::language)
+            let (startup_language, collapsed_sidebar) = client
+                .run(|client| {
+                    Ok((
+                        crate::settings_guard::language(client).ok().flatten(),
+                        crate::settings_guard::collapsed_sidebar(client),
+                    ))
+                })
                 .await
-                .ok()
-                .flatten();
+                .unwrap_or_default();
             if shell
                 .update(cx, |shell, cx| {
                     shell.client = Some(client.clone());
+                    shell.sidebar_collapsed = collapsed_sidebar;
                     if shell.language.is_none() {
                         if let Some(persian) = startup_language {
                             shell.set_language(
@@ -156,6 +163,8 @@ impl Shell {
             settings_events: None,
             language,
             language_pending: false,
+            sidebar_collapsed: false,
+            sidebar_pending: false,
             page: Page::Home,
             private: true,
             privacy_busy: false,
@@ -464,6 +473,61 @@ impl Shell {
         cx.notify();
     }
 
+    fn collapse_control(&self, p: Palette, cx: &Context<Self>) -> Stateful<Div> {
+        let l = self.locale;
+        let collapsed = self.sidebar_collapsed;
+        let label = l.text(if collapsed {
+            "Expand sidebar"
+        } else {
+            "Collapse sidebar"
+        });
+        let direction = if l.rtl() == collapsed {
+            Locale::Persian
+        } else {
+            Locale::English
+        };
+        let disabled = self.client.is_none() || self.sidebar_pending;
+        let control = design::button(
+            "sidebar-toggle",
+            "".into(),
+            p,
+            Button::Plain,
+            &self.navigation[8],
+            false,
+            disabled,
+        )
+        .size(px(30.))
+        .min_h(px(30.))
+        .px(px(0.))
+        .rounded(px(8.))
+        .child(design::icon("arrow", direction, 16., p.muted))
+        .tooltip(move |_, cx| cx.new(|_| design::Tooltip(label.clone(), p, l)).into());
+        let target = cx.weak_entity();
+        design::activate(control, disabled, move |_, cx| {
+            let _ = target.update(cx, |shell, cx| {
+                let Some(client) = shell.client.clone() else {
+                    return;
+                };
+                shell.sidebar_pending = true;
+                cx.spawn(async move |shell, cx| {
+                    let result = client
+                        .run(move |client| crate::settings_guard::save_sidebar(!collapsed, client))
+                        .await;
+                    let _ = shell.update(cx, |shell, cx| {
+                        shell.sidebar_pending = false;
+                        match result {
+                            Ok(()) => shell.sidebar_collapsed = !collapsed,
+                            Err(error) => shell.privacy_error = Some(error),
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+                cx.notify();
+            });
+        })
+    }
+
     fn nav(
         &self,
         i: usize,
@@ -478,9 +542,12 @@ impl Shell {
     ) -> Stateful<Div> {
         let action = std::rc::Rc::new(action);
         let target = cx.weak_entity();
+        let l = self.locale;
+        let collapsed = self.sidebar_collapsed;
+        let title = l.text(label);
         let button = design::button(
             id,
-            self.locale.text(label),
+            if collapsed { "".into() } else { title.clone() },
             palette,
             Button::Nav,
             &self.navigation[i],
@@ -489,9 +556,33 @@ impl Shell {
         )
         .w_full()
         .gap(px(11.))
-        .when(self.locale.rtl(), |item| item.justify_end())
-        .when(!self.locale.rtl(), |item| item.justify_start())
-        .when(!self.locale.rtl(), |item| item.flex_row_reverse())
+        .when(!collapsed && l.rtl(), |item| item.justify_end())
+        .when(!collapsed && !l.rtl(), |item| {
+            item.justify_start().flex_row_reverse()
+        })
+        .when(collapsed, |item| {
+            item.px(px(0.)).justify_center().tooltip(move |_, cx| {
+                cx.new(|_| design::Tooltip(title.clone(), palette, l))
+                    .into()
+            })
+        })
+        .when(selected && id != "privacy", |item| {
+            item.relative().child(
+                div()
+                    .absolute()
+                    .top(px(12.))
+                    .h(px(18.))
+                    .w(px(3.))
+                    .rounded_full()
+                    .bg(rgb(palette.primary))
+                    .when(l.rtl(), |item| {
+                        item.right(px(if collapsed { -10. } else { -12. }))
+                    })
+                    .when(!l.rtl(), |item| {
+                        item.left(px(if collapsed { -10. } else { -12. }))
+                    }),
+            )
+        })
         .child(design::icon(
             icon,
             self.locale,
@@ -553,6 +644,13 @@ impl Render for Shell {
                 window,
                 |shell, _, event: &HomeEvent, window, cx| match event {
                     HomeEvent::Servers => shell.open_servers(window, cx),
+                    HomeEvent::Activity => shell.open_activity(cx),
+                    HomeEvent::Budget(id) => {
+                        shell.open_servers(window, cx);
+                        if let Some(view) = &shell.servers {
+                            view.update(cx, |view, cx| view.open_budget(id.clone(), cx));
+                        }
+                    }
                     HomeEvent::Leak => {
                         shell.open_tests(window, cx);
                         if let Some(view) = &shell.tests {
@@ -569,7 +667,31 @@ impl Render for Shell {
             Some(Ok(snapshot)) if snapshot.blocked => "Kill Switch is blocking traffic.".to_owned(),
             Some(Ok(snapshot)) => snapshot.phase.clone(),
         };
-        let width = (f32::from(window.viewport_size().width) * 0.21).clamp(200., 244.);
+        let collapsed = self.sidebar_collapsed;
+        let width = if collapsed {
+            70.
+        } else {
+            (f32::from(window.viewport_size().width) * 0.21).clamp(200., 244.)
+        };
+        let collapse = self.collapse_control(p, cx);
+        let heading = if collapsed {
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(10.))
+                .pb(px(20.))
+                .child(design::brand_mark(l))
+                .child(collapse)
+        } else {
+            l.row()
+                .px(px(4.))
+                .pb(px(28.))
+                .justify_between()
+                .gap(px(4.))
+                .child(design::brand(l, p).text_size(px(20.)))
+                .child(collapse)
+        };
         let sidebar = div()
             .w(px(width))
             .h_full()
@@ -578,17 +700,12 @@ impl Render for Shell {
             .flex_col()
             .pt(px(24.))
             .pb(px(16.))
-            .px(px(12.))
+            .px(px(if collapsed { 10. } else { 12. }))
             .bg(rgb(p.surface))
             .border_color(rgb(p.line))
             .when(l.rtl(), |side| side.border_l_1())
             .when(!l.rtl(), |side| side.border_r_1())
-            .child(
-                div()
-                    .pb(px(28.))
-                    .px(px(4.))
-                    .child(design::brand(l, p).text_size(px(20.))),
-            )
+            .child(heading)
             .child(self.nav(
                 0,
                 "home",
@@ -705,7 +822,8 @@ impl Render for Shell {
                                 _ => 0x9396ac,
                             })),
                     )
-                    .child(l.text(&status)),
+                    .when(collapsed, |footer| footer.justify_center().px(px(0.)))
+                    .when(!collapsed, |footer| footer.child(l.text(&status))),
             );
         let body = div().flex_1().min_w_0().h_full();
         let body = match self.page {
