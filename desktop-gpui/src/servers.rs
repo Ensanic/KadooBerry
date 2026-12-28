@@ -158,10 +158,32 @@ enum Sheet {
         link: String,
         qr: Option<Arc<Image>>,
     },
-    Health(Value),
+    Health {
+        id: String,
+        report: Value,
+    },
+    Outbound {
+        id: String,
+        original: String,
+        editor: Entity<TextInput>,
+    },
+    Budget {
+        id: String,
+        data: Value,
+        limit: Entity<TextInput>,
+        enabled: bool,
+    },
     History(String),
     Chain,
 }
+#[derive(Clone, Copy)]
+enum Detail {
+    Share,
+    Health,
+    Outbound,
+    Budget,
+}
+
 const EDIT_FIELDS: [&str; 7] = [
     "Name",
     "Host",
@@ -202,6 +224,10 @@ pub struct Servers {
     chain: Vec<String>,
     batch: Option<Batch>,
     _probe: Option<Task<()>>,
+    _health_probe: Option<Task<()>>,
+    health_running: bool,
+    health_status: Option<String>,
+    focus_sheet: bool,
     _fields: [Subscription; 2],
 }
 impl EventEmitter<ServerEvent> for Servers {}
@@ -243,6 +269,10 @@ impl Servers {
             chain: Vec::new(),
             batch: None,
             _probe: None,
+            _health_probe: None,
+            health_running: false,
+            health_status: None,
+            focus_sheet: false,
             _fields: fields,
         };
         view.run(Request::Load, false, cx);
@@ -283,6 +313,7 @@ impl Servers {
 
     pub fn leave(&mut self, cx: &mut Context<Self>) {
         self.stop(cx);
+        self.clear_health_task();
         self.sheet = None;
     }
 
@@ -539,49 +570,241 @@ impl Servers {
         );
     }
 
-    fn detail(&mut self, id: String, share: bool, cx: &mut Context<Self>) {
+    fn detail(&mut self, id: String, detail: Detail, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
         self.busy = true;
         self.error = None;
+        self.health_status = None;
         let client = self.client.clone();
         cx.spawn(async move |view, cx| {
+            let target = id.clone();
             let result = client
-                .run(move |client| {
-                    if share {
-                        commands::export_server(id, client)
-                    } else {
-                        commands::server_health(Some(id), client)
-                    }
+                .run(move |client| match detail {
+                    Detail::Share | Detail::Outbound => commands::export_server(target, client),
+                    Detail::Health => commands::server_health(Some(target), client),
+                    Detail::Budget => Ok(commands::list_budgets(client)?[target].take()),
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
                 view.busy = false;
-                if matches!(view.sheet, Some(Sheet::Manage(_))) {
-                    match result {
-                        Ok(data) if share => {
-                            let link = data["shareLink"].as_str().unwrap_or_default().to_owned();
-                            let qr = data["qr"]
-                                .as_str()
-                                .and_then(|data| data.strip_prefix("data:image/svg+xml;base64,"))
-                                .and_then(|encoded| {
-                                    base64::engine::general_purpose::STANDARD
-                                        .decode(encoded)
-                                        .ok()
-                                })
-                                .map(|bytes| Arc::new(Image::from_bytes(ImageFormat::SVG, bytes)));
-                            view.sheet = Some(Sheet::Share { link, qr });
-                        }
-                        Ok(data) => view.sheet = Some(Sheet::Health(data)),
-                        Err(error) => view.error = Some(error),
-                    }
-                    cx.notify();
+                if !matches!(&view.sheet,Some(Sheet::Manage(current)) if current==&id) {
+                    return;
                 }
+                match result {
+                    Ok(data) => {
+                        view.sheet = Some(match detail {
+                            Detail::Share => {
+                                let link =
+                                    data["shareLink"].as_str().unwrap_or_default().to_owned();
+                                let qr = data["qr"]
+                                    .as_str()
+                                    .and_then(|data| {
+                                        data.strip_prefix("data:image/svg+xml;base64,")
+                                    })
+                                    .and_then(|encoded| {
+                                        base64::engine::general_purpose::STANDARD
+                                            .decode(encoded)
+                                            .ok()
+                                    })
+                                    .map(|bytes| {
+                                        Arc::new(Image::from_bytes(ImageFormat::SVG, bytes))
+                                    });
+                                Sheet::Share { link, qr }
+                            }
+                            Detail::Outbound => {
+                                let original = serde_json::to_string_pretty(&data["outbound"])
+                                    .expect("JSON value serializes");
+                                let editor = cx.new(|cx| {
+                                    TextInput::new(
+                                        view.l.text("Xray outbound"),
+                                        original.clone().into(),
+                                        view.p,
+                                        cx,
+                                    )
+                                    .preserve_lines()
+                                });
+                                Sheet::Outbound {
+                                    id,
+                                    original,
+                                    editor,
+                                }
+                            }
+                            Detail::Health => Sheet::Health { id, report: data },
+                            Detail::Budget => {
+                                let enabled = data["enabled"].as_bool().unwrap_or(true);
+                                let value = data["limitBytes"]
+                                    .as_u64()
+                                    .map_or(100, |bytes| bytes / 1_048_576);
+                                let limit = cx.new(|cx| {
+                                    TextInput::new(
+                                        view.l.text("Limit in MB"),
+                                        value.to_string().into(),
+                                        view.p,
+                                        cx,
+                                    )
+                                });
+                                Sheet::Budget {
+                                    id,
+                                    data,
+                                    limit,
+                                    enabled,
+                                }
+                            }
+                        });
+                        view.focus_sheet = true;
+                    }
+                    Err(error) => view.error = Some(error),
+                }
+                cx.notify();
             });
         })
         .detach();
         cx.notify();
+    }
+
+    fn save_outbound(&mut self, cx: &mut Context<Self>) {
+        let Some(Sheet::Outbound { id, editor, .. }) = &self.sheet else {
+            return;
+        };
+        let data = editor.read(cx).value().to_owned();
+        let id = id.clone();
+        self.run(Request::EditOutbound { id, data }, true, cx);
+    }
+
+    fn save_budget(&mut self, cx: &mut Context<Self>) {
+        let Some(Sheet::Budget {
+            id, limit, enabled, ..
+        }) = &self.sheet
+        else {
+            return;
+        };
+        let value = limit.read(cx).value().trim().parse::<u64>();
+        let Ok(limit_mb @ 1..=1_000_000_000) = value else {
+            self.error = Some("Use a positive whole number of MB up to 1 billion.".into());
+            cx.notify();
+            return;
+        };
+        self.run(
+            Request::SetDataBudget {
+                server_id: id.clone(),
+                limit_mb,
+                enabled: *enabled,
+            },
+            true,
+            cx,
+        );
+    }
+
+    fn clear_health_task(&mut self) {
+        self._health_probe = None;
+        self.health_running = false;
+        self.health_status = None;
+    }
+
+    fn probe_health(&mut self, cx: &mut Context<Self>) {
+        let Some(Sheet::Health { id, .. }) = &self.sheet else {
+            return;
+        };
+        if self.health_running || self.model.quiet() {
+            return;
+        }
+        self.health_running = true;
+        self.health_status = None;
+        let id = id.clone();
+        let client = self.client.clone();
+        self._health_probe =
+            Some(cx.spawn(async move |view, cx| {
+                let mut samples = Vec::new();
+                for index in 0..5 {
+                    let alive=view.update(cx,|view,cx|{
+                    if matches!(&view.sheet,Some(Sheet::Health{id:current,..}) if current==&id){
+                        view.health_status=Some(format!("{}/5…",index+1));
+                        cx.notify();
+                        true
+                    }else{false}
+                }).unwrap_or(false);
+                    if !alive {
+                        return;
+                    }
+                    let target = id.clone();
+                    if let Ok(delay) = client
+                        .run(move |client| commands::ping(target, client))
+                        .await
+                    {
+                        samples.push(delay);
+                    }
+                    if index < 4 {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(200))
+                            .await;
+                    }
+                }
+                let target = id.clone();
+                let result = client
+                    .run(move |client| commands::server_health(Some(target), client))
+                    .await;
+                let _ = view.update(cx, |view, cx| {
+                    view.health_running = false;
+                    if let Some(Sheet::Health {
+                        id: current,
+                        report,
+                    }) = &mut view.sheet
+                    {
+                        if current == &id {
+                            let missed = (5 - samples.len()) * 20;
+                            view.health_status = Some(if samples.is_empty() {
+                                view.l.text("Loss 100% · No reply").to_string()
+                            } else {
+                                let mean =
+                                    samples.iter().copied().sum::<u64>() / samples.len() as u64;
+                                let jitter = samples
+                                    .windows(2)
+                                    .map(|pair| pair[0].abs_diff(pair[1]))
+                                    .sum::<u64>()
+                                    / samples.len().saturating_sub(1).max(1) as u64;
+                                format!(
+                                    "{mean} ms · {} {jitter} ms · {} {missed}%",
+                                    view.l.text("Jitter"),
+                                    view.l.text("Loss")
+                                )
+                            });
+                            if let Ok(result) = result {
+                                *report = result;
+                            }
+                            cx.notify();
+                        }
+                    }
+                });
+            }));
+        cx.notify();
+    }
+
+    fn clear_health(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let question = self.l.text("Clear this server’s measurements?");
+        let labels = [
+            PromptButton::cancel(self.l.text("Cancel")),
+            PromptButton::Other(self.l.text("Clear")),
+        ];
+        let answer = window.prompt(PromptLevel::Warning, &question, None, &labels, cx);
+        let client = self.client.clone();
+        cx.spawn(async move |view, cx| {
+            if answer.await != Ok(1) {
+                return;
+            }
+            let result = client
+                .run(move |client| commands::clear_server_health(Some(id), client))
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                match result {
+                    Ok(()) => view.sheet = None,
+                    Err(error) => view.error = Some(error),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn confirm(
@@ -1117,6 +1340,10 @@ fn filter_label(i: usize, key: &str, l: Locale) -> String {
 
 impl Render for Servers {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.focus_sheet) {
+            let focus = self.focus("close-sheet", cx);
+            window.on_next_frame(move |window, cx| focus.focus(window, cx));
+        }
         let p = self.p;
         let l = self.l;
         let view_tabs = design::tabs(p, l)
@@ -1422,7 +1649,9 @@ impl Render for Servers {
                 .server(id)
                 .map_or_else(|| l.text("Server"), |s| s.name.clone().into()),
             Some(Sheet::Share { .. }) => l.text("Share server"),
-            Some(Sheet::Health(_)) => l.text("Server health"),
+            Some(Sheet::Health { .. }) => l.text("Server health"),
+            Some(Sheet::Outbound { .. }) => l.text("Xray outbound"),
+            Some(Sheet::Budget { .. }) => l.text("Data budget"),
             Some(Sheet::History(_)) => l.text("Subscription history"),
             Some(Sheet::Chain) => l.text("Chain Tunnel"),
             None => "".into(),
@@ -1443,6 +1672,7 @@ impl Render for Servers {
                     self.busy,
                     cx,
                     |view, _, cx| {
+                        view.clear_health_task();
                         view.sheet = None;
                         cx.notify();
                     },
@@ -1461,6 +1691,19 @@ impl Render for Servers {
                     if locked {
                         sheet = sheet.child(l.text("Protected configuration — credentials and address are locked and cannot be edited or shared."));
                     } else {
+                        let raw = id.clone();
+                        tab_order.push(self.focus("outbound", cx));
+                        sheet = sheet.child(self.button(
+                            "outbound",
+                            "Xray outbound",
+                            None,
+                            Button::Secondary,
+                            false,
+                            self.busy,
+                            cx,
+                            move |view, _, cx| view.detail(raw.clone(), Detail::Outbound, cx),
+                        ));
+
                         let edit = id.clone();
                         let share = id.clone();
                         let duplicate = id.clone();
@@ -1487,7 +1730,7 @@ impl Render for Servers {
                                 false,
                                 self.busy,
                                 cx,
-                                move |view, _, cx| view.detail(share.clone(), true, cx),
+                                move |view, _, cx| view.detail(share.clone(), Detail::Share, cx),
                             ))
                             .child(self.button(
                                 "duplicate-server",
@@ -1510,6 +1753,18 @@ impl Render for Servers {
                     }
                     tab_order
                         .extend(["server-health", "delete-server"].map(|id| self.focus(id, cx)));
+                    let budget = id.clone();
+                    tab_order.push(self.focus("budget", cx));
+                    sheet = sheet.child(self.button(
+                        "budget",
+                        "Data budget",
+                        None,
+                        Button::Secondary,
+                        false,
+                        self.busy,
+                        cx,
+                        move |view, _, cx| view.detail(budget.clone(), Detail::Budget, cx),
+                    ));
                     let health = id.clone();
                     sheet = sheet.child(self.button(
                         "server-health",
@@ -1519,7 +1774,7 @@ impl Render for Servers {
                         false,
                         self.busy,
                         cx,
-                        move |view, _, cx| view.detail(health.clone(), false, cx),
+                        move |view, _, cx| view.detail(health.clone(), Detail::Health, cx),
                     ));
                     sheet = sheet.child(self.button(
                         "delete-server",
@@ -1597,8 +1852,166 @@ impl Render for Servers {
                     },
                 ));
             }
-            Some(Sheet::Health(report)) => {
-                sheet = sheet.child(crate::activity::health_card(report, p, l));
+            Some(Sheet::Health { id, report }) => {
+                let id = id.clone();
+                sheet = sheet
+                    .child(crate::activity::health_card(report, p, l))
+                    .child(l.text("Application probe loss (not ICMP). Avoids background polling."));
+                if let Some(status) = self.health_status.clone() {
+                    sheet = sheet.child(status);
+                }
+                tab_order.extend(["health-ping", "health-clear"].map(|id| self.focus(id, cx)));
+                sheet = sheet
+                    .child(self.button(
+                        "health-ping",
+                        "Run 5 probes",
+                        Some("signal"),
+                        Button::Primary,
+                        false,
+                        self.health_running || self.model.quiet(),
+                        cx,
+                        |view, _, cx| view.probe_health(cx),
+                    ))
+                    .child(self.button(
+                        "health-clear",
+                        "Clear history",
+                        None,
+                        Button::Plain,
+                        false,
+                        self.health_running,
+                        cx,
+                        move |view, window, cx| view.clear_health(id.clone(), window, cx),
+                    ));
+            }
+            Some(Sheet::Outbound {
+                original, editor, ..
+            }) => {
+                let original = original.clone();
+                let editor = editor.clone();
+                tab_order.push(editor.focus_handle(cx));
+                tab_order.extend(
+                    ["format-json", "reset-json", "copy-json", "save-outbound"]
+                        .map(|id| self.focus(id, cx)),
+                );
+                sheet=sheet.child(l.text("Contains credentials. Edit only a trusted server. Disconnect it before saving."))
+                    .child(editor.clone())
+                    .child(l.row().flex_wrap()
+                        .child(self.button("format-json","Format JSON",None,Button::Plain,false,self.busy,cx,|view,_,cx|{
+                            let Some(Sheet::Outbound{editor,..})=&view.sheet else{return;};
+                            match serde_json::from_str::<Value>(editor.read(cx).value()){
+                                Ok(value)=>{
+                                    let text=serde_json::to_string_pretty(&value).expect("JSON value serializes");
+                                    editor.update(cx,|field,cx|field.set_value(text.into(),cx));
+                                    view.error=None;
+                                }
+                                Err(_)=>view.error=Some("Invalid outbound".into()),
+                            }
+                            cx.notify();
+                        }))
+                        .child(self.button("reset-json","Reset",None,Button::Plain,false,self.busy,cx,move |view,_,cx|{
+                            if let Some(Sheet::Outbound{editor,..})=&view.sheet {
+                                editor.update(cx,|field,cx|field.set_value(original.clone().into(),cx));
+                            }
+                            cx.notify();
+                        }))
+                        .child(self.button("copy-json","Copy JSON",Some("copy"),Button::Plain,false,self.busy,cx,|view,_,cx|{
+                            if let Some(Sheet::Outbound{editor,..})=&view.sheet {
+                                let text=editor.read(cx).value().to_owned();
+                                cx.write_clipboard(ClipboardKind::Standard,ClipboardItem::new_string(text));
+                            }
+                        })))
+                    .child(self.button("save-outbound","Save changes",None,Button::Primary,false,self.busy,cx,|view,_,cx|view.save_outbound(cx)));
+            }
+            Some(Sheet::Budget {
+                id,
+                data,
+                limit,
+                enabled,
+            }) => {
+                let id = id.clone();
+                let limit = limit.clone();
+                let exists = data.is_object();
+                let enabled = *enabled;
+                let used = data["usedBytes"].as_u64().unwrap_or_default();
+                let limit_bytes = data["limitBytes"].as_u64().unwrap_or_default();
+                let percent =
+                    (u128::from(used) * 100 / u128::from(limit_bytes.max(1))).min(100) as u32;
+                let name = self
+                    .server(&id)
+                    .map_or("", |server| server.name.as_str())
+                    .to_owned();
+                sheet = sheet
+                    .child(
+                        l.text(
+                            "Warn at 80% and disconnect at 100%. Usage accumulates until reset.",
+                        ),
+                    )
+                    .child(name)
+                    .when(exists, |el| {
+                        el.child(format!(
+                            "{} / {} MB · {percent}%",
+                            used / 1_048_576,
+                            limit_bytes / 1_048_576
+                        ))
+                    })
+                    .when(self.model.quiet(), |el| {
+                        el.child(l.text("Tracking and enforcement are paused in Ultra Low Usage."))
+                    })
+                    .child(l.text("Limit in MB"))
+                    .child(limit.clone());
+                tab_order.push(limit.focus_handle(cx));
+                let focus = self.focus("budget-toggle", cx);
+                tab_order.extend([focus.clone(), self.focus("save-budget", cx)]);
+                if exists {
+                    tab_order.push(self.focus("reset-budget", cx));
+                }
+                let target = cx.weak_entity();
+                let toggle = design::activate(
+                    design::toggle(p, l, enabled, &focus),
+                    self.busy,
+                    move |_, cx| {
+                        let _ = target.update(cx, |view, cx| {
+                            if let Some(Sheet::Budget { enabled, .. }) = &mut view.sheet {
+                                *enabled = !*enabled;
+                                cx.notify();
+                            }
+                        });
+                    },
+                );
+                sheet = sheet
+                    .child(l.row().child(l.text("Enforce budget")).child(toggle))
+                    .child(self.button(
+                        "save-budget",
+                        "Save budget",
+                        None,
+                        Button::Primary,
+                        false,
+                        self.busy,
+                        cx,
+                        |view, _, cx| view.save_budget(cx),
+                    ))
+                    .when(exists, |el| {
+                        el.child(self.button(
+                            "reset-budget",
+                            "Reset usage",
+                            None,
+                            Button::Plain,
+                            false,
+                            self.busy,
+                            cx,
+                            move |view, window, cx| {
+                                view.confirm(
+                                    "Reset usage?",
+                                    "Reset usage",
+                                    Request::ResetDataBudget {
+                                        server_id: id.clone(),
+                                    },
+                                    window,
+                                    cx,
+                                )
+                            },
+                        ))
+                    });
             }
             Some(Sheet::History(group)) => {
                 let group = group.clone();
@@ -1691,6 +2104,7 @@ impl Render for Servers {
             .child(design::sheet(p, l, sheet).on_key_down(cx.listener(
                 move |view, event: &KeyDownEvent, window, cx| {
                     if event.keystroke.key == "escape" && !view.busy {
+                        view.clear_health_task();
                         view.sheet = None;
                         cx.notify();
                         cx.stop_propagation();
