@@ -451,7 +451,7 @@ impl Diagnostics {
                 _ => "Test unavailable",
             };
             design::card(p).py(px(12.)).child(l.row().justify_between().child(l.text(title)).child(div().text_color(rgb(color)).child(l.text(label))))
-                .child(div().text_size(px(13.)).text_color(rgb(p.muted)).child(l.text(guidance)))
+                .child(div().text_size(gpui::rems((13.) / 16.)).text_color(rgb(p.muted)).child(l.text(guidance)))
                 .when(!addresses.is_empty(), |card| card.child(self.control(13+i, if i==0 {"show-dns"} else {"show-webrtc"},
                     if self.reveal[i] {"Hide IP address"} else {"Show IP address"},Button::Plain,false,cx,move |view,_,_| view.reveal[i] = !view.reveal[i])))
                 .when(self.reveal[i], |card| card.children(addresses.iter().map(|seen|
@@ -532,7 +532,7 @@ impl Render for Diagnostics {
                             .child(
                                 div()
                                     .text_color(rgb(p.muted))
-                                    .text_size(px(13.))
+                                    .text_size(gpui::rems((13.) / 16.))
                                     .child(l.text(hint)),
                             ),
                     )
@@ -578,6 +578,7 @@ impl Render for Diagnostics {
         let root = div().relative().size_full().child(div().id("tests-scroll").size_full().overflow_y_scroll()
             .child(l.body(div()).w(relative(0.95)).max_w(px(980.)).mx_auto().px(px(12.)).pt(px(24.)).pb(px(40.))
                 .flex().flex_col().gap(px(12.)).child(l.title("Tests",26.))
+                        .children(crate::guide::banner(cx))
                 .when(!self.access.connected || self.access.low,|view| view.child(l.text(if !self.access.connected {"Connect to a server first."} else {"Disabled while saving data"})))
                 .child(design::card(p).gap(px(4.)).children(rows))
                 .child(design::card(p).child(l.title("IP & connection quality",15.))

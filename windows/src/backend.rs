@@ -27,8 +27,10 @@ pub struct Snapshot {
     pub phase: String,
     pub blocked: bool,
     pub dns_active: bool,
+    pub ultra_low_usage: bool,
     pub theme: ThemePreference,
     pub revision: u64,
+    pub log_generation: Option<u64>,
     pub exit_requested: bool,
 }
 
@@ -47,6 +49,7 @@ impl Host {
 struct Shared {
     desktop: Mutex<Desktop>,
     stopping: AtomicBool,
+    follow_log: Arc<AtomicBool>,
     monitor: OnceLock<Thread>,
     #[cfg(windows)]
     hotkeys: OnceLock<Thread>,
@@ -83,6 +86,11 @@ impl Client {
         self.changes.clone()
     }
 
+    /// Deliver log revisions through the existing monitor only while a native view follows them.
+    pub fn follow_log(&self, follow: bool) {
+        self.shared.follow_log.store(follow, Ordering::Relaxed);
+    }
+
     pub(crate) fn stopping(&self) -> bool {
         self.shared.stopping.load(Ordering::Acquire)
     }
@@ -114,6 +122,26 @@ impl Client {
         if let Some(thread) = self.shared.hotkeys.get() {
             thread.unpark();
         }
+    }
+
+    /// Build the same local-only summary as the reference desktop.
+    /// Only connection state, counts and flags leave the shared session lock.
+    pub fn diagnostics_summary(&self) -> Result<String, String> {
+        let mut desktop = self.lock()?;
+        let status = desktop.session_status();
+        let profile = &desktop.profile;
+        let prefs = &profile.preferences;
+        Ok(format!(
+            "KadooBerry {} / Desktop\nMode = {}\nPhase = {}\nServers = {}\nSubscriptions = {}\nKill switch = {}\nLow usage = {}\nHistory paused = {}",
+            env!("CARGO_PKG_VERSION"),
+            if prefs.tun { "TUN" } else { "Proxy" },
+            status["phase"].as_str().unwrap_or(""),
+            profile.servers.len(),
+            profile.subscriptions.len(),
+            prefs.kill_switch,
+            prefs.ultra_low_usage,
+            prefs.no_history,
+        ))
     }
 
     /// Return the isolated native host directory for desktop UI preferences.
@@ -195,10 +223,12 @@ impl Backend {
             let _ = system::startup(true, host.is_native());
         }
         let (changes, receiver) = watch::channel(Snapshot::default());
+        let follow_log = Arc::new(AtomicBool::new(false));
         let mut desktop = Desktop {
             host,
             exit_requested: false,
             changes,
+            follow_log: follow_log.clone(),
             folder,
             profile,
             engine,
@@ -220,6 +250,7 @@ impl Backend {
             shared: Arc::new(Shared {
                 desktop: Mutex::new(desktop),
                 stopping: AtomicBool::new(false),
+                follow_log,
                 monitor: OnceLock::new(),
                 #[cfg(windows)]
                 hotkeys: OnceLock::new(),
@@ -324,12 +355,15 @@ impl Desktop {
                 .to_owned(),
             blocked: self.holding_back() && status["phase"] != "Connected",
             dns_active: self.resolver_id.is_some(),
+            ultra_low_usage: self.profile.preferences.ultra_low_usage,
             theme: match self.profile.preferences.theme.as_str() {
                 "light" => ThemePreference::Light,
                 "dark" => ThemePreference::Dark,
                 _ => ThemePreference::System,
             },
             revision: self.revision,
+            log_generation: (self.follow_log.load(Ordering::Relaxed) && !system::private_session())
+                .then(|| self.engine.log_generation()),
             exit_requested: self.exit_requested,
         };
         self.changes.send_if_modified(|current| {
@@ -382,6 +416,36 @@ mod tests {
             .enable_all()
             .build()
             .unwrap()
+    }
+
+    #[test]
+    fn diagnostics_only_exposes_counts_phase_and_flags() {
+        let folder = TestProfile::new();
+        let runtime = runtime();
+        let backend = Backend::open(folder.0.clone(), runtime.handle(), Host::Native).unwrap();
+        let client = backend.client();
+        commands::dispatch(
+            Request::Import {
+                text: "socks://fixture-user:fixture-password@192.0.2.10:1080#PrivateName".into(),
+                group: String::new(),
+                password: None,
+            },
+            &client,
+        )
+        .unwrap();
+        let report = client.diagnostics_summary().unwrap();
+        assert_eq!(report.lines().count(), 8);
+        assert!(report.contains("Phase = Disconnected"));
+        assert!(report.contains("Servers = 1"));
+        assert!(report.contains("Subscriptions = 0"));
+        for secret in [
+            "fixture-user",
+            "fixture-password",
+            "192.0.2.10",
+            "PrivateName",
+        ] {
+            assert!(!report.contains(secret), "{secret}");
+        }
     }
 
     #[test]

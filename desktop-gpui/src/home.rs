@@ -70,6 +70,7 @@ struct Profile {
     status: Value,
     server: Option<Value>,
     budget: Value,
+    empty: bool,
 }
 
 impl Profile {
@@ -89,6 +90,7 @@ impl Profile {
             status: value["status"].take(),
             server,
             budget: value["budget"].take(),
+            empty: value["servers"].as_array().is_none_or(Vec::is_empty),
         })
     }
 }
@@ -186,6 +188,7 @@ struct ImportForm {
 }
 
 pub enum HomeEvent {
+    Empty,
     Servers,
     Leak,
     Activity,
@@ -340,6 +343,9 @@ impl Home {
             self.address_visible = false;
             self.dialog = None;
         }
+        if !private && self.profile.as_ref().is_some_and(|profile| profile.empty) {
+            cx.emit(HomeEvent::Empty);
+        }
         self.schedule(cx);
         cx.notify();
     }
@@ -384,6 +390,9 @@ impl Home {
         let before = self.session();
         match result.and_then(Profile::read) {
             Ok(profile) => {
+                if !self.private && profile.empty {
+                    cx.emit(HomeEvent::Empty);
+                }
                 self.profile = Some(profile);
                 self.sampled_at = Instant::now();
                 if close_dialog {
@@ -981,13 +990,13 @@ impl Home {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(gpui::rems((12.5) / 16.))
                             .text_color(rgb(p.muted))
                             .child(l.text(label)),
                     )
                     .child(
                         div()
-                            .text_size(px(20.))
+                            .text_size(gpui::rems((20.) / 16.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .truncate()
                             .child(value),
@@ -1165,7 +1174,7 @@ impl Home {
             .child(
                 l.row()
                     .justify_between()
-                    .text_size(px(12.))
+                    .text_size(gpui::rems((12.) / 16.))
                     .text_color(rgb(p.muted))
                     .child(totals)
                     .child(peaks),
@@ -1346,16 +1355,18 @@ impl Render for Home {
                                     cx,
                                     Home::customize,
                                 ))
-                                .child(self.button(
-                                    27,
-                                    "Profiles",
-                                    Some("profiles"),
-                                    Button::Secondary,
-                                    false,
-                                    self.busy.is_some(),
-                                    cx,
-                                    Home::profiles,
-                                ))
+                                .when(!p.simple, |tools| {
+                                    tools.child(self.button(
+                                        27,
+                                        "Profiles",
+                                        Some("profiles"),
+                                        Button::Secondary,
+                                        false,
+                                        self.busy.is_some(),
+                                        cx,
+                                        Home::profiles,
+                                    ))
+                                })
                                 .child(self.button(
                                     7,
                                     "Import",
@@ -1369,6 +1380,7 @@ impl Render for Home {
                         )
                     }),
             )
+            .children(crate::guide::banner(cx))
             .when(self.layout_preview.is_some(), |content| {
                 content.child(
                     l.row()

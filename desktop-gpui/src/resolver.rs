@@ -269,7 +269,7 @@ impl Resolver {
             .rounded_full()
             .bg(rgb(p.track))
             .text_color(rgb(p.muted))
-            .text_size(px(12.))
+            .text_size(gpui::rems((12.) / 16.))
             .child(l.text(if reason.is_some() {
                 "Without VPN only"
             } else {
@@ -304,7 +304,7 @@ impl Resolver {
                     )
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(gpui::rems((13.) / 16.))
                             .text_color(rgb(p.muted))
                             .child(addresses),
                     ),
@@ -442,6 +442,7 @@ impl Render for Resolver {
         let root = div().relative().size_full().child(div().id("dns-scroll").size_full().overflow_y_scroll()
             .child(l.body(div()).w(relative(0.95)).max_w(px(980.)).mx_auto().px(px(12.)).pt(px(24.)).pb(px(40.))
                 .flex().flex_col().gap(px(12.)).child(l.title("DNS",26.))
+                        .children(crate::guide::banner(cx))
                 .child(design::card(p).child(header))
                 .child(l.row().justify_between().child(l.title("Saved DNS servers",15.))
                     .child(self.button("dns-add","Add DNS",Button::Secondary,&self.focus[0],self.busy,cx,|view,window,cx|
@@ -450,7 +451,7 @@ impl Render for Resolver {
                 .when(self.busy, |view| view.child(l.text("Loading…")))
                 .when(self.model.rows.is_empty() && !self.busy, |view| view.child(design::card(p).child(l.text("No saved DNS servers yet"))))
                 .children(self.model.rows.iter().map(|server| self.row(server,cx)))
-                .child(div().text_size(px(13.)).text_color(rgb(p.muted)).child(l.text("On its own, a DNS changes only name lookups. Your IP address stays the same and traffic is not encrypted. It stops when KadooBerry closes.")))));
+                .child(div().text_size(gpui::rems((13.) / 16.)).text_color(rgb(p.muted)).child(l.text("On its own, a DNS changes only name lookups. Your IP address stays the same and traffic is not encrypted. It stops when KadooBerry closes.")))));
         let Some(dialog) = &self.dialog else {
             return root;
         };

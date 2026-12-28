@@ -346,30 +346,33 @@ impl Render for FreeConfigs {
                 .as_ref()
                 .expect("reported free configurations")
                 .working[i];
-            let row =
-                l.row()
-                    .id(("free-server", i))
-                    .flex_wrap()
-                    .gap(px(10.))
-                    .bg(rgb(p.surface))
-                    .p(px(10.))
-                    .rounded(px(12.))
-                    .border_1()
-                    .border_color(rgb(p.line))
-                    .children(crate::servers::country_code(&candidate.name).map(design::flag))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(candidate.name.clone())
-                            .child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(
-                                format!(
+            let row = l
+                .row()
+                .id(("free-server", i))
+                .flex_wrap()
+                .gap(px(10.))
+                .bg(rgb(p.surface))
+                .p(px(10.))
+                .rounded(px(12.))
+                .border_1()
+                .border_color(rgb(p.line))
+                .children(crate::servers::country_code(&candidate.name).map(design::flag))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(candidate.name.clone())
+                        .child(
+                            div()
+                                .text_size(gpui::rems((12.) / 16.))
+                                .text_color(rgb(p.muted))
+                                .child(format!(
                                     "{} · {}:{}",
                                     candidate.protocol, candidate.host, candidate.port
-                                ),
-                            )),
-                    )
-                    .child(format!("{} ms", candidate.ping_ms));
+                                )),
+                        ),
+                )
+                .child(format!("{} ms", candidate.ping_ms));
             body = body.child(
                 row.child(self.button(
                     &format!("save:{i}"),

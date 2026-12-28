@@ -39,8 +39,8 @@ impl Locale {
     pub fn typography<S: Styled>(self, style: S, size: f32, leading: f32, weight: FontWeight) -> S {
         style
             .font_family(if self.rtl() { "Dastkhat" } else { "Inter" })
-            .text_size(px(size))
-            .line_height(px(size * leading))
+            .text_size(gpui::rems((size) / 16.))
+            .line_height(gpui::rems((size * leading) / 16.))
             .font_weight(weight)
             .text_align(if self.rtl() {
                 TextAlign::Right
@@ -52,8 +52,8 @@ impl Locale {
     pub fn body(self, style: Div) -> Div {
         style
             .font_family(if self.rtl() { "Dastkhat" } else { "Inter" })
-            .text_size(px(15.))
-            .line_height(px(if self.rtl() { 24.75 } else { 22.5 }))
+            .text_size(gpui::rems((15.) / 16.))
+            .line_height(gpui::rems((if self.rtl() { 24.75 } else { 22.5 }) / 16.))
             .text_align(if self.rtl() {
                 TextAlign::Right
             } else {
@@ -72,8 +72,10 @@ impl Locale {
 
     pub fn title(self, key: &str, size: f32) -> impl IntoElement {
         div()
-            .text_size(px(size))
-            .line_height(px(size * if self.rtl() { 1.45 } else { 1.2 }))
+            .text_size(gpui::rems((size) / 16.))
+            .line_height(gpui::rems(
+                (size * if self.rtl() { 1.45 } else { 1.2 }) / 16.,
+            ))
             .font_weight(FontWeight::BOLD)
             .child(self.text(key))
     }
@@ -116,14 +118,21 @@ pub struct Palette {
     pub good: u32,
     pub warn: u32,
     pub raised: u32,
+    pub logo_locale: Option<Locale>,
+    pub simple: bool,
+    pub reduce_motion: bool,
+    pub contrast: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Accent {
+    #[default]
     Berry,
     Ocean,
     Pine,
     Rose,
+    Custom,
 }
 
 impl Palette {
@@ -148,6 +157,10 @@ impl Palette {
                 good: 0x5fe0bf,
                 warn: 0xffc46b,
                 raised: 0x353445,
+                logo_locale: None,
+                simple: false,
+                reduce_motion: false,
+                contrast: false,
             }
         } else {
             Self {
@@ -169,18 +182,26 @@ impl Palette {
                 good: 0x0a8a6c,
                 warn: 0xb06a00,
                 raised: 0xffffff,
+                logo_locale: None,
+                simple: false,
+                reduce_motion: false,
+                contrast: false,
             }
         }
     }
 
-    pub fn accent(mut self, accent: Accent) -> Self {
+    pub fn accent(self, accent: Accent) -> Self {
         let (light, dark) = match accent {
-            Accent::Berry => (0x7040cf, 0xb69bff),
+            Accent::Berry | Accent::Custom => (0x7040cf, 0xb69bff),
             Accent::Ocean => (0x0066a4, 0x8acaff),
             Accent::Pine => (0x006e59, 0x77dfbe),
             Accent::Rose => (0xa92764, 0xff9ece),
         };
-        self.primary = if self.dark { dark } else { light };
+        self.with_primary(if self.dark { dark } else { light })
+    }
+
+    pub fn with_primary(mut self, primary: u32) -> Self {
+        self.primary = primary;
         // workspace.js recomputes tonal in sRGB when applying appearance preferences.
         let amount = if self.dark { 18 } else { 11 };
         self.tonal = [16, 8, 0].into_iter().fold(0u32, |color, shift| {
@@ -347,7 +368,7 @@ pub fn brand(locale: Locale, palette: Palette) -> Div {
         .gap(px(9.))
         .text_color(rgb(palette.text))
         .font_weight(FontWeight::BOLD)
-        .child(brand_mark(locale))
+        .child(brand_mark(palette.logo_locale.unwrap_or(locale)))
         .child(locale.text("KadooBerry"))
 }
 
@@ -360,6 +381,7 @@ pub enum Button {
     Tab,
     Select,
     Nav,
+    Sidebar,
 }
 
 pub fn button(
@@ -404,8 +426,10 @@ pub fn button(
             palette.surface,
         ),
         Button::Tab => (palette.track, palette.muted, palette.track, palette.hover),
-        Button::Nav if selected => (palette.tonal, palette.primary, palette.tonal, palette.tonal),
-        Button::Nav => (
+        Button::Nav | Button::Sidebar if selected => {
+            (palette.tonal, palette.primary, palette.tonal, palette.tonal)
+        }
+        Button::Nav | Button::Sidebar => (
             palette.surface,
             palette.muted,
             palette.surface,
@@ -424,13 +448,13 @@ pub fn button(
         .items_center()
         .justify_center()
         .gap(px(7.))
-        .min_h(px(if matches!(variant, Button::Nav) {
+        .min_h(px(if matches!(variant, Button::Nav | Button::Sidebar) {
             42.
         } else {
             40.
         }))
         .px(px(match variant {
-            Button::Nav => 12.,
+            Button::Nav | Button::Sidebar => 12.,
             Button::Tab => 13.,
             _ => 16.,
         }))
@@ -438,8 +462,13 @@ pub fn button(
         .border_1()
         .border_color(rgb(border))
         .bg(rgb(bg))
+        .when(matches!(variant, Button::Sidebar), |control| {
+            control
+                .bg(gpui::transparent_black())
+                .border_color(gpui::transparent_black())
+        })
         .text_color(rgb(fg))
-        .text_size(px(14.))
+        .text_size(gpui::rems((14.) / 16.))
         .font_weight(if matches!(variant, Button::Primary | Button::Danger) {
             FontWeight::SEMIBOLD
         } else {
@@ -462,6 +491,13 @@ pub fn button(
             .tab_stop(true)
             .cursor_pointer()
             .hover(move |style| {
+                if matches!(variant, Button::Sidebar) {
+                    return style.bg(if selected {
+                        gpui::transparent_black()
+                    } else {
+                        rgb(hover_bg).into()
+                    });
+                }
                 style
                     .bg(rgb(hover_bg))
                     .border_color(rgb(if matches!(variant, Button::Select) {
@@ -570,7 +606,12 @@ pub fn toggle(
         })
         .active(|style| style.opacity(0.8))
         .focus_visible(move |style| {
-            style.shadow(vec![shadow(0., 0., 2.5, (palette.primary << 8) | 255)])
+            style.shadow(vec![shadow(
+                0.,
+                0.,
+                if palette.contrast { 3. } else { 2.5 },
+                (palette.primary << 8) | 255,
+            )])
         })
         .child(knob)
 }
@@ -583,8 +624,8 @@ impl Render for Tooltip {
         self.2
             .body(div())
             .max_w(px(320.))
-            .text_size(px(13.))
-            .line_height(px(if self.2.rtl() { 23.4 } else { 20.15 }))
+            .text_size(gpui::rems((13.) / 16.))
+            .line_height(gpui::rems((if self.2.rtl() { 23.4 } else { 20.15 }) / 16.))
             .py(px(12.))
             .px(px(14.))
             .rounded(px(12.))

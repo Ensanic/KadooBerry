@@ -1,4 +1,4 @@
-//! Backup and local-control dialogs backed by existing desktop commands.
+//! Backup, local-control and diagnostics dialogs backed by the shared desktop session.
 use crate::design::{self, Button, Locale, Palette, input::TextInput};
 use gpui::{prelude::*, *};
 use kadooberry::{Client, Request, commands};
@@ -10,11 +10,13 @@ pub enum Kind {
     Save,
     Restore,
     Local,
+    Diagnostics,
 }
 pub enum Outcome {
     Close,
     Restored,
     Saved,
+    Copied,
 }
 
 pub struct Support {
@@ -26,6 +28,7 @@ pub struct Support {
     focus: [FocusHandle; 5],
     path: Option<PathBuf>,
     local: Value,
+    report: Option<String>,
     busy: bool,
     error: Option<String>,
     copied: bool,
@@ -53,15 +56,21 @@ impl Support {
             focus,
             path: None,
             local: Value::Null,
+            report: None,
             busy: false,
             error: None,
             copied: false,
         };
-        if matches!(kind, Kind::Local) {
-            support.focus[0].focus(window, cx);
-            support.local("status", cx);
-        } else {
-            support.fields[0].focus_handle(cx).focus(window, cx);
+        match kind {
+            Kind::Local => {
+                support.focus[0].focus(window, cx);
+                support.local("status", cx);
+            }
+            Kind::Diagnostics => {
+                support.focus[0].focus(window, cx);
+                support.load_report(cx);
+            }
+            Kind::Save | Kind::Restore => support.fields[0].focus_handle(cx).focus(window, cx),
         }
         support
     }
@@ -72,6 +81,21 @@ impl Support {
             self.copied = false;
             cx.notify();
         }
+    }
+
+    fn load_report(&mut self, cx: &mut Context<Self>) {
+        let client = self.client.clone();
+        cx.spawn(async move |view, cx| {
+            let result = client.run(Client::diagnostics_summary).await;
+            let _ = view.update(cx, |view, cx| {
+                match result {
+                    Ok(report) => view.report = Some(report),
+                    Err(error) => view.error = Some(error),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn local(&mut self, action: &'static str, cx: &mut Context<Self>) {
@@ -249,6 +273,10 @@ impl Render for Support {
                 "Restore backup",
                 "Restoring replaces servers, subscriptions, profiles, budgets and network settings.",
             ),
+            Kind::Diagnostics => (
+                "Data & diagnostics",
+                "Server settings and activity stay on this device. Updates contact GitHub. Public IP checks use Cloudflare or Amazon. Subscriptions and tests contact their configured endpoints.",
+            ),
             Kind::Local => (
                 "Browser & local control",
                 "Allows connection controls on this computer for up to eight hours. Privacy mode pauses access. Keep the pairing code private.",
@@ -325,6 +353,39 @@ impl Render for Support {
                     cx,
                     |view, _, cx| view.local("start", cx),
                 ));
+            }
+        } else if matches!(self.kind, Kind::Diagnostics) {
+            body = body.child(
+                div().whitespace_normal().text_color(rgb(p.muted)).child(
+                    l.text("This report excludes addresses, server names, credentials and logs. It is copied locally."),
+                ),
+            );
+            if let Some(report) = &self.report {
+                handles.push(self.focus[1].clone());
+                body = body
+                    .child(
+                        design::card(p)
+                            .p(px(12.))
+                            .text_align(TextAlign::Left)
+                            .children(report.lines().map(|line| div().child(line.to_owned()))),
+                    )
+                    .child(self.button(
+                        1,
+                        "Copy diagnostics",
+                        Button::Primary,
+                        cx,
+                        |view, _, cx| {
+                            if let Some(report) = &view.report {
+                                cx.write_clipboard(
+                                    ClipboardKind::Standard,
+                                    ClipboardItem::new_string(report.clone()),
+                                );
+                                cx.emit(Outcome::Copied);
+                            }
+                        },
+                    ));
+            } else if self.error.is_none() {
+                body = body.child(l.text("Loading…"));
             }
         } else {
             let restore = matches!(self.kind, Kind::Restore);

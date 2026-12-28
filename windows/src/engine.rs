@@ -675,6 +675,10 @@ impl Engine {
         }
     }
 
+    pub fn log_generation(&self) -> u64 {
+        self.logs.lock().unwrap().generation()
+    }
+
     pub fn log(&self, clear: bool) -> Vec<Entry> {
         let mut log = self.logs.lock().unwrap();
         if clear {
@@ -1169,10 +1173,7 @@ impl Engine {
             }
             if Instant::now() >= deadline {
                 terminate(&mut child);
-                return Err((
-                    None,
-                    "Xray did not finish starting. Check the log.".into(),
-                ));
+                return Err((None, "Xray did not finish starting. Check the log.".into()));
             }
             thread::sleep(Duration::from_millis(80));
         }
@@ -1208,9 +1209,7 @@ impl Engine {
                 None,
                 Duration::from_secs(90),
             );
-            res.map_err(|_| {
-                "DNS could not start. It needs administrator approval. Check the log."
-            })?
+            res.map_err(|_| "DNS could not start. It needs administrator approval. Check the log.")?
         };
         self.child = Some(child);
         self.exe = Some(exe);

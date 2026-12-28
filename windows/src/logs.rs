@@ -53,6 +53,7 @@ pub struct Entry {
 #[derive(Default)]
 pub struct Log {
     entries: VecDeque<Entry>,
+    generation: u64,
     pub paused: bool,
     /// The least severe core message to keep. The app's own few entries are always kept.
     pub level: Level,
@@ -67,6 +68,7 @@ impl Log {
             self.entries.pop_front();
         }
         self.entries.push_back(entry);
+        self.generation = self.generation.wrapping_add(1);
     }
 
     pub fn app(&mut self, level: Level, text: String) {
@@ -94,8 +96,15 @@ impl Log {
         self.entries.iter().cloned().collect()
     }
 
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     pub fn clear(&mut self) {
-        self.entries.clear();
+        if !self.entries.is_empty() {
+            self.entries.clear();
+            self.generation = self.generation.wrapping_add(1);
+        }
     }
 }
 
@@ -125,6 +134,22 @@ fn parse(line: &str) -> (Level, &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generation_changes_only_with_visible_entries() {
+        let mut log = Log::default();
+        log.clear();
+        assert_eq!(log.generation(), 0);
+        log.app(Level::Info, "configured".into());
+        assert_eq!(log.generation(), 1);
+        log.paused = true;
+        log.app(Level::Warning, "not recorded".into());
+        assert_eq!(log.generation(), 1);
+        log.clear();
+        assert_eq!(log.generation(), 2);
+        log.clear();
+        assert_eq!(log.generation(), 2);
+    }
 
     #[test]
     fn core_lines_are_kept_by_level() {

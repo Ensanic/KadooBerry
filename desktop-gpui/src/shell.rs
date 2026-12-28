@@ -1,6 +1,6 @@
 use gpui::{
-    App, AsyncApp, Context, Div, Entity, FocusHandle, Stateful, Subscription, Task, Window, div,
-    prelude::*, px, rgb,
+    Animation, AnimationExt, App, AsyncApp, Context, Div, Entity, FocusHandle, Stateful,
+    Subscription, Task, Window, div, prelude::*, px, rgb,
 };
 
 use kadooberry::Client;
@@ -9,8 +9,10 @@ use tokio::sync::oneshot;
 use crate::state::{AppState, Event, Theme};
 
 use crate::activity::Activity;
+use crate::appearance_preferences::AppearancePreferences;
 use crate::design::{self, Button, Locale, Palette};
 use crate::diagnostics::Diagnostics;
+use crate::guide::{self, CurrentGuide, Guide};
 use crate::home::{Home, HomeEvent};
 use crate::resolver::Resolver;
 use crate::servers::{ServerEvent, Servers};
@@ -33,6 +35,9 @@ pub struct Shell {
     client: Option<Client>,
     home: Option<Entity<Home>>,
     home_events: Option<Subscription>,
+    guide: Entity<Guide>,
+    guide_seen: bool,
+    _guide_events: Subscription,
     activity: Option<Entity<Activity>>,
     resolver: Option<Entity<Resolver>>,
     tests: Option<Entity<Diagnostics>>,
@@ -45,7 +50,11 @@ pub struct Shell {
     language_pending: bool,
     sidebar_collapsed: bool,
     sidebar_pending: bool,
+    visual: AppearancePreferences,
+    visual_pending: bool,
     page: Page,
+    last_page: Page,
+    transition: usize,
     private: bool,
     privacy_busy: bool,
     privacy_error: Option<String>,
@@ -84,6 +93,22 @@ impl Shell {
             Err(error) => eprintln!("KadooBerry GPUI could not load Inter: {error:#}"),
         });
 
+        let guide = cx.new(|cx| {
+            Guide::new(
+                Palette::new(state.effective_theme() == Theme::Dark),
+                locale,
+                cx,
+            )
+        });
+        cx.set_global(CurrentGuide(guide.clone()));
+        let guide_events = cx.subscribe_in(
+            &guide,
+            window,
+            |shell, _, event: &guide::Selection, window, cx| match event {
+                guide::Selection::Step(step) => shell.guide_step(*step, window, cx),
+                guide::Selection::Finish => shell.finish_guide(cx),
+            },
+        );
         let backend_updates = cx.spawn(async move |shell, cx: &mut AsyncApp| {
             let client = match ready.await {
                 Ok(Ok(client)) => client,
@@ -98,11 +123,13 @@ impl Shell {
                     return;
                 }
             };
-            let (startup_language, collapsed_sidebar) = client
+            let (startup_language, collapsed_sidebar, visual, guide_seen) = client
                 .run(|client| {
                     Ok((
                         crate::settings_guard::language(client).ok().flatten(),
                         crate::settings_guard::collapsed_sidebar(client),
+                        AppearancePreferences::load(client).unwrap_or_default(),
+                        guide::seen(client),
                     ))
                 })
                 .await
@@ -111,6 +138,9 @@ impl Shell {
                 .update(cx, |shell, cx| {
                     shell.client = Some(client.clone());
                     shell.sidebar_collapsed = collapsed_sidebar;
+                    shell.visual = visual;
+                    shell.guide_seen = guide_seen;
+                    cx.set_reduce_motion(visual.reduce_motion);
                     if shell.language.is_none() {
                         if let Some(persian) = startup_language {
                             shell.set_language(
@@ -153,6 +183,9 @@ impl Shell {
             client: None,
             home: None,
             home_events: None,
+            guide,
+            guide_seen: false,
+            _guide_events: guide_events,
             activity: None,
             resolver: None,
             tests: None,
@@ -165,7 +198,11 @@ impl Shell {
             language_pending: false,
             sidebar_collapsed: false,
             sidebar_pending: false,
+            visual: AppearancePreferences::default(),
+            visual_pending: false,
             page: Page::Home,
+            last_page: Page::Home,
+            transition: 0,
             private: true,
             privacy_busy: false,
             privacy_error: None,
@@ -182,20 +219,43 @@ impl Shell {
             (Some(Ok(before)), Event::BackendChanged(Ok(after)))
                 if before.revision != after.revision || before.dns_active != after.dns_active
                     || before.phase != after.phase || before.blocked != after.blocked);
+        let log_changed = matches!((&self.state.backend,&event),
+            (Some(Ok(before)),Event::BackendChanged(Ok(after))) if after.log_generation.is_some()
+                && before.log_generation!=after.log_generation);
         let was_dark = self.state.effective_theme() == Theme::Dark;
         if self.state.apply(event) {
             let dark = self.state.effective_theme() == Theme::Dark;
             if dark != was_dark {
+                self.guide.update(cx, |view, cx| {
+                    view.appearance(self.visual.palette(dark), self.locale, cx)
+                });
+            }
+            if self.guide.read(cx).visible()
+                && self
+                    .state
+                    .backend
+                    .as_ref()
+                    .and_then(|state| state.as_ref().ok())
+                    .is_some_and(|snapshot| snapshot.phase == "Connected")
+            {
+                self.finish_guide(cx);
+            }
+            if log_changed && self.page == Page::Activity && !self.private {
+                if let Some(view) = &self.activity {
+                    view.update(cx, Activity::log_updated);
+                }
+            }
+            if dark != was_dark {
                 if let Some(view) = &self.activity {
                     view.update(cx, |view, cx| {
-                        view.appearance(Palette::new(dark), self.locale, cx)
+                        view.appearance(self.visual.palette(dark), self.locale, cx)
                     });
                 }
             }
             if let Some(view) = &self.split {
                 if dark != was_dark {
                     view.update(cx, |view, cx| {
-                        view.appearance(Palette::new(dark), self.locale, cx)
+                        view.appearance(self.visual.palette(dark), self.locale, cx)
                     });
                 }
                 if let Some(Ok(snapshot)) = &self.state.backend {
@@ -207,21 +267,21 @@ impl Shell {
             if let Some(view) = &self.settings {
                 if dark != was_dark {
                     view.update(cx, |view, cx| {
-                        view.appearance(Palette::new(dark), self.locale, self.language, cx)
+                        view.appearance(self.visual.palette(dark), self.locale, self.language, cx)
                     });
                 }
             }
             if let Some(view) = &self.servers {
                 if dark != was_dark {
                     view.update(cx, |view, cx| {
-                        view.appearance(Palette::new(dark), self.locale, cx)
+                        view.appearance(self.visual.palette(dark), self.locale, cx)
                     });
                 }
             }
             if let Some(view) = &self.home {
                 if dark != was_dark {
                     view.update(cx, |view, cx| {
-                        view.appearance(Palette::new(dark), self.locale, cx)
+                        view.appearance(self.visual.palette(dark), self.locale, cx)
                     });
                 }
                 if self.page == Page::Home && refresh_dns {
@@ -231,7 +291,7 @@ impl Shell {
             if let Some(view) = &self.resolver {
                 if dark != was_dark {
                     view.update(cx, |view, cx| {
-                        view.appearance(Palette::new(dark), self.locale, cx)
+                        view.appearance(self.visual.palette(dark), self.locale, cx)
                     });
                 }
                 if self.page == Page::Dns && refresh_dns {
@@ -241,7 +301,7 @@ impl Shell {
             if let Some(view) = &self.tests {
                 if dark != was_dark {
                     view.update(cx, |view, cx| {
-                        view.appearance(Palette::new(dark), self.locale, cx)
+                        view.appearance(self.visual.palette(dark), self.locale, cx)
                     });
                 }
                 if self.page == Page::Tests && refresh_dns {
@@ -251,12 +311,68 @@ impl Shell {
             cx.notify();
         }
     }
+    fn finish_guide(&mut self, cx: &mut Context<Self>) {
+        self.guide_seen = true;
+        self.guide.update(cx, |view, cx| view.show(None, cx));
+        if let Some(client) = self.client.clone() {
+            cx.spawn(async move |_, _| {
+                let _ = client.run(guide::mark_seen).await;
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    fn guide_step(&mut self, step: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.private {
+            return;
+        }
+        if self.page == Page::Split
+            && step != 2
+            && self
+                .split
+                .as_ref()
+                .is_some_and(|view| view.read(cx).dirty())
+        {
+            let message = self.locale.text("Discard unsaved routing changes?");
+            let choices = [
+                gpui::PromptButton::cancel(self.locale.text("Cancel")),
+                gpui::PromptButton::Other(self.locale.text("Discard")),
+            ];
+            let answer = window.prompt(gpui::PromptLevel::Warning, &message, None, &choices, cx);
+            cx.spawn_in(window, async move |shell, cx| {
+                if answer.await == Ok(1) {
+                    let _ = cx.update(|window, cx| {
+                        let _ = shell.update(cx, |shell, cx| {
+                            shell.split = None;
+                            shell.guide_step(step, window, cx);
+                        });
+                    });
+                }
+            })
+            .detach();
+            return;
+        }
+        match step {
+            0 | 3 => self.go(Page::Home, cx),
+            1 => self.open_servers(window, cx),
+            2 => self.open_split(cx),
+            _ => return,
+        }
+        self.guide.update(cx, |view, cx| view.show(Some(step), cx));
+        cx.notify();
+    }
+
     fn open_activity(&mut self, cx: &mut Context<Self>) {
         if let Some(client) = self.client.clone() {
-            self.activity.get_or_insert_with(|| {
-                let palette = Palette::new(self.state.effective_theme() == Theme::Dark);
-                cx.new(|cx| Activity::new(client, self.locale, palette, cx))
-            });
+            if let Some(view) = &self.activity {
+                view.update(cx, Activity::enter);
+            } else {
+                let palette = self
+                    .visual
+                    .palette(self.state.effective_theme() == Theme::Dark);
+                self.activity = Some(cx.new(|cx| Activity::new(client, self.locale, palette, cx)));
+            }
             self.go(Page::Activity, cx);
             cx.notify();
         }
@@ -269,7 +385,9 @@ impl Shell {
         if let Some(view) = &self.resolver {
             view.update(cx, Resolver::refresh);
         } else {
-            let palette = Palette::new(self.state.effective_theme() == Theme::Dark);
+            let palette = self
+                .visual
+                .palette(self.state.effective_theme() == Theme::Dark);
             self.resolver = Some(cx.new(|cx| Resolver::new(client, self.locale, palette, cx)));
         }
         self.go(Page::Dns, cx);
@@ -277,6 +395,11 @@ impl Shell {
     }
 
     fn go(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.page == Page::Activity && page != Page::Activity {
+            if let Some(view) = &self.activity {
+                view.update(cx, |view, _| view.leave());
+            }
+        }
         if self.page == Page::Settings && page != Page::Settings {
             if let Some(settings) = &self.settings {
                 settings.update(cx, Settings::leave);
@@ -297,7 +420,11 @@ impl Shell {
                 home.update(cx, |view, cx| view.active(page == Page::Home, cx));
             }
         }
-        self.page = page;
+        if self.page != page {
+            self.last_page = self.page;
+            self.transition = self.transition.wrapping_add(1);
+            self.page = page;
+        }
         cx.notify();
     }
 
@@ -333,8 +460,17 @@ impl Shell {
         self.language = language;
         self.locale = language.unwrap_or_else(system_locale);
         kadooberry::commands::set_language(self.locale.rtl());
-        let p = Palette::new(self.state.effective_theme() == Theme::Dark);
+        self.refresh_visual(cx);
+    }
+
+    fn refresh_visual(&mut self, cx: &mut Context<Self>) {
+        cx.set_reduce_motion(self.visual.reduce_motion);
+        let language = self.language;
+        let p = self
+            .visual
+            .palette(self.state.effective_theme() == Theme::Dark);
         let l = self.locale;
+        self.guide.update(cx, |view, cx| view.appearance(p, l, cx));
         if let Some(view) = &self.home {
             view.update(cx, |view, cx| view.appearance(p, l, cx));
         }
@@ -354,9 +490,40 @@ impl Shell {
             view.update(cx, |view, cx| view.appearance(p, l, cx));
         }
         if let Some(view) = &self.settings {
-            view.update(cx, |view, cx| view.appearance(p, l, language, cx));
+            view.update(cx, |view, cx| {
+                view.appearance(p, l, language, cx);
+                view.change_visual(self.visual, cx);
+            });
         }
         cx.notify();
+    }
+
+    fn save_visual(&mut self, visual: AppearancePreferences, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        if self.visual_pending {
+            return;
+        }
+        self.visual_pending = true;
+        cx.spawn(async move |shell, cx| {
+            let result = client.run(move |client| visual.save(client)).await;
+            let _ = shell.update(cx, |shell, cx| {
+                shell.visual_pending = false;
+                match result {
+                    Ok(()) => {
+                        shell.visual = visual;
+                        shell.refresh_visual(cx);
+                    }
+                    Err(error) => {
+                        if let Some(view) = &shell.settings {
+                            view.update(cx, |view, cx| view.show_error(error, cx));
+                        }
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -368,14 +535,27 @@ impl Shell {
                 view.update(cx, Settings::refresh);
             }
         } else {
-            let palette = Palette::new(self.state.effective_theme() == Theme::Dark);
-            let view =
-                cx.new(|cx| Settings::new(client, palette, self.locale, self.language, window, cx));
+            let palette = self
+                .visual
+                .palette(self.state.effective_theme() == Theme::Dark);
+            let view = cx.new(|cx| {
+                Settings::new(
+                    client,
+                    palette,
+                    self.locale,
+                    self.language,
+                    self.visual,
+                    window,
+                    cx,
+                )
+            });
             self.settings_events = Some(cx.subscribe_in(
                 &view,
                 window,
-                |shell, _, event: &SettingsEvent, _, cx| match event {
+                |shell, _, event: &SettingsEvent, window, cx| match event {
                     SettingsEvent::Language(language) => shell.save_language(*language, cx),
+                    SettingsEvent::Appearance(visual) => shell.save_visual(*visual, cx),
+                    SettingsEvent::ReplayGuide => shell.guide_step(0, window, cx),
                 },
             ));
             self.settings = Some(view);
@@ -390,8 +570,10 @@ impl Shell {
         if let Some(view) = &self.servers {
             view.update(cx, Servers::enter);
         } else {
-            let palette = Palette::new(self.state.effective_theme() == Theme::Dark);
-            let view = cx.new(|cx| Servers::new(client, self.locale, palette, cx));
+            let palette = self
+                .visual
+                .palette(self.state.effective_theme() == Theme::Dark);
+            let view = cx.new(|cx| Servers::new(client, self.locale, palette, window, cx));
             self.server_events = Some(cx.subscribe_in(
                 &view,
                 window,
@@ -412,7 +594,9 @@ impl Shell {
 
     fn open_split(&mut self, cx: &mut Context<Self>) {
         if let Some(client) = self.client.clone() {
-            let palette = Palette::new(self.state.effective_theme() == Theme::Dark);
+            let palette = self
+                .visual
+                .palette(self.state.effective_theme() == Theme::Dark);
             self.split
                 .get_or_insert_with(|| cx.new(|cx| Split::new(client, self.locale, palette, cx)));
             self.go(Page::Split, cx);
@@ -426,7 +610,9 @@ impl Shell {
         if let Some(view) = &self.tests {
             view.update(cx, Diagnostics::refresh);
         } else {
-            let palette = Palette::new(self.state.effective_theme() == Theme::Dark);
+            let palette = self
+                .visual
+                .palette(self.state.effective_theme() == Theme::Dark);
             self.tests =
                 Some(cx.new(|cx| Diagnostics::new(client, self.locale, palette, window, cx)));
         }
@@ -463,6 +649,9 @@ impl Shell {
                     Ok(()) => shell.private = hidden,
                     Err(error) => shell.privacy_error = Some(error),
                 }
+                shell
+                    .guide
+                    .update(cx, |view, cx| view.private(shell.private, cx));
                 if let Some(home) = &shell.home {
                     home.update(cx, |view, cx| view.privacy(shell.private, cx));
                 }
@@ -528,6 +717,78 @@ impl Shell {
         })
     }
 
+    fn indicator(&self, p: Palette, height: f32) -> impl IntoElement {
+        let collapsed = self.sidebar_collapsed;
+        let y = |page| {
+            if page == Page::Activity {
+                return height
+                    - (16. + 10. + 16. + 1. + 42. + 22.5 * f32::from(self.visual.scale) / 100.);
+            }
+            let top = if collapsed { 118. } else { 86. };
+            let index = match page {
+                Page::Home => 0,
+                Page::Servers => 1,
+                Page::Split => 2,
+                Page::Dns => 3,
+                Page::Tests => {
+                    if p.simple {
+                        2
+                    } else {
+                        4
+                    }
+                }
+                Page::Settings => {
+                    if p.simple {
+                        3
+                    } else {
+                        5
+                    }
+                }
+                Page::Activity => unreachable!(),
+            };
+            top + 42. * index as f32
+        };
+        let from = y(self.last_page);
+        let to = y(self.page);
+        let gutter = if collapsed { 10. } else { 12. };
+        let stripe = div()
+            .absolute()
+            .top(px(12.))
+            .h(px(18.))
+            .w(px(3.))
+            .rounded_full()
+            .bg(rgb(p.primary))
+            .when(self.locale.rtl(), |item| item.right(px(-gutter)))
+            .when(!self.locale.rtl(), |item| item.left(px(-gutter)));
+        let bar = div()
+            .absolute()
+            .left(px(gutter))
+            .right(px(gutter))
+            .top(px(to))
+            .h(px(42.))
+            .rounded(px(design::CONTROL))
+            .bg(rgb(p.tonal))
+            .child(stripe);
+        let quiet = self
+            .state
+            .backend
+            .as_ref()
+            .and_then(|state| state.as_ref().ok())
+            .is_some_and(|snapshot| snapshot.ultra_low_usage);
+        let animate = !quiet && !p.reduce_motion && from != to;
+        bar.with_animation(
+            ("sidebar-highlight", self.transition),
+            Animation::new(if animate {
+                std::time::Duration::from_millis(280)
+            } else {
+                std::time::Duration::ZERO
+            })
+            .with_max_fps(30.)
+            .with_easing(|t| 1. - (1. - t).powi(3)),
+            move |bar, t| bar.top(px(from + (to - from) * t)),
+        )
+    }
+
     fn nav(
         &self,
         i: usize,
@@ -549,7 +810,11 @@ impl Shell {
             id,
             if collapsed { "".into() } else { title.clone() },
             palette,
-            Button::Nav,
+            if id == "privacy" {
+                Button::Nav
+            } else {
+                Button::Sidebar
+            },
             &self.navigation[i],
             selected,
             disabled,
@@ -565,23 +830,6 @@ impl Shell {
                 cx.new(|_| design::Tooltip(title.clone(), palette, l))
                     .into()
             })
-        })
-        .when(selected && id != "privacy", |item| {
-            item.relative().child(
-                div()
-                    .absolute()
-                    .top(px(12.))
-                    .h(px(18.))
-                    .w(px(3.))
-                    .rounded_full()
-                    .bg(rgb(palette.primary))
-                    .when(l.rtl(), |item| {
-                        item.right(px(if collapsed { -10. } else { -12. }))
-                    })
-                    .when(!l.rtl(), |item| {
-                        item.left(px(if collapsed { -10. } else { -12. }))
-                    }),
-            )
         })
         .child(design::icon(
             icon,
@@ -634,8 +882,11 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Palette::new(self.state.effective_theme() == Theme::Dark);
+        let p = self
+            .visual
+            .palette(self.state.effective_theme() == Theme::Dark);
         let l = self.locale;
+        window.set_rem_size(px(16. * f32::from(self.visual.scale) / 100.));
         if let (None, Some(client)) = (&self.home, self.client.clone()) {
             let view = cx.new(|cx| Home::new(client, l, p, self.private, window, cx));
             view.update(cx, |view, cx| view.active(self.page == Page::Home, cx));
@@ -643,6 +894,12 @@ impl Render for Shell {
                 &view,
                 window,
                 |shell, _, event: &HomeEvent, window, cx| match event {
+                    HomeEvent::Empty => {
+                        if !shell.private && !shell.guide_seen && !shell.guide.read(cx).visible() {
+                            shell.guide.update(cx, |view, cx| view.show(Some(0), cx));
+                            cx.notify();
+                        }
+                    }
                     HomeEvent::Servers => shell.open_servers(window, cx),
                     HomeEvent::Activity => shell.open_activity(cx),
                     HomeEvent::Budget(id) => {
@@ -681,7 +938,7 @@ impl Render for Shell {
                 .items_center()
                 .gap(px(10.))
                 .pb(px(20.))
-                .child(design::brand_mark(l))
+                .child(design::brand_mark(p.logo_locale.unwrap_or(l)))
                 .child(collapse)
         } else {
             l.row()
@@ -689,11 +946,12 @@ impl Render for Shell {
                 .pb(px(28.))
                 .justify_between()
                 .gap(px(4.))
-                .child(design::brand(l, p).text_size(px(20.)))
+                .child(design::brand(l, p).text_size(gpui::rems((20.) / 16.)))
                 .child(collapse)
         };
         let sidebar = div()
             .w(px(width))
+            .relative()
             .h_full()
             .flex_none()
             .flex()
@@ -705,6 +963,7 @@ impl Render for Shell {
             .border_color(rgb(p.line))
             .when(l.rtl(), |side| side.border_l_1())
             .when(!l.rtl(), |side| side.border_r_1())
+            .child(self.indicator(p, f32::from(window.viewport_size().height)))
             .child(heading)
             .child(self.nav(
                 0,
@@ -731,28 +990,32 @@ impl Render for Shell {
                 cx,
                 Self::open_servers,
             ))
-            .child(self.nav(
-                5,
-                "split",
-                "Split tunneling",
-                "route",
-                p,
-                self.page == Page::Split,
-                self.client.is_none() || self.private || self.privacy_busy,
-                cx,
-                |shell, _, cx| shell.open_split(cx),
-            ))
-            .child(self.nav(
-                3,
-                "resolver",
-                "DNS",
-                "globe",
-                p,
-                self.page == Page::Dns,
-                self.client.is_none() || self.private || self.privacy_busy,
-                cx,
-                |shell, _, cx| shell.open_dns(cx),
-            ))
+            .when(!p.simple, |sidebar| {
+                sidebar.child(self.nav(
+                    5,
+                    "split",
+                    "Split tunneling",
+                    "route",
+                    p,
+                    self.page == Page::Split,
+                    self.client.is_none() || self.private || self.privacy_busy,
+                    cx,
+                    |shell, _, cx| shell.open_split(cx),
+                ))
+            })
+            .when(!p.simple, |sidebar| {
+                sidebar.child(self.nav(
+                    3,
+                    "resolver",
+                    "DNS",
+                    "globe",
+                    p,
+                    self.page == Page::Dns,
+                    self.client.is_none() || self.private || self.privacy_busy,
+                    cx,
+                    |shell, _, cx| shell.open_dns(cx),
+                ))
+            })
             .child(self.nav(
                 4,
                 "tests",
@@ -809,7 +1072,7 @@ impl Render for Shell {
                     .px(px(12.))
                     .border_t_1()
                     .border_color(rgb(p.line))
-                    .text_size(px(13.))
+                    .text_size(gpui::rems((13.) / 16.))
                     .text_color(rgb(p.muted))
                     .child(
                         div()
@@ -862,12 +1125,28 @@ impl Render for Shell {
 }
 
 fn system_locale() -> Locale {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
+        // LOCALE_NAME_MAX_LENGTH from the Windows SDK includes the terminator.
+        let mut name = [0u16; 85];
+        // The API writes at most the length of the supplied UTF-16 buffer, including the terminator.
+        let len = unsafe { GetUserDefaultLocaleName(name.as_mut_ptr(), name.len() as i32) };
+        if len > 0 {
+            return locale_from_name(&String::from_utf16_lossy(&name[..(len as usize - 1)]));
+        }
+    }
     let choice = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
         .find_map(|key| std::env::var(key).ok().filter(|value| !value.is_empty()));
-    if choice
-        .as_deref()
-        .is_some_and(|value| value.split(['_', '-', '.']).next() == Some("fa"))
+    choice.as_deref().map_or(Locale::English, locale_from_name)
+}
+
+fn locale_from_name(name: &str) -> Locale {
+    if name
+        .split(['_', '-', '.', '@'])
+        .next()
+        .is_some_and(|language| language.eq_ignore_ascii_case("fa"))
     {
         Locale::Persian
     } else {

@@ -6,15 +6,23 @@ mod activity;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod app;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+mod appearance_preferences;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod diagnostics;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+mod display_settings;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod free_configs;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod guide;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod home;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod home_layout;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod profiles;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod protected_links;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod resolver;
 #[cfg(any(target_os = "linux", target_os = "windows"))]

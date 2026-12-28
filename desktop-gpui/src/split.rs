@@ -537,7 +537,7 @@ impl Split {
                     .child(div().truncate().child(label))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(gpui::rems((12.) / 16.))
                             .text_color(rgb(p.muted))
                             .truncate()
                             .child(detail),
@@ -725,7 +725,7 @@ impl Split {
             .child(
                 div()
                     .text_color(rgb(self.p.muted))
-                    .text_size(px(13.))
+                    .text_size(gpui::rems((13.) / 16.))
                     .child(self.l.text(
                         "Offline IP data by DB-IP.com, December 2026. Locations are approximate.",
                     )),
@@ -957,6 +957,7 @@ impl Render for Split {
                 l.typography(div(), 26., 1.2, FontWeight::SEMIBOLD)
                     .child(l.text("Split tunneling")),
             );
+        content = content.children(crate::guide::banner(cx));
         if self.prefs.is_none() {
             return div()
                 .size_full()
@@ -1045,7 +1046,7 @@ impl Render for Split {
                 )
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(gpui::rems((12.) / 16.))
                         .text_color(rgb(p.muted))
                         .child(format!(" {count}")),
                 ),

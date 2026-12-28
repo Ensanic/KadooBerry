@@ -796,8 +796,8 @@ impl Render for TextInput {
             .items_center()
             .h(px(40.))
             .w_full()
-            .line_height(px(22.5))
-            .text_size(px(15.))
+            .line_height(gpui::rems((22.5) / 16.))
+            .text_size(gpui::rems((15.) / 16.))
             .child(
                 div()
                     .w_full()

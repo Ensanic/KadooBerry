@@ -62,6 +62,9 @@ pub struct Activity {
     rows: Vec<Value>,
     generation: u64,
     busy: bool,
+    loading: bool,
+    refresh_waiting: bool,
+    raw_scroll: ScrollHandle,
     error: Option<String>,
     notice: Option<&'static str>,
     clear: Option<Tab>,
@@ -86,6 +89,9 @@ impl Activity {
             rows: vec![],
             generation: 0,
             busy: false,
+            loading: false,
+            refresh_waiting: false,
+            raw_scroll: ScrollHandle::new(),
             error: None,
             notice: None,
             clear: None,
@@ -111,17 +117,53 @@ impl Activity {
         cx.notify();
     }
 
+    pub fn enter(&mut self, cx: &mut Context<Self>) {
+        self.refresh(self.tab, false, cx);
+    }
+
+    pub fn leave(&mut self) {
+        self.client.follow_log(false);
+        self.refresh_waiting = false;
+        self.rows.clear();
+        self.clear = None;
+        self.open_menu = None;
+        self.generation = self.generation.wrapping_add(1);
+        self.busy = false;
+        self.loading = false;
+    }
+
+    pub fn log_updated(&mut self, cx: &mut Context<Self>) {
+        if self.tab != Tab::Log {
+            return;
+        }
+        if self.busy {
+            self.refresh_waiting = true;
+        } else {
+            self.load(Tab::Log, false, false, cx);
+        }
+    }
+
     fn refresh(&mut self, tab: Tab, clear: bool, cx: &mut Context<Self>) {
-        if self.tab != tab {
+        self.load(tab, clear, true, cx);
+    }
+
+    fn load(&mut self, tab: Tab, clear: bool, loading: bool, cx: &mut Context<Self>) {
+        let switched = self.tab != tab;
+        if switched {
             self.rows.clear();
         }
         self.tab = tab;
+        self.client.follow_log(tab == Tab::Log);
+        self.refresh_waiting = false;
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         let client = self.client.clone();
         self.busy = true;
+        self.loading = loading;
         self.error = None;
-        self.notice = None;
+        if loading {
+            self.notice = None;
+        }
         cx.spawn(async move |view, cx| {
             let result = client.run(move |client| tab.request(client, clear)).await;
             let _ = view.update(cx, |view, cx| {
@@ -129,10 +171,23 @@ impl Activity {
                     return;
                 }
                 view.busy = false;
+                view.loading = false;
                 match result {
-                    Ok(Value::Array(rows)) => view.rows = rows,
+                    Ok(Value::Array(rows)) => {
+                        let follow = tab == Tab::Log
+                            && (switched
+                                || view.raw_scroll.max_offset().y + view.raw_scroll.offset().y
+                                    <= px(20.));
+                        view.rows = rows;
+                        if follow {
+                            view.raw_scroll.scroll_to_bottom();
+                        }
+                    }
                     Ok(_) => view.error = Some("Unexpected activity data.".into()),
                     Err(error) => view.error = Some(error),
+                }
+                if std::mem::take(&mut view.refresh_waiting) {
+                    view.log_updated(cx);
                 }
                 cx.notify();
             });
@@ -321,6 +376,7 @@ impl Activity {
         let lines = div()
             .id("raw-logs")
             .overflow_y_scroll()
+            .track_scroll(&self.raw_scroll)
             .h(px(400.))
             .p(px(18.))
             .rounded(px(16.))
@@ -328,8 +384,8 @@ impl Activity {
             .text_color(rgb(0xc9cdf0))
             .text_align(TextAlign::Left)
             .font_family("JetBrains Mono")
-            .text_size(px(12.5))
-            .line_height(px(21.25))
+            .text_size(gpui::rems((12.5) / 16.))
+            .line_height(gpui::rems((21.25) / 16.))
             .track_focus(&self.focus[14])
             .tab_stop(true)
             .children(content)
@@ -355,7 +411,7 @@ impl Activity {
             )
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(gpui::rems((13.) / 16.))
                     .text_color(rgb(p.muted))
                     .child(format!("{count} of {} entries", self.rows.len())),
             )
@@ -379,7 +435,7 @@ impl Activity {
                 div()
                     .w(px(65.))
                     .flex_none()
-                    .text_size(px(12.))
+                    .text_size(gpui::rems((12.) / 16.))
                     .text_color(rgb(p.muted))
                     .child(clock(entry)),
             )
@@ -401,7 +457,7 @@ impl Activity {
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(gpui::rems((13.) / 16.))
                             .text_color(rgb(p.muted))
                             .child(l.text(text(entry, "detail"))),
                     ),
@@ -513,6 +569,7 @@ impl Render for Activity {
                         .flex_col()
                         .gap(px(12.))
                         .child(l.title("Activity", 26.))
+                        .children(crate::guide::banner(cx))
                         .child(l.row().child(tabs))
                         .child(tools)
                         .children(
@@ -521,7 +578,7 @@ impl Render for Activity {
                                 .map(|err| div().text_color(rgb(p.danger)).child(l.text(err))),
                         )
                         .children(self.notice.map(|msg| l.text(msg)))
-                        .when(self.busy, |el| el.child(l.text("Loading…")))
+                        .when(self.loading, |el| el.child(l.text("Loading…")))
                         .child(body),
                 ),
         );

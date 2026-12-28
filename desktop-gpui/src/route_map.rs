@@ -168,7 +168,7 @@ impl RouteMap {
         l.row()
             .gap(px(4.))
             .min_w_0()
-            .text_size(px(12.))
+            .text_size(gpui::rems((12.) / 16.))
             .children(code.map(design::flag))
             .child(div().truncate().child(code.map_or_else(
                 || l.text(fallback),
@@ -255,7 +255,7 @@ impl Render for RouteMap {
             )
             .min_h(px(29.))
             .px(px(9.))
-            .text_size(px(12.)),
+            .text_size(gpui::rems((12.) / 16.)),
             false,
             move |_, cx| {
                 let _ = target.update(cx, RouteMap::switch);

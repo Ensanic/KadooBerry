@@ -5,13 +5,15 @@ use std::{
 };
 
 use base64::Engine as _;
+use futures::{StreamExt, stream};
 use gpui::{prelude::*, *};
 use kadooberry::{Client, Request, ServerEdit, commands};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::design::{self, Button, Locale, Palette, input::TextInput};
 use crate::free_configs::{Connected, FreeConfigs};
+use crate::protected_links::{self, ProtectedLinks};
 
 #[derive(Deserialize)]
 struct Country {
@@ -151,6 +153,62 @@ impl Server {
     }
 }
 
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(default)]
+struct ListPreferences {
+    sort_by_ping: bool,
+    auto_clean: bool,
+}
+impl ListPreferences {
+    const FILE: &str = "ui-server-list.json";
+    fn load(client: &Client) -> Result<Self, String> {
+        let path = client.native_ui_directory()?.join(Self::FILE);
+        match std::fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| error.to_string()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+    fn save(self, client: &Client) -> Result<(), String> {
+        let folder = client.native_ui_directory()?;
+        let data = serde_json::to_vec(&self).map_err(|error| error.to_string())?;
+        crate::settings_guard::save_file(&folder, Self::FILE, &data)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BatchMode {
+    Test,
+    Fastest,
+    FirstReply,
+    Country,
+}
+
+impl BatchMode {
+    fn connects(self) -> bool {
+        matches!(self, Self::FirstReply | Self::Country)
+    }
+}
+
+#[derive(Clone)]
+struct DragHop {
+    id: String,
+    name: String,
+    palette: Palette,
+}
+
+impl Render for DragHop {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(12.))
+            .py(px(8.))
+            .rounded(px(9.))
+            .bg(rgb(self.palette.tonal))
+            .text_color(rgb(self.palette.text))
+            .child(self.name.clone())
+    }
+}
+
 enum Sheet {
     Manage(String),
     Edit(String, [Entity<TextInput>; 7]),
@@ -209,11 +267,18 @@ pub struct Servers {
     chain_search: Entity<TextInput>,
     free_open: bool,
     free: Option<Entity<FreeConfigs>>,
+    protected_links: Option<Entity<ProtectedLinks>>,
+    protected_events: Option<Subscription>,
+    _activation: Subscription,
     _free_observer: Option<Subscription>,
     filters: [String; 4],
     menu: Option<usize>,
     favorites: bool,
-    sort_by_ping: bool,
+    list_preferences: ListPreferences,
+    preference_write: bool,
+    preferences_loaded: bool,
+    failures: HashMap<String, u8>,
+    more: bool,
     ping: HashMap<String, Result<u64, String>>,
     pending: BTreeSet<String>,
     focus: HashMap<String, FocusHandle>,
@@ -241,11 +306,24 @@ struct Batch {
 }
 
 impl Servers {
-    pub fn new(client: Client, l: Locale, p: Palette, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        client: Client,
+        l: Locale,
+        p: Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let search = cx.new(|cx| TextInput::new(l.text("Search servers"), "".into(), p, cx));
         let chain_search = cx.new(|cx| TextInput::new(l.text("Search servers"), "".into(), p, cx));
         let fields =
             [&search, &chain_search].map(|field| cx.observe(field, |_, _, cx| cx.notify()));
+        let activation = cx.observe_window_activation(window, |view: &mut Self, window, cx| {
+            if !window.is_window_active() {
+                if let Some(raw) = &view.protected_links {
+                    raw.update(cx, ProtectedLinks::mask);
+                }
+            }
+        });
         let mut view = Self {
             client,
             l,
@@ -255,11 +333,18 @@ impl Servers {
             chain_search,
             free_open: false,
             free: None,
+            protected_links: None,
+            protected_events: None,
+            _activation: activation,
             _free_observer: None,
             filters: Default::default(),
             menu: None,
             favorites: false,
-            sort_by_ping: false,
+            list_preferences: ListPreferences::default(),
+            preference_write: false,
+            preferences_loaded: false,
+            failures: HashMap::new(),
+            more: false,
             ping: HashMap::new(),
             pending: BTreeSet::new(),
             focus: HashMap::new(),
@@ -277,6 +362,19 @@ impl Servers {
             queued_budget: None,
             _fields: fields,
         };
+        let client = view.client.clone();
+        cx.spawn(async move |view, cx| {
+            let result = client.run(ListPreferences::load).await;
+            let _ = view.update(cx, |view, cx| {
+                view.preferences_loaded = true;
+                match result {
+                    Ok(preferences) => view.list_preferences = preferences,
+                    Err(error) => view.error = Some(error),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
         view.run(Request::Load, false, cx);
         view
     }
@@ -285,6 +383,9 @@ impl Servers {
         self.p = p;
         self.l = l;
         if let Some(view) = &self.free {
+            view.update(cx, |view, cx| view.appearance(p, l, cx));
+        }
+        if let Some(view) = &self.protected_links {
             view.update(cx, |view, cx| view.appearance(p, l, cx));
         }
         for field in [&self.search, &self.chain_search] {
@@ -310,6 +411,24 @@ impl Servers {
         }
     }
 
+    fn show_protected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view =
+            cx.new(|cx| ProtectedLinks::new(self.client.clone(), self.l, self.p, window, cx));
+        self.more = false;
+        self.protected_events = Some(cx.subscribe_in(
+            &view,
+            window,
+            |servers, _, _: &protected_links::Close, window, cx| {
+                servers.protected_links = None;
+                servers.protected_events = None;
+                servers.focus("protected-links", cx).focus(window, cx);
+                cx.notify();
+            },
+        ));
+        self.protected_links = Some(view);
+        cx.notify();
+    }
+
     fn open_free(&mut self, cx: &mut Context<Self>) {
         if self.free.is_none() {
             let client = self.client.clone();
@@ -319,6 +438,7 @@ impl Servers {
             }));
             self.free = Some(view);
         }
+        self.stop(cx);
         self.free_open = true;
         cx.notify();
     }
@@ -327,10 +447,28 @@ impl Servers {
         self.stop(cx);
         self.clear_health_task();
         self.queued_budget = None;
+        self.protected_links = None;
+        self.protected_events = None;
+        self.more = false;
         self.sheet = None;
     }
 
     fn run(&mut self, request: Request, close: bool, cx: &mut Context<Self>) {
+        self.run_operation(
+            move |client| commands::dispatch(request, client),
+            close,
+            false,
+            cx,
+        );
+    }
+
+    fn run_operation(
+        &mut self,
+        operation: impl FnOnce(&Client) -> Result<Value, String> + Send + 'static,
+        close: bool,
+        connected: bool,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy {
             return;
         }
@@ -338,15 +476,67 @@ impl Servers {
         self.error = None;
         let client = self.client.clone();
         cx.spawn(async move |view, cx| {
-            let result = client
-                .run(move |client| commands::dispatch(request, client))
-                .await;
+            let result = client.run(operation).await;
             let _ = view.update(cx, |view, cx| {
+                let success = result.is_ok();
                 view.complete(result, close, cx);
+                if success && connected {
+                    cx.emit(ServerEvent::Connected);
+                }
             });
         })
         .detach();
         cx.notify();
+    }
+
+    fn change_list_preferences(&mut self, next: ListPreferences, cx: &mut Context<Self>) {
+        if self.preference_write || !self.preferences_loaded {
+            return;
+        }
+        self.preference_write = true;
+        let client = self.client.clone();
+        cx.spawn(async move |view, cx| {
+            let result = client.run(move |client| next.save(client)).await;
+            let _ = view.update(cx, |view, cx| {
+                view.preference_write = false;
+                match result {
+                    Ok(()) => {
+                        if next.auto_clean != view.list_preferences.auto_clean {
+                            view.failures.clear();
+                        }
+                        view.list_preferences = next;
+                    }
+                    Err(error) => view.error = Some(error),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn toggle_cleanup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let enabled = !self.list_preferences.auto_clean;
+        let next = ListPreferences {
+            auto_clean: enabled,
+            ..self.list_preferences
+        };
+        if !enabled {
+            self.change_list_preferences(next, cx);
+            return;
+        }
+        let question=self.l.text("Permanently remove manual servers after three failed batches in this session. Each batch needs a successful reply. Favorites, grouped and selected servers are kept.");
+        let choices = [
+            PromptButton::cancel(self.l.text("Cancel")),
+            PromptButton::Other(self.l.text("Enable cleanup")),
+        ];
+        let answer = window.prompt(PromptLevel::Warning, &question, None, &choices, cx);
+        cx.spawn(async move |view, cx| {
+            if answer.await == Ok(1) {
+                let _ = view.update(cx, |view, cx| view.change_list_preferences(next, cx));
+            }
+        })
+        .detach();
     }
 
     fn complete(&mut self, result: Result<Value, String>, close: bool, cx: &mut Context<Self>) {
@@ -415,7 +605,7 @@ impl Servers {
                     .then_some(index)
             })
             .collect();
-        if self.sort_by_ping {
+        if self.list_preferences.sort_by_ping {
             rows.sort_by_key(|i| {
                 self.ping
                     .get(&self.model.servers[*i].id)
@@ -447,76 +637,153 @@ impl Servers {
         cx.notify();
     }
 
-    fn batch(&mut self, pick: bool, cx: &mut Context<Self>) {
-        if self.batch.is_some() || self.model.quiet() || self.busy {
+    fn batch(&mut self, mode: BatchMode, cx: &mut Context<Self>) {
+        if self.batch.is_some()
+            || self.model.quiet()
+            || self.busy
+            || (mode.connects() && self.model.active())
+        {
             return;
         }
-        let ids: Vec<_> = self
+        let targets: Vec<_> = self
             .matches(cx)
             .into_iter()
             .map(|i| &self.model.servers[i].id)
             .filter(|id| !self.pending.contains(*id))
             .cloned()
             .collect();
-        if ids.is_empty() {
+        if targets.is_empty() {
             return;
         }
         self.batch = Some(Batch {
-            total: ids.len(),
+            total: targets.len(),
             ..Batch::default()
         });
         self.notice = None;
         let client = self.client.clone();
-        // Enqueue one blocking probe at a time so Stop can prevent queued probes.
+        let concurrency = if self.model.preferences["urlTest"] == true {
+            3
+        } else {
+            6
+        };
+        let country = self.filters[1].clone();
         self._probe = Some(cx.spawn(async move |view, cx| {
-            for id in ids {
-                let target = id.clone();
-                let result = client
-                    .run(move |client| commands::ping(target, client))
-                    .await;
-                if view
+            let mut work = stream::iter(targets.iter().cloned().map(|id| {
+                let client = client.clone();
+                async move {
+                    let target = id.clone();
+                    let result = client
+                        .run(move |client| commands::ping(target, client))
+                        .await;
+                    (id, result)
+                }
+            }))
+            .buffer_unordered(concurrency);
+            while let Some((id, result)) = work.next().await {
+                let answered = result.is_ok();
+                let active = view
                     .update(cx, |view, cx| {
-                        if let Some(batch) = &mut view.batch {
-                            batch.done += 1;
-                            if let Ok(delay) = result {
-                                if batch.best.as_ref().is_none_or(|(best, _)| delay < *best) {
-                                    batch.best = Some((delay, id.clone()));
-                                }
+                        let Some(batch) = &mut view.batch else {
+                            return false;
+                        };
+                        batch.done += 1;
+                        if let Ok(delay) = result {
+                            view.failures.remove(&id);
+                            if batch.best.as_ref().is_none_or(|(best, _)| delay < *best) {
+                                batch.best = Some((delay, id.clone()));
                             }
                         }
                         view.ping.insert(id, result);
                         cx.notify();
+                        true
                     })
-                    .is_err()
-                {
+                    .unwrap_or(false);
+                if !active {
                     return;
                 }
+                if answered && mode == BatchMode::FirstReply {
+                    break;
+                }
             }
+            drop(work);
             let _ = view.update(cx, |view, cx| {
                 let Some(batch) = view.batch.take() else {
                     return;
                 };
-                if pick {
-                    if let Some((delay, id)) = batch.best {
-                        let name = view
-                            .model
-                            .servers
-                            .iter()
-                            .find(|server| server.id == id)
-                            .map(|server| server.name.as_str())
-                            .unwrap_or(&id);
-                        view.notice =
-                            Some(format!("{} · {name} · {delay} ms", view.l.text("Fastest")));
-                        view.run(Request::Select { id }, false, cx);
-                    } else {
-                        view.notice =
-                            Some(view.l.text("None of these servers responded").to_string());
+                if view.model.quiet() || view.busy || view.free_open {
+                    cx.notify();
+                    return;
+                }
+                if let Some((delay, id)) = batch.best {
+                    match mode {
+                        BatchMode::Test
+                            if batch.done == batch.total && view.list_preferences.auto_clean =>
+                        {
+                            view.cleanup_batch(&targets, cx);
+                        }
+                        BatchMode::Fastest => {
+                            if let Some(server) = view.server(&id) {
+                                view.notice = Some(format!(
+                                    "{} · {} · {delay} ms",
+                                    view.l.text("Fastest"),
+                                    server.name
+                                ));
+                                view.run(Request::Select { id }, false, cx);
+                            }
+                        }
+                        _ if mode.connects()
+                            && !view.model.active()
+                            && (mode != BatchMode::Country
+                                || (view.filters[1] == country
+                                    && !country.is_empty()
+                                    && view
+                                        .matches(cx)
+                                        .into_iter()
+                                        .any(|i| view.model.servers[i].id == id))) =>
+                        {
+                            view.run_operation(
+                                move |client| connect_selected(client, Request::Select { id }),
+                                true,
+                                true,
+                                cx,
+                            );
+                        }
+                        _ => {}
                     }
+                } else if mode != BatchMode::Test {
+                    view.notice = Some(view.l.text("None of these servers responded").to_string());
                 }
                 cx.notify();
             });
         }));
         cx.notify();
+    }
+
+    fn cleanup_batch(&mut self, targets: &[String], cx: &mut Context<Self>) {
+        let ids = targets
+            .iter()
+            .filter_map(|id| {
+                let excluded = self
+                    .server(id)
+                    .is_none_or(|server| server.favorite || !server.group.is_empty())
+                    || self.model.chain.contains(id)
+                    || self.model.selected.as_ref() == Some(id)
+                    || self.ping.get(id).is_none_or(|result| result.is_ok());
+                if excluded {
+                    self.failures.remove(id);
+                    return None;
+                }
+                let count = self.failures.entry(id.clone()).or_default();
+                *count = count.saturating_add(1);
+                (*count >= 3).then(|| id.clone())
+            })
+            .collect::<Vec<_>>();
+        if !ids.is_empty() {
+            for id in &ids {
+                self.failures.remove(id);
+            }
+            self.run(Request::CleanFailed { ids }, false, cx);
+        }
     }
 
     fn stop(&mut self, cx: &mut Context<Self>) {
@@ -1093,7 +1360,7 @@ impl Servers {
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(12.))
+                                        .text_size(gpui::rems((12.) / 16.))
                                         .text_color(rgb(self.p.muted))
                                         .truncate()
                                         .child(detail),
@@ -1101,7 +1368,9 @@ impl Servers {
                         ),
                 ),
             )
-            .children(latency.map(|latency| div().text_size(px(12.)).child(latency)))
+            .children(
+                latency.map(|latency| div().text_size(gpui::rems((12.) / 16.)).child(latency)),
+            )
             .child(self.control(
                 &format!("favorite:{id}"),
                 "favorite",
@@ -1147,7 +1416,7 @@ impl Servers {
         ))
     }
 
-    fn chain_body(&mut self, cx: &Context<Self>) -> Div {
+    fn chain_body(&mut self, tab_order: &mut Vec<FocusHandle>, cx: &Context<Self>) -> Div {
         let locked = self.model.active() || self.busy;
         let mut body = div().flex().flex_col().gap(px(8.)).child(self.l.text(if locked {
             "Disconnect before editing the chain."
@@ -1169,6 +1438,11 @@ impl Servers {
             } else {
                 "Relay"
             };
+            let hop = DragHop {
+                id: id.clone(),
+                name: name.clone(),
+                palette: self.p,
+            };
             let info = self
                 .l
                 .row()
@@ -1178,11 +1452,35 @@ impl Servers {
                         .text_color(rgb(self.p.primary))
                         .child(self.l.text(label)),
                 )
-                .child(name);
+                .child(div().id("drag-hop").child(name).when(!locked, |item| {
+                    item.cursor_move()
+                        .on_drag(hop, |hop: &DragHop, _, _, cx| cx.new(|_| hop.clone()))
+                }));
+            if !locked {
+                if i > 0 {
+                    tab_order.push(self.focus(&format!("up:{id}"), cx));
+                }
+                if i + 1 < self.chain.len() {
+                    tab_order.push(self.focus(&format!("down:{id}"), cx));
+                }
+                tab_order.push(self.focus(&format!("remove-hop:{id}"), cx));
+            }
             body = body.child(
                 self.l
                     .row()
                     .id(SharedString::from(id.clone()))
+                    .when(!locked, |element| {
+                        element.on_drop(cx.listener(move |view, hop: &DragHop, _, cx| {
+                            if view.model.active() || view.busy || i >= view.chain.len() {
+                                return;
+                            }
+                            if let Some(from) = view.chain.iter().position(|id| id == &hop.id) {
+                                let id = view.chain.remove(from);
+                                view.chain.insert(i, id);
+                                cx.notify();
+                            }
+                        }))
+                    })
                     .child(info)
                     .child(self.control(
                         &format!("up:{id}"),
@@ -1237,20 +1535,20 @@ impl Servers {
                 .flex_wrap()
                 .child(self.button(
                     "save-chain",
-                    "Save chain",
+                    "Connect chain",
                     None,
                     Button::Primary,
                     false,
                     self.chain.len() < 2,
                     cx,
                     |view, _, cx| {
-                        view.run(
-                            Request::SetChain {
-                                ids: view.chain.clone(),
-                            },
+                        let ids = view.chain.clone();
+                        view.run_operation(
+                            move |client| connect_selected(client, Request::SetChain { ids }),
+                            true,
                             true,
                             cx,
-                        )
+                        );
                     },
                 ))
                 .child(self.button(
@@ -1290,6 +1588,16 @@ impl Servers {
                     |view, _, cx| view.run(Request::SetChain { ids: Vec::new() }, true, cx),
                 )),
         );
+        if self.chain.len() >= 2 {
+            tab_order.extend(["save-chain", "reverse"].map(|id| self.focus(id, cx)));
+        }
+        if !self.chain.is_empty() {
+            tab_order.push(self.focus("clear-chain", cx));
+        }
+        if !self.model.chain.is_empty() {
+            tab_order.push(self.focus("disable-chain", cx));
+        }
+        tab_order.push(self.chain_search.focus_handle(cx));
         body = body.child(self.chain_search.clone());
         let filter = self.chain_search.read(cx).value().to_lowercase();
         let available: Vec<_> = self
@@ -1317,6 +1625,7 @@ impl Servers {
             .gap(px(4.));
         for (id, name) in available {
             let key = format!("add-hop:{id}");
+            tab_order.push(self.focus(&key, cx));
             list = list.child(
                 div()
                     .id(SharedString::from(key.clone()))
@@ -1338,6 +1647,23 @@ impl Servers {
         }
         body.child(list)
     }
+}
+
+fn connect_selected(client: &Client, selection: Request) -> Result<Value, String> {
+    let status = commands::dispatch(Request::Status, client)?;
+    if status["blocked"] == true
+        || !matches!(
+            status["phase"].as_str(),
+            Some("Disconnected" | "Connection failed")
+        )
+    {
+        return Err("Disconnect before switching servers.".into());
+    }
+    let previous = commands::dispatch(selection, client)?;
+    if !previous["selected"].is_string() {
+        return Err("Choose a configuration".into());
+    }
+    commands::dispatch(Request::Connect, client)
 }
 
 fn filter_label(i: usize, key: &str, l: Locale) -> String {
@@ -1415,6 +1741,7 @@ impl Render for Servers {
                         |_, _, cx| cx.emit(ServerEvent::Import),
                     )),
             )
+            .children(crate::guide::banner(cx))
             .child(view_tabs);
         if self.free_open {
             return div().size_full().child(page.children(self.free.clone()));
@@ -1433,7 +1760,7 @@ impl Render for Servers {
                     false,
                     no_probe,
                     cx,
-                    |view, _, cx| view.batch(false, cx),
+                    |view, _, cx| view.batch(BatchMode::Test, cx),
                 ))
                 .child(self.button(
                     "fastest",
@@ -1443,7 +1770,17 @@ impl Render for Servers {
                     false,
                     no_probe,
                     cx,
-                    |view, _, cx| view.batch(true, cx),
+                    |view, _, cx| view.batch(BatchMode::Fastest, cx),
+                ))
+                .child(self.button(
+                    "protected-links",
+                    "kadooberry://",
+                    Some("shield"),
+                    Button::Secondary,
+                    false,
+                    self.busy,
+                    cx,
+                    Self::show_protected,
                 ))
                 .child(self.button(
                     "chain",
@@ -1460,6 +1797,50 @@ impl Render for Servers {
                     },
                 )),
         );
+        body = body.child(l.row().justify_end().child(self.button(
+            "more-controls",
+            "More actions",
+            Some("more"),
+            Button::Plain,
+            self.more,
+            false,
+            cx,
+            |view, _, cx| {
+                view.more = !view.more;
+                cx.notify();
+            },
+        )));
+        if self.more {
+            body = body.child(
+                l.row()
+                    .flex_wrap()
+                    .when(
+                        !self.model.active() && !self.model.quiet() && !rows.is_empty(),
+                        |row| {
+                            row.child(self.button(
+                                "first-reply",
+                                "Connect to first reply",
+                                Some("play"),
+                                Button::Secondary,
+                                false,
+                                no_probe,
+                                cx,
+                                |view, _, cx| view.batch(BatchMode::FirstReply, cx),
+                            ))
+                        },
+                    )
+                    .child(self.button(
+                        "auto-clean",
+                        "Clean up failed servers",
+                        Some("trash"),
+                        Button::Secondary,
+                        self.list_preferences.auto_clean,
+                        self.preference_write || !self.preferences_loaded,
+                        cx,
+                        Self::toggle_cleanup,
+                    )),
+            );
+        }
         let mut filters = l
             .row()
             .items_start()
@@ -1482,16 +1863,31 @@ impl Render for Servers {
                 "Sort by ping",
                 Some("signal"),
                 Button::Secondary,
-                self.sort_by_ping,
-                false,
+                self.list_preferences.sort_by_ping,
+                self.preference_write || !self.preferences_loaded,
                 cx,
                 |view, _, cx| {
-                    view.sort_by_ping = !view.sort_by_ping;
-                    cx.notify();
+                    let next = ListPreferences {
+                        sort_by_ping: !view.list_preferences.sort_by_ping,
+                        ..view.list_preferences
+                    };
+                    view.change_list_preferences(next, cx);
                 },
             ));
         for i in 0..FILTERS.len() {
             filters = filters.child(self.filter_menu(i, cx));
+        }
+        if !self.filters[1].is_empty() && !self.model.active() && !self.model.quiet() {
+            filters = filters.child(self.button(
+                "stream-country",
+                "Stream in country",
+                Some("play"),
+                Button::Secondary,
+                false,
+                no_probe,
+                cx,
+                |view, _, cx| view.batch(BatchMode::Country, cx),
+            ));
         }
         body = body.child(filters);
         let group = self.filters[0].clone();
@@ -1637,7 +2033,7 @@ impl Render for Servers {
         } else {
             body = body.child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(gpui::rems((13.) / 16.))
                     .text_color(rgb(p.muted))
                     .child(format!(
                         "{} {}",
@@ -1656,7 +2052,11 @@ impl Render for Servers {
             if let Some(error) = self.error.clone() {
                 body = body.child(div().text_color(rgb(p.danger)).child(l.text(&error)));
             }
-            return div().size_full().child(body);
+            return div()
+                .relative()
+                .size_full()
+                .child(body)
+                .children(self.protected_links.clone());
         }
         let mut sheet = div().flex().flex_col().gap(px(10.));
         let mut tab_order = vec![self.focus("close-sheet", cx)];
@@ -2105,14 +2505,13 @@ impl Render for Servers {
                 }
             }
             Some(Sheet::Chain) => {
-                sheet = sheet.child(self.chain_body(cx));
+                sheet = sheet.child(self.chain_body(&mut tab_order, cx));
             }
             None => {}
         }
         if let Some(error) = &self.error {
             sheet = sheet.child(div().text_color(rgb(p.danger)).child(l.text(error)));
         }
-        let chain = matches!(self.sheet, Some(Sheet::Chain));
         div()
             .size_full()
             .relative()
@@ -2124,7 +2523,7 @@ impl Render for Servers {
                         view.sheet = None;
                         cx.notify();
                         cx.stop_propagation();
-                    } else if event.keystroke.key == "tab" && !chain {
+                    } else if event.keystroke.key == "tab" {
                         let index = tab_order.iter().position(|focus| focus.is_focused(window));
                         let next = if event.keystroke.modifiers.shift {
                             index.map_or(tab_order.len() - 1, |i| {

@@ -8,11 +8,15 @@ use gpui::{prelude::*, *};
 use kadooberry::{Client, DiscordSettings, Preferences, Request, commands};
 use serde_json::Value;
 
+use crate::appearance_preferences::AppearancePreferences;
 use crate::design::{self, Button, Locale, Palette, input::TextInput};
+use crate::display_settings::{self, DisplaySettings};
 use crate::settings_guard::{self, PinAction};
 use crate::support::{self, Support};
 
 pub enum SettingsEvent {
+    ReplayGuide,
+    Appearance(AppearancePreferences),
     Language(Option<Locale>),
 }
 impl EventEmitter<SettingsEvent> for Settings {}
@@ -108,7 +112,14 @@ struct Group {
     description: &'static str,
     switches: &'static [Switch],
 }
-const GROUPS: [Group; 8] = [
+const GROUPS: [Group; 9] = [
+    Group {
+        id: "display",
+        icon: "eye",
+        heading: "Display & accessibility",
+        description: "Color, text size, contrast and motion",
+        switches: &[],
+    },
     Group {
         id: "start",
         icon: "power",
@@ -197,6 +208,9 @@ pub struct Settings {
     p: Palette,
     l: Locale,
     language: Option<Locale>,
+    visual: AppearancePreferences,
+    display: Option<Entity<DisplaySettings>>,
+    display_events: Option<Subscription>,
     prefs: Option<Preferences>,
     discord: DiscordSettings,
     preview: Option<Value>,
@@ -221,6 +235,7 @@ impl Settings {
         p: Palette,
         l: Locale,
         language: Option<Locale>,
+        visual: AppearancePreferences,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -236,6 +251,9 @@ impl Settings {
             p,
             l,
             language,
+            visual,
+            display: None,
+            display_events: None,
             prefs: None,
             discord: DiscordSettings::default(),
             preview: None,
@@ -268,12 +286,48 @@ impl Settings {
         self.p = p;
         self.l = l;
         self.language = language;
+        if let Some(display) = &self.display {
+            display.update(cx, |display, cx| display.update(self.visual, p, l, cx));
+        }
         for (field, hint) in self.fields.iter().zip(HINTS) {
             field.update(cx, |field, cx| {
                 field.appearance(p, l.text(hint));
                 cx.notify();
             });
         }
+        cx.notify();
+    }
+
+    pub fn change_visual(&mut self, visual: AppearancePreferences, cx: &mut Context<Self>) {
+        self.visual = visual;
+        if let Some(display) = &self.display {
+            display.update(cx, |display, cx| display.update(visual, self.p, self.l, cx));
+        }
+        cx.notify();
+    }
+
+    fn show_display(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.new(|cx| DisplaySettings::new(self.visual, self.p, self.l, window, cx));
+        self.display_events = Some(cx.subscribe_in(
+            &view,
+            window,
+            |settings, _, event: &display_settings::Event, window, cx| {
+                match event {
+                    display_settings::Event::Close => {
+                        settings.display = None;
+                        settings.display_events = None;
+                        if let Some(handle) = settings.focus.get("style-options") {
+                            handle.focus(window, cx);
+                        }
+                    }
+                    display_settings::Event::Update(visual) => {
+                        cx.emit(SettingsEvent::Appearance(*visual))
+                    }
+                }
+                cx.notify();
+            },
+        ));
+        self.display = Some(view);
         cx.notify();
     }
 
@@ -287,6 +341,7 @@ impl Settings {
                 settings.support_event = None;
                 match outcome {
                     support::Outcome::Close => {}
+                    support::Outcome::Copied => settings.notice = Some("Copied"),
                     support::Outcome::Saved => settings.notice = Some("Encrypted backup saved"),
                     support::Outcome::Restored => {
                         settings.notice = Some("Backup restored");
@@ -322,6 +377,8 @@ impl Settings {
 
     pub fn leave(&mut self, cx: &mut Context<Self>) {
         self.lock(cx);
+        self.display = None;
+        self.display_events = None;
         self.support = None;
         self.support_event = None;
         cx.notify();
@@ -333,6 +390,8 @@ impl Settings {
         }
         if self.guard.available == Some(true) || self.guard.dialog.is_some() {
             self.guard.unlocked = false;
+            self.display = None;
+            self.display_events = None;
             self.support = None;
             self.support_event = None;
             self.guard.dialog = None;
@@ -718,7 +777,7 @@ impl Settings {
                             div()
                                 .whitespace_normal()
                                 .text_color(rgb(p.muted))
-                                .text_size(px(13.))
+                                .text_size(gpui::rems((13.) / 16.))
                                 .child(l.text(detail)),
                         )
                     }),
@@ -790,10 +849,16 @@ impl Settings {
             content = content.child(self.switch(*toggle, cx));
         }
         match group.id {
+            "display"=>content.child(self.button("style-options","Color & text size",Button::Secondary,false,false,cx,Self::show_display))
+                .child(self.toggle("high-contrast","High contrast","",self.visual.contrast,cx,|view,cx|
+                    cx.emit(SettingsEvent::Appearance(AppearancePreferences{contrast:!view.visual.contrast,..view.visual}))))
+                .child(self.toggle("reduce-motion","Reduce motion","",self.visual.reduce_motion,cx,|view,cx|
+                    cx.emit(SettingsEvent::Appearance(AppearancePreferences{reduce_motion:!view.visual.reduce_motion,..view.visual})))),
+
             "start" => content.child(self.choice("Disconnect timer",
                 &[("timer-off","Off",0),("timer-15","15 minutes",15),("timer-30","30 minutes",30),("timer-60","1 hour",60)],
                 timer, cx, |p, v| p.timer = v))
-                .child(div().text_size(px(13.)).text_color(rgb(p.muted))
+                .child(div().text_size(gpui::rems((13.) / 16.)).text_color(rgb(p.muted))
                     .child(l.text("The timer resets when you connect or resume. Traffic may go directly when it ends.")))
                 .when(cfg!(windows), |el| el.child(self.switch(switch!(hotkeys, "Global shortcuts",
                     "Ctrl + Alt + F9 connects, F10 disconnects and F11 picks the next server."), cx))),
@@ -837,6 +902,7 @@ impl Settings {
                     }))
 
                     .child(self.button("local-control","Browser & local control",Button::Plain,false,false,cx,|view,window,cx|view.support(support::Kind::Local,window,cx)))
+                    .child(self.button("report","Data & diagnostics",Button::Plain,false,false,cx,|view,window,cx|view.support(support::Kind::Diagnostics,window,cx)))
 
             }
             "backup"=>content.child(l.text("Move servers, subscriptions, routing rules, profiles and budgets between Android, Windows and Linux. Restoring a backup turns off TUN proxy and LAN sharing."))
@@ -936,6 +1002,7 @@ impl Render for Settings {
                 l.typography(div(), 26., 1.2, FontWeight::SEMIBOLD)
                     .child(l.text("Settings")),
             )
+            .children(crate::guide::banner(cx))
             .child(self.fields[0].clone());
         let guard_known = self.guard.available.is_some();
         let locked = self.guard.available == Some(true) && !self.guard.unlocked;
@@ -1087,7 +1154,7 @@ impl Render for Settings {
                                 .child(
                                     div()
                                         .truncate()
-                                        .text_size(px(12.))
+                                        .text_size(gpui::rems((12.) / 16.))
                                         .text_color(rgb(p.muted))
                                         .child(l.text(group.description)),
                                 ),
@@ -1113,8 +1180,18 @@ impl Render for Settings {
             self.notice
                 .map(|notice| div().text_color(rgb(p.good)).child(l.text(notice))),
         );
+        let replay = self.button(
+            "replay-guide",
+            "Replay guide",
+            Button::Plain,
+            false,
+            false,
+            cx,
+            |_, _, cx| cx.emit(SettingsEvent::ReplayGuide),
+        );
         let content = content.child(design::card(p).gap(px(8.)).child(design::brand(l,p))
             .child(l.text("KadooBerry Desktop"))
+            .child(replay)
             .child(l.text("Profiles are encrypted on this device. KadooBerry uses a local Xray executable and is licensed under GPL v3 or later."))
             .children(self.core.as_ref().map(|core| div().text_color(rgb(p.muted)).child(core.clone()))));
         div()
@@ -1123,5 +1200,6 @@ impl Render for Settings {
             .child(content)
             .children(self.guard_panel(cx))
             .children(self.support.clone())
+            .children(self.display.clone())
     }
 }

@@ -46,6 +46,7 @@ struct Desktop {
     host: Host,
     exit_requested: bool,
     changes: tokio::sync::watch::Sender<Snapshot>,
+    follow_log: std::sync::Arc<std::sync::atomic::AtomicBool>,
     folder: PathBuf,
     profile: Profile,
     engine: Engine,
