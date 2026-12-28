@@ -11,6 +11,7 @@ use serde_json::Value;
 use crate::appearance_preferences::AppearancePreferences;
 use crate::design::{self, Button, Locale, Palette, input::TextInput};
 use crate::display_settings::{self, DisplaySettings};
+use crate::preview_updates::{self, PreviewUpdates};
 use crate::schedule::{self, Schedule, ScheduleSheet};
 use crate::settings_guard::{self, PinAction};
 use crate::support::{self, Support};
@@ -218,6 +219,8 @@ pub struct Settings {
     schedule: Schedule,
     schedule_sheet: Option<Entity<ScheduleSheet>>,
     schedule_event: Option<Subscription>,
+    preview_updates: Option<Entity<PreviewUpdates>>,
+    preview_event: Option<Subscription>,
     prefs: Option<Preferences>,
     discord: DiscordSettings,
     preview: Option<Value>,
@@ -265,6 +268,8 @@ impl Settings {
             schedule,
             schedule_sheet: None,
             schedule_event: None,
+            preview_updates: None,
+            preview_event: None,
             prefs: None,
             discord: DiscordSettings::default(),
             preview: None,
@@ -368,6 +373,25 @@ impl Settings {
         cx.notify();
     }
 
+    fn show_preview_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view =
+            cx.new(|cx| PreviewUpdates::new(self.client.clone(), self.p, self.l, window, cx));
+        self.preview_event = Some(cx.subscribe_in(
+            &view,
+            window,
+            |settings, _, _: &preview_updates::Close, window, cx| {
+                settings.preview_updates = None;
+                settings.preview_event = None;
+                if let Some(handle) = settings.focus.get("preview-updates") {
+                    handle.focus(window, cx);
+                }
+                cx.notify();
+            },
+        ));
+        self.preview_updates = Some(view);
+        cx.notify();
+    }
+
     fn support(&mut self, kind: support::Kind, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.new(|cx| Support::new(self.client.clone(), kind, self.l, self.p, window, cx));
         self.notice = None;
@@ -418,6 +442,8 @@ impl Settings {
         self.display_events = None;
         self.schedule_sheet = None;
         self.schedule_event = None;
+        self.preview_updates = None;
+        self.preview_event = None;
         self.support = None;
         self.support_event = None;
         cx.notify();
@@ -433,6 +459,8 @@ impl Settings {
             self.display_events = None;
             self.schedule_sheet = None;
             self.schedule_event = None;
+            self.preview_updates = None;
+            self.preview_event = None;
             self.support = None;
             self.support_event = None;
             self.guard.dialog = None;
@@ -1231,8 +1259,18 @@ impl Render for Settings {
             cx,
             |_, _, cx| cx.emit(SettingsEvent::ReplayGuide),
         );
+        let updates = self.button(
+            "preview-updates",
+            "Check for updates",
+            Button::Plain,
+            false,
+            false,
+            cx,
+            Self::show_preview_updates,
+        );
         let content = content.child(design::card(p).gap(px(8.)).child(design::brand(l,p))
             .child(l.text("KadooBerry Desktop"))
+            .child(updates)
             .child(replay)
             .child(l.text("Profiles are encrypted on this device. KadooBerry uses a local Xray executable and is licensed under GPL v3 or later."))
             .children(self.core.as_ref().map(|core| div().text_color(rgb(p.muted)).child(core.clone()))));
@@ -1244,5 +1282,6 @@ impl Render for Settings {
             .children(self.support.clone())
             .children(self.display.clone())
             .children(self.schedule_sheet.clone())
+            .children(self.preview_updates.clone())
     }
 }

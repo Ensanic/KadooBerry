@@ -1,3 +1,6 @@
+#[cfg(any(windows, target_os = "linux"))]
+pub mod preview;
+
 use crate::{leak::Tunnel, Shared};
 use serde::Serialize;
 use serde_json::Value;

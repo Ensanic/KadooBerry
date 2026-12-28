@@ -28,6 +28,8 @@ pub mod tauri_host;
 #[cfg(feature = "tauri-host")]
 mod tauri_system;
 use backend::Host;
+#[cfg(any(windows, target_os = "linux"))]
+pub use updates::preview;
 pub use backend::{Backend, Client, NativeTrayAction, NativeTrayState, Snapshot, ThemePreference};
 pub use dns::DnsServer;
 pub use leak::Report as LeakReport;

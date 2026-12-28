@@ -22,6 +22,8 @@ mod home_layout;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod mini;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+mod preview_updates;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod profiles;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod protected_links;

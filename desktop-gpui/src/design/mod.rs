@@ -32,6 +32,21 @@ impl Locale {
             if let Some(value) = FA.get(english) {
                 return SharedString::new(value);
             }
+            let native = match english {
+                "Preview updates" => "به‌روزرسانی‌های پیش‌نمایش",
+                "The authenticated GPUI draft feed is unavailable." => {
+                    "فهرست احراز هویت‌شدهٔ پیش‌نویس‌های GPUI در دسترس نیست."
+                }
+                "Current version" => "نسخهٔ فعلی",
+                "Latest version" => "آخرین نسخه",
+                "You’re up to date" => "نسخهٔ شما به‌روز است",
+                "Download update" => "دانلود به‌روزرسانی",
+                "Verifying…" => "در حال اعتبارسنجی…",
+                "The verified preview package is ready." => "بستهٔ تأییدشدهٔ پیش‌نمایش آماده است.",
+                "Copy path" => "کپی مسیر",
+                _ => english,
+            };
+            return SharedString::new(native);
         }
         SharedString::new(english)
     }
