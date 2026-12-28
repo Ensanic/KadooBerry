@@ -2,7 +2,13 @@
 compile_error!("The KadooBerry GPUI foundation targets Windows and Linux.");
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+mod activity;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod app;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod diagnostics;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod resolver;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod shell;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -10,8 +16,25 @@ mod state;
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn main() -> std::process::ExitCode {
+    #[cfg(all(debug_assertions, feature = "gallery"))]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--gallery")
+    {
+        return gallery::run();
+    }
     if kadooberry::Backend::run_proxy_watcher_if_requested() {
         return std::process::ExitCode::SUCCESS;
     }
     app::run()
 }
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub mod design;
+
+#[cfg(all(
+    debug_assertions,
+    feature = "gallery",
+    any(target_os = "linux", target_os = "windows")
+))]
+mod gallery;

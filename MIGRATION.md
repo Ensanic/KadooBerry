@@ -106,6 +106,27 @@ Use the source-derived indexes below for exact static controls, events and visua
 
 Modal baseline uses `#sheet` with built-in error area, `#ask` for destructive or sensitive confirmations, and `#import-dialog`; transient channel includes toast and help popover. Keep nested confirm focus, cancellation, dismiss/restore and route-draft protection. Test every sheet named in the index, plus async transitions where opening a child sheet replaces the parent. Preserve passwords and original text bytes on clipboard and submit. UI privacy, settings PIN and no-history are distinct behaviors.
 
+## Phase 5 implementation checkpoints
+
+The branch resumed at `403690f` with the shared backend committed and the design primitives recovered from the working tree. The source-derived parity checklist below remains the acceptance inventory. A row stays open until its listed states, interactions and platform behavior are verified.
+
+| Surface | Native implementation and verification | Remaining parity work |
+| --- | --- | --- |
+| Design system and gallery | Shared palette, Inter/Dastkhat faces, Persian dictionary, logo and icon masks, focus, buttons, tabs, text fields, toggles, tooltips and overlays. The debug-only `gallery` feature opens an isolated component gallery with `--gallery`, `--fa` and `--dark`. English light and Persian dark opened on Linux. | Validate bidirectional cursor movement, IME, shaping, focus restoration, original animations, accent and appearance settings, and native accessibility with assistive technology. |
+| Shell and navigation | Native close and private-profile startup on Linux. Home, DNS, Tests, Activity and privacy navigation. | Remaining navigation, toolbar, responsive sidebar, toasts, help/guide, persistent theme/language settings, keyboard and pixel comparisons. |
+| Home | Foundation status available. | Session controls, imports, metrics, custom cards, profile/budget panels, chart and map/globe. |
+| Servers, Import, Free, Chain | Source and backend audited. | Port the corresponding checklist sections, including all dialogs. |
+| Split tunneling | Source and backend audited. | Port IP, Domain and App tabs, presets, discard/apply and simulator. |
+| DNS | Saved/default rows, editor, delete, connect/disconnect, and VPN conflict confirmation wired to shared requests. Linux smoke screenshot shows all three baseline DNS defaults disconnected. Unit test distinguishes VPN DNS from standalone selection. | Run editor and conflict interactions through a native end-to-end fixture. Verify permission failures, event ordering, original dynamic translations and connected screenshot parity. |
+| Tests | Session-gated path, speed, service quality, external browser leak test, and Windows direct probe wired to existing backend. Linux smoke verified disconnected availability. Windows direct-probe code cross-checked. | Verify full progress, cancellation, result, error and masking states with controlled services, and capture leak sheet. |
+| Settings and support | Source and backend audited. | Port settings groups, PIN, backup, local control, Discord, notices, and isolated update flows. |
+| Activity | Timeline, Health and Log tabs, search/severity/source filters, refresh, copy and clear through shared history commands. Linux smoke verified empty Timeline. Unit test covers combined filtering. | Scroll follow, complete dynamic Persian formatting, populated fixture captures, no-history and clipboard/confirmation regression runs. |
+| Mini and tray | Host behavior audited. | Native mini and OS tray, low-end graphics and lifecycle validation. |
+
+**Checkpoint verification.** Linux locked/offline build and native unit tests with `--features gallery` passed (7 tests); `cargo check --locked --offline --target x86_64-pc-windows-msvc --features gallery --tests` passed. Linux X11/Lavapipe smoke opened the English light and Persian dark gallery, main shell, Activity, DNS and Tests, then exited on native close. Scratch screenshots use a separate GPUI profile, disconnected state, a 1090 × 800 window and a software Vulkan adapter. Windows execution, Wayland, privileged services and physical GPU measurements remain pending. The Tauri implementation was untouched in this checkpoint.
+
+**Comparison.** The included original desktop captures cover connected/populated states, whereas the current GPUI screenshots show an isolated disconnected profile. The sidebar currently has fewer entries and no moving indicator, and the Tests and DNS screenshots need matched-data comparisons. Live IP, credentials and VPN/DNS connections were avoided during this smoke run. Fresh Tauri screenshots remain pending.
+
 ## Rust backend and host dependencies
 
 The following classification refers to the module implementation, with its current external contracts retained. Some unchanged modules must be moved into a library or kept reachable under the same module path, and some rely on stable functions in an adapted neighbor.

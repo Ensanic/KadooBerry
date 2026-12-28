@@ -2726,8 +2726,11 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "gpui_platform",
+ "jiff",
  "kadooberry",
+ "serde_json",
  "tokio",
+ "unicode-segmentation",
 ]
 
 [[package]]

@@ -34,6 +34,7 @@ pub fn run() -> ExitCode {
     let startup_status = exit_code.clone();
 
     gpui_platform::application()
+        .with_assets(crate::design::DesktopAssets)
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             if cx.displays().is_empty() {
@@ -47,6 +48,7 @@ pub fn run() -> ExitCode {
                 return;
             }
 
+            crate::design::input::bind_keys(cx);
             let options = WindowOptions {
                 titlebar: Some(TitlebarOptions {
                     title: Some("KadooBerry GPUI".into()),

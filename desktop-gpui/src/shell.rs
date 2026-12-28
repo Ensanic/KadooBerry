@@ -1,18 +1,38 @@
-use std::borrow::Cow;
-
-use gpui::{AsyncApp, Context, FontWeight, Subscription, Task, Window, div, prelude::*, px, rgb};
+use gpui::{
+    App, AsyncApp, Context, Div, Entity, FocusHandle, Stateful, Subscription, Task, Window, div,
+    prelude::*, px, rgb,
+};
 
 use kadooberry::Client;
 use tokio::sync::oneshot;
 
 use crate::state::{AppState, Event, Theme};
 
-// Use the repository's existing SFNT fonts for the native text backends.
-const INTER_REGULAR: &[u8] = include_bytes!("../../app/src/main/res/font/inter_regular.ttf");
-const INTER_SEMIBOLD: &[u8] = include_bytes!("../../app/src/main/res/font/inter_semibold.ttf");
+use crate::activity::Activity;
+use crate::design::{self, Button, Locale, Palette};
+use crate::diagnostics::Diagnostics;
+use crate::resolver::Resolver;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Home,
+    Activity,
+    Dns,
+    Tests,
+}
 
 pub struct Shell {
     state: AppState,
+    client: Option<Client>,
+    activity: Option<Entity<Activity>>,
+    resolver: Option<Entity<Resolver>>,
+    tests: Option<Entity<Diagnostics>>,
+    page: Page,
+    private: bool,
+    privacy_busy: bool,
+    privacy_error: Option<String>,
+    locale: Locale,
+    navigation: [FocusHandle; 5],
     _appearance: Subscription,
     _font_registration: Task<()>,
     _backend_updates: Task<()>,
@@ -29,12 +49,9 @@ impl Shell {
             shell.dispatch(Event::AppearanceChanged(window.appearance()), cx);
         });
         let text_system = cx.text_system().clone();
-        let fonts = cx.background_executor().spawn(async move {
-            text_system.add_fonts(vec![
-                Cow::Borrowed(INTER_REGULAR),
-                Cow::Borrowed(INTER_SEMIBOLD),
-            ])
-        });
+        let fonts = cx
+            .background_executor()
+            .spawn(async move { design::register_fonts(&text_system) });
         let font_registration = cx.spawn(async move |shell, cx: &mut AsyncApp| match fonts.await {
             Ok(()) => {
                 let _ = shell.update(cx, |shell, cx| {
@@ -58,6 +75,15 @@ impl Shell {
                     return;
                 }
             };
+            if shell
+                .update(cx, |shell, cx| {
+                    shell.client = Some(client.clone());
+                    cx.notify();
+                })
+                .is_err()
+            {
+                return;
+            }
             let mut snapshots = client.snapshots();
             loop {
                 let snapshot = snapshots.borrow_and_update().clone();
@@ -79,6 +105,20 @@ impl Shell {
 
         Self {
             state,
+            client: None,
+            activity: None,
+            resolver: None,
+            tests: None,
+            page: Page::Home,
+            private: true,
+            privacy_busy: false,
+            privacy_error: None,
+            locale: if std::env::args().any(|arg| arg == "--fa") {
+                Locale::Persian
+            } else {
+                Locale::English
+            },
+            navigation: std::array::from_fn(|_| cx.focus_handle()),
             _appearance: appearance,
             _font_registration: font_registration,
             _backend_updates: backend_updates,
@@ -86,57 +126,299 @@ impl Shell {
     }
 
     fn dispatch(&mut self, event: Event, cx: &mut Context<Self>) {
+        let refresh_dns = matches!((&self.state.backend, &event),
+            (Some(Ok(before)), Event::BackendChanged(Ok(after)))
+                if before.revision != after.revision || before.dns_active != after.dns_active
+                    || before.phase != after.phase);
+        let was_dark = self.state.effective_theme() == Theme::Dark;
         if self.state.apply(event) {
+            let dark = self.state.effective_theme() == Theme::Dark;
+            if dark != was_dark {
+                if let Some(view) = &self.activity {
+                    view.update(cx, |view, cx| {
+                        view.appearance(Palette::new(dark), self.locale, cx)
+                    });
+                }
+            }
+            if let Some(view) = &self.resolver {
+                if dark != was_dark {
+                    view.update(cx, |view, cx| {
+                        view.appearance(Palette::new(dark), self.locale, cx)
+                    });
+                }
+                if self.page == Page::Dns && refresh_dns {
+                    view.update(cx, Resolver::refresh);
+                }
+            }
+            if let Some(view) = &self.tests {
+                if dark != was_dark {
+                    view.update(cx, |view, cx| {
+                        view.appearance(Palette::new(dark), self.locale, cx)
+                    });
+                }
+                if self.page == Page::Tests && refresh_dns {
+                    view.update(cx, Diagnostics::refresh);
+                }
+            }
             cx.notify();
         }
+    }
+    fn open_activity(&mut self, cx: &mut Context<Self>) {
+        if let Some(client) = self.client.clone() {
+            self.activity.get_or_insert_with(|| {
+                let palette = Palette::new(self.state.effective_theme() == Theme::Dark);
+                cx.new(|cx| Activity::new(client, self.locale, palette, cx))
+            });
+            self.go(Page::Activity, cx);
+            cx.notify();
+        }
+    }
+
+    fn open_dns(&mut self, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        if let Some(view) = &self.resolver {
+            view.update(cx, Resolver::refresh);
+        } else {
+            let palette = Palette::new(self.state.effective_theme() == Theme::Dark);
+            self.resolver = Some(cx.new(|cx| Resolver::new(client, self.locale, palette, cx)));
+        }
+        self.go(Page::Dns, cx);
+        cx.notify();
+    }
+
+    fn go(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.page == Page::Tests && page != Page::Tests {
+            if let Some(tests) = &self.tests {
+                tests.update(cx, Diagnostics::leave);
+            }
+        }
+        self.page = page;
+        cx.notify();
+    }
+
+    fn open_tests(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        if let Some(view) = &self.tests {
+            view.update(cx, Diagnostics::refresh);
+        } else {
+            let palette = Palette::new(self.state.effective_theme() == Theme::Dark);
+            self.tests =
+                Some(cx.new(|cx| Diagnostics::new(client, self.locale, palette, window, cx)));
+        }
+        self.go(Page::Tests, cx);
+    }
+
+    fn toggle_privacy(&mut self, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        let hidden = !self.private;
+        self.privacy_busy = true;
+        self.privacy_error = None;
+        // When enabling privacy, remove rendered history before the background request begins.
+        if hidden {
+            self.go(Page::Home, cx);
+            self.activity = None;
+        }
+        cx.spawn(async move |shell, cx| {
+            let result = client
+                .run(move |client| kadooberry::commands::set_privacy(client, hidden))
+                .await;
+            let _ = shell.update(cx, |shell, cx| {
+                shell.privacy_busy = false;
+                match result {
+                    Ok(()) => shell.private = hidden,
+                    Err(error) => shell.privacy_error = Some(error),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn nav(
+        &self,
+        i: usize,
+        id: &'static str,
+        label: &str,
+        icon: &str,
+        palette: Palette,
+        selected: bool,
+        disabled: bool,
+        cx: &Context<Self>,
+        action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        let target = cx.weak_entity();
+        let button = design::button(
+            id,
+            self.locale.text(label),
+            palette,
+            Button::Nav,
+            &self.navigation[i],
+            selected,
+            disabled,
+        )
+        .w_full()
+        .gap(px(11.))
+        .when(self.locale.rtl(), |item| item.justify_end())
+        .when(!self.locale.rtl(), |item| item.justify_start())
+        .when(!self.locale.rtl(), |item| item.flex_row_reverse())
+        .child(design::icon(
+            icon,
+            self.locale,
+            19.,
+            if selected {
+                palette.primary
+            } else {
+                palette.muted
+            },
+        ));
+        design::activate(button, disabled, move |window, cx: &mut App| {
+            let _ = target.update(cx, |shell, cx| action(shell, window, cx));
+        })
     }
 }
 
 impl Render for Shell {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        // These are the original desktop light and dark surface, text, and line colors.
-        let (background, surface, text, muted, line) = match self.state.effective_theme() {
-            Theme::Light => (0xf3f4fa, 0xffffff, 0x13152e, 0x5c6080, 0xe4e6f0),
-            Theme::Dark => (0x0e0e13, 0x17171f, 0xeef0ff, 0xa6aac6, 0x2b2b37),
-        };
-        let root = div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(rgb(background))
-            .text_color(rgb(text));
-        let root = if self.state.inter_available {
-            root.font_family("Inter")
-        } else {
-            root
-        };
-
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::new(self.state.effective_theme() == Theme::Dark);
+        let l = self.locale;
         let status = match &self.state.backend {
             None => "Loading desktop settings…".to_owned(),
             Some(Err(error)) => format!("Desktop service unavailable. {error}"),
             Some(Ok(snapshot)) if snapshot.blocked => "Kill Switch is blocking traffic.".to_owned(),
             Some(Ok(snapshot)) => snapshot.phase.clone(),
         };
-        root.child(
-            div()
-                .flex_none()
-                .bg(rgb(surface))
-                .border_b_1()
-                .border_color(rgb(line))
-                .px(px(24.))
-                .py(px(16.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child("KadooBerry"),
-        )
-        .child(
-            div()
-                .flex_1()
+        let width = (f32::from(window.viewport_size().width) * 0.21).clamp(200., 244.);
+        let sidebar = div()
+            .w(px(width))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .pt(px(24.))
+            .pb(px(16.))
+            .px(px(12.))
+            .bg(rgb(p.surface))
+            .border_color(rgb(p.line))
+            .when(l.rtl(), |side| side.border_l_1())
+            .when(!l.rtl(), |side| side.border_r_1())
+            .child(
+                div()
+                    .pb(px(28.))
+                    .px(px(4.))
+                    .child(design::brand(l, p).text_size(px(20.))),
+            )
+            .child(self.nav(
+                0,
+                "home",
+                "Home",
+                "home",
+                p,
+                self.page == Page::Home,
+                false,
+                cx,
+                |shell, _, cx| {
+                    shell.go(Page::Home, cx);
+                    cx.notify();
+                },
+            ))
+            .child(self.nav(
+                3,
+                "resolver",
+                "DNS",
+                "globe",
+                p,
+                self.page == Page::Dns,
+                self.client.is_none() || self.privacy_busy,
+                cx,
+                |shell, _, cx| shell.open_dns(cx),
+            ))
+            .child(self.nav(
+                4,
+                "tests",
+                "Tests",
+                "shield",
+                p,
+                self.page == Page::Tests,
+                self.client.is_none() || self.private || self.privacy_busy,
+                cx,
+                Self::open_tests,
+            ))
+            .child(div().flex_1())
+            .child(self.nav(
+                1,
+                "privacy",
+                if self.private {
+                    "Exit privacy mode"
+                } else {
+                    "Privacy mode"
+                },
+                if self.private { "eye" } else { "eyeOff" },
+                p,
+                self.private,
+                self.client.is_none() || self.privacy_busy,
+                cx,
+                |shell, _, cx| shell.toggle_privacy(cx),
+            ))
+            .child(self.nav(
+                2,
+                "activity",
+                "Activity",
+                "log",
+                p,
+                self.page == Page::Activity,
+                self.client.is_none() || self.private || self.privacy_busy,
+                cx,
+                |shell, _, cx| shell.open_activity(cx),
+            ))
+            .child(
+                l.row()
+                    .mt(px(10.))
+                    .pt(px(16.))
+                    .px(px(12.))
+                    .border_t_1()
+                    .border_color(rgb(p.line))
+                    .text_size(px(13.))
+                    .text_color(rgb(p.muted))
+                    .child(
+                        div()
+                            .size(px(9.))
+                            .rounded_full()
+                            .bg(rgb(match status.as_str() {
+                                "Connected" => p.good,
+                                "Paused" | "Reconnecting" => p.warn,
+                                "Connection failed" => p.danger,
+                                _ => 0x9396ac,
+                            })),
+                    )
+                    .child(l.text(&status)),
+            );
+        let body = div().flex_1().min_w_0().h_full();
+        let body = match self.page {
+            Page::Activity => body.children(self.activity.clone()),
+            Page::Dns => body.children(self.resolver.clone()),
+            Page::Tests => body.children(self.tests.clone()),
+            Page::Home => body
                 .flex()
+                .flex_col()
                 .items_center()
                 .justify_center()
-                .text_color(rgb(muted))
+                .text_color(rgb(p.muted))
                 .px(px(24.))
-                .child(status),
-        )
+                .child(l.text(&status))
+                .children(self.privacy_error.as_ref().map(|error| l.text(error))),
+        };
+        l.body(l.row().gap(px(0.)).size_full())
+            .bg(rgb(p.bg))
+            .text_color(rgb(p.text))
+            .on_key_down(design::keyboard_navigation)
+            .child(sidebar)
+            .child(body)
     }
 }
