@@ -7,6 +7,32 @@ use serde::Deserialize;
 
 use crate::design::{self, Button, Locale, Palette, input::TextInput};
 
+const SOURCES_FILE: &str = "ui-free-sources";
+
+fn default_sources() -> String {
+    commands::free_sources().join("\n")
+}
+
+fn load_sources(client: &Client) -> Result<String, String> {
+    let path = client.native_ui_directory()?.join(SOURCES_FILE);
+    match std::fs::read_to_string(path) {
+        Ok(value) if !value.is_empty() => Ok(value),
+        Ok(_) => Ok(default_sources()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(default_sources()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn selected_sources(text: &str) -> Option<Vec<String>> {
+    let urls: Vec<_> = text
+        .lines()
+        .map(str::trim)
+        .filter(|source| source.starts_with("https://"))
+        .map(str::to_owned)
+        .collect();
+    (!urls.is_empty()).then_some(urls)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Candidate {
@@ -35,6 +61,10 @@ pub struct FreeConfigs {
     l: Locale,
     sources: Entity<TextInput>,
     show_sources: bool,
+    saved_sources: Option<String>,
+    saving_sources: bool,
+    pending_source_save: bool,
+    _source_blur: Subscription,
     scanning: bool,
     importing: bool,
     report: Option<Report>,
@@ -47,18 +77,29 @@ pub struct Connected;
 impl EventEmitter<Connected> for FreeConfigs {}
 
 impl FreeConfigs {
-    pub fn new(client: Client, p: Palette, l: Locale, cx: &mut Context<Self>) -> Self {
-        let value = commands::free_sources().join("\n");
+    pub fn new(
+        client: Client,
+        p: Palette,
+        l: Locale,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let sources = cx.new(|cx| {
-            TextInput::new(l.text("One HTTPS source URL per line"), value.into(), p, cx)
+            TextInput::new(l.text("One HTTPS source URL per line"), "".into(), p, cx)
                 .preserve_lines()
         });
+        let focus = sources.focus_handle(cx);
+        let source_blur = cx.on_blur(&focus, window, |view, _, cx| view.save_sources(cx));
         let mut view = Self {
             client,
             p,
             l,
             sources,
             show_sources: false,
+            saved_sources: None,
+            saving_sources: false,
+            pending_source_save: false,
+            _source_blur: source_blur,
             scanning: false,
             importing: false,
             report: None,
@@ -67,6 +108,7 @@ impl FreeConfigs {
             notice: None,
             focus: HashMap::new(),
         };
+        view.load(cx);
         view.count(false, cx);
         view
     }
@@ -79,6 +121,66 @@ impl FreeConfigs {
             cx.notify();
         });
         cx.notify();
+    }
+
+    fn load(&self, cx: &mut Context<Self>) {
+        let client = self.client.clone();
+        cx.spawn(async move |view, cx| {
+            let result = client.run(load_sources).await;
+            let _ = view.update(cx, |view, cx| {
+                let value = result.unwrap_or_else(|error| {
+                    view.error = Some(error);
+                    default_sources()
+                });
+                view.sources.update(cx, |field, cx| {
+                    field.set_value(value.clone().into(), cx);
+                });
+                view.saved_sources = Some(value);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn save_sources(&mut self, cx: &mut Context<Self>) {
+        let Some(saved) = &self.saved_sources else {
+            return;
+        };
+        if self.saving_sources {
+            self.pending_source_save = true;
+            return;
+        }
+        let value = self.sources.read(cx).value();
+        if value == saved {
+            return;
+        }
+        self.saving_sources = true;
+        let value = value.to_owned();
+        let data = value.clone();
+        let client = self.client.clone();
+        cx.spawn(async move |view, cx| {
+            let result = client
+                .run(move |client| {
+                    crate::settings_guard::save_file(
+                        &client.native_ui_directory()?,
+                        SOURCES_FILE,
+                        data.as_bytes(),
+                    )
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.saving_sources = false;
+                match result {
+                    Ok(()) => view.saved_sources = Some(value),
+                    Err(error) => view.error = Some(error),
+                }
+                if std::mem::take(&mut view.pending_source_save) {
+                    view.save_sources(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn count(&mut self, clear: bool, cx: &mut Context<Self>) {
@@ -109,25 +211,17 @@ impl FreeConfigs {
     }
 
     fn scan(&mut self, cx: &mut Context<Self>) {
-        if self.scanning {
+        if self.scanning || self.saved_sources.is_none() {
             return;
         }
         self.scanning = true;
         self.error = None;
         self.notice = None;
-        let sources: Vec<_> = self
-            .sources
-            .read(cx)
-            .value()
-            .lines()
-            .map(str::trim)
-            .filter(|source| source.starts_with("https://"))
-            .map(str::to_owned)
-            .collect();
+        let sources = selected_sources(self.sources.read(cx).value());
+        self.save_sources(cx);
         let client = self.client.clone();
         cx.spawn(async move |view,cx| {
             let result = client.run(move |client| {
-                let sources = (!sources.is_empty()).then_some(sources);
                 serde_json::from_value::<Report>(commands::free_scan(sources,client)?).map_err(|error| error.to_string())
             }).await;
             let _ = view.update(cx,|view,cx| {
@@ -317,11 +411,20 @@ impl Render for FreeConfigs {
                 false,
                 cx,
                 |view, _, cx| {
+                    if view.show_sources {
+                        view.save_sources(cx);
+                    }
                     view.show_sources = !view.show_sources;
                     cx.notify();
                 },
             ))
-            .when(self.show_sources, |body| body.child(self.sources.clone()));
+            .when(self.show_sources, |body| {
+                if self.saved_sources.is_some() {
+                    body.child(self.sources.clone())
+                } else {
+                    body.child(l.text("Loading…"))
+                }
+            });
         let total = self
             .report
             .as_ref()
@@ -403,5 +506,24 @@ impl Render for FreeConfigs {
             self.notice
                 .map(|notice| div().text_color(rgb(p.muted)).child(l.text(notice))),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::selected_sources;
+
+    #[test]
+    fn only_https_lines_are_passed_to_the_scan() {
+        assert_eq!(
+            selected_sources(
+                "  https://example.com/feed\nhttp://example.com/ignored\n\nhttps://example.net/feed "
+            ),
+            Some(vec![
+                "https://example.com/feed".into(),
+                "https://example.net/feed".into()
+            ])
+        );
+        assert_eq!(selected_sources("bad\n"), None);
     }
 }

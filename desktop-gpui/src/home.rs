@@ -1240,6 +1240,8 @@ fn paint_traffic(
     let peak = series.peak_up_bps.max(series.peak_down_bps).max(1) as f32;
     for (down, color) in [(true, p.good), (false, p.primary)] {
         let mut line = PathBuilder::stroke(px(2.));
+        let mut area = PathBuilder::fill();
+        let mut first_x = bounds.origin.x;
         let mut previous: Option<Point<Pixels>> = None;
         for sample in &series.points {
             let offset =
@@ -1253,18 +1255,35 @@ fn paint_traffic(
             );
             if let Some(before) = previous {
                 let midpoint = before.x + (location.x - before.x) * 0.5;
-                line.cubic_bezier_to(
-                    location,
-                    point(midpoint, before.y),
-                    point(midpoint, location.y),
-                );
+                let start_control = point(midpoint, before.y);
+                let end_control = point(midpoint, location.y);
+                line.cubic_bezier_to(location, start_control, end_control);
+                area.cubic_bezier_to(location, start_control, end_control);
             } else {
+                first_x = location.x;
                 line.move_to(location);
+                area.move_to(location);
             }
             previous = Some(location);
         }
         if let Ok(path) = line.build() {
             window.paint_path(path, rgb(color));
+        }
+        if let Some(last) = previous.filter(|last| last.x > first_x) {
+            let bottom = bounds.origin.y + bounds.size.height;
+            area.line_to(point(last.x, bottom));
+            area.line_to(point(first_x, bottom));
+            area.close();
+            if let Ok(path) = area.build() {
+                window.paint_path(
+                    path,
+                    linear_gradient(
+                        180.,
+                        linear_color_stop(rgba((color << 8) | 0x35), 0.),
+                        linear_color_stop(rgba((color << 8) | 0x04), 1.),
+                    ),
+                );
+            }
         }
     }
 }

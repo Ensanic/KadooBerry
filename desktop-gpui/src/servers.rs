@@ -429,10 +429,10 @@ impl Servers {
         cx.notify();
     }
 
-    fn open_free(&mut self, cx: &mut Context<Self>) {
+    fn open_free(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.free.is_none() {
             let client = self.client.clone();
-            let view = cx.new(|cx| FreeConfigs::new(client, self.p, self.l, cx));
+            let view = cx.new(|cx| FreeConfigs::new(client, self.p, self.l, window, cx));
             self._free_observer = Some(cx.subscribe(&view, |_, _, _: &Connected, cx| {
                 cx.emit(ServerEvent::Connected)
             }));
@@ -444,6 +444,9 @@ impl Servers {
     }
 
     pub fn leave(&mut self, cx: &mut Context<Self>) {
+        if let Some(free) = &self.free {
+            free.update(cx, FreeConfigs::save_sources);
+        }
         self.stop(cx);
         self.clear_health_task();
         self.queued_budget = None;
@@ -1711,7 +1714,7 @@ impl Render for Servers {
                 self.free_open,
                 false,
                 cx,
-                |view, _, cx| view.open_free(cx),
+                |view, window, cx| view.open_free(window, cx),
             ));
         let page = div()
             .id("server-page")
