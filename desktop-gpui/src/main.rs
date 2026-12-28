@@ -8,6 +8,8 @@ mod app;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod diagnostics;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+mod home;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod resolver;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod shell;

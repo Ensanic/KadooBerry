@@ -11,6 +11,7 @@ use crate::state::{AppState, Event, Theme};
 use crate::activity::Activity;
 use crate::design::{self, Button, Locale, Palette};
 use crate::diagnostics::Diagnostics;
+use crate::home::Home;
 use crate::resolver::Resolver;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -24,6 +25,7 @@ enum Page {
 pub struct Shell {
     state: AppState,
     client: Option<Client>,
+    home: Option<Entity<Home>>,
     activity: Option<Entity<Activity>>,
     resolver: Option<Entity<Resolver>>,
     tests: Option<Entity<Diagnostics>>,
@@ -106,6 +108,7 @@ impl Shell {
         Self {
             state,
             client: None,
+            home: None,
             activity: None,
             resolver: None,
             tests: None,
@@ -138,6 +141,16 @@ impl Shell {
                     view.update(cx, |view, cx| {
                         view.appearance(Palette::new(dark), self.locale, cx)
                     });
+                }
+            }
+            if let Some(view) = &self.home {
+                if dark != was_dark {
+                    view.update(cx, |view, cx| {
+                        view.appearance(Palette::new(dark), self.locale, cx)
+                    });
+                }
+                if self.page == Page::Home && refresh_dns {
+                    view.update(cx, Home::refresh);
                 }
             }
             if let Some(view) = &self.resolver {
@@ -194,6 +207,11 @@ impl Shell {
                 tests.update(cx, Diagnostics::leave);
             }
         }
+        if (self.page == Page::Home) != (page == Page::Home) {
+            if let Some(home) = &self.home {
+                home.update(cx, |view, cx| view.active(page == Page::Home, cx));
+            }
+        }
         self.page = page;
         cx.notify();
     }
@@ -223,6 +241,9 @@ impl Shell {
         if hidden {
             self.go(Page::Home, cx);
             self.activity = None;
+            if let Some(home) = &self.home {
+                home.update(cx, |view, cx| view.privacy(true, cx));
+            }
         }
         cx.spawn(async move |shell, cx| {
             let result = client
@@ -233,6 +254,9 @@ impl Shell {
                 match result {
                     Ok(()) => shell.private = hidden,
                     Err(error) => shell.privacy_error = Some(error),
+                }
+                if let Some(home) = &shell.home {
+                    home.update(cx, |view, cx| view.privacy(shell.private, cx));
                 }
                 cx.notify();
             });
@@ -288,6 +312,11 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::new(self.state.effective_theme() == Theme::Dark);
         let l = self.locale;
+        if let (None, Some(client)) = (&self.home, self.client.clone()) {
+            let view = cx.new(|cx| Home::new(client, l, p, self.private, window, cx));
+            view.update(cx, |view, cx| view.active(self.page == Page::Home, cx));
+            self.home = Some(view);
+        }
         let status = match &self.state.backend {
             None => "Loading desktop settings…".to_owned(),
             Some(Err(error)) => format!("Desktop service unavailable. {error}"),
@@ -335,7 +364,7 @@ impl Render for Shell {
                 "globe",
                 p,
                 self.page == Page::Dns,
-                self.client.is_none() || self.privacy_busy,
+                self.client.is_none() || self.private || self.privacy_busy,
                 cx,
                 |shell, _, cx| shell.open_dns(cx),
             ))
@@ -404,6 +433,15 @@ impl Render for Shell {
             Page::Activity => body.children(self.activity.clone()),
             Page::Dns => body.children(self.resolver.clone()),
             Page::Tests => body.children(self.tests.clone()),
+            Page::Home if self.home.is_some() => body
+                .flex()
+                .flex_col()
+                .children(
+                    self.privacy_error
+                        .as_ref()
+                        .map(|error| div().text_color(rgb(p.danger)).child(l.text(error))),
+                )
+                .child(div().flex_1().min_h_0().children(self.home.clone())),
             Page::Home => body
                 .flex()
                 .flex_col()

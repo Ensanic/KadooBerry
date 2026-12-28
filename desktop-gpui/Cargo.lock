@@ -2728,6 +2728,7 @@ dependencies = [
  "gpui_platform",
  "jiff",
  "kadooberry",
+ "serde",
  "serde_json",
  "tokio",
  "unicode-segmentation",

@@ -1,0 +1,1351 @@
+//! Session dashboard and native traffic display.
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use gpui::{prelude::*, *};
+use kadooberry::{Client, Preferences, Request, commands};
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::design::{self, Button, Locale, Palette, input::TextInput};
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Phase {
+    Connected,
+    Paused,
+    Reconnecting,
+    Failed,
+    #[default]
+    Disconnected,
+}
+
+impl Phase {
+    fn read(phase: &Value) -> Self {
+        match phase.as_str() {
+            Some("Connected") => Self::Connected,
+            Some("Paused") => Self::Paused,
+            Some("Reconnecting") => Self::Reconnecting,
+            Some("Connection failed") => Self::Failed,
+            _ => Self::Disconnected,
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Connected => "Connected",
+            Self::Paused => "Paused",
+            Self::Reconnecting => "Reconnecting",
+            Self::Failed => "Connection failed",
+            Self::Disconnected => "Disconnected",
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Traffic {
+    points: Vec<Sample>,
+    total_down_bytes: u64,
+    total_up_bytes: u64,
+    peak_up_bps: u64,
+    peak_down_bps: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Sample {
+    ts_ms: u64,
+    down_bps: u64,
+    up_bps: u64,
+}
+
+struct Profile {
+    preferences: Preferences,
+    status: Value,
+    server: Option<Value>,
+}
+
+impl Profile {
+    fn read(value: Value) -> Result<Self, String> {
+        let mut value = value;
+        let preferences = serde_json::from_value(value["preferences"].take())
+            .map_err(|error| error.to_string())?;
+        let selected = value["selected"].take();
+        let server = value["servers"].as_array_mut().and_then(|servers| {
+            servers
+                .iter_mut()
+                .find(|server| selected.is_string() && server["id"] == selected)
+                .map(Value::take)
+        });
+        Ok(Self {
+            preferences,
+            status: value["status"].take(),
+            server,
+        })
+    }
+}
+
+enum Dialog {
+    Pause,
+    Lan(Option<Value>),
+    Import([Entity<TextInput>; 2]),
+}
+
+pub struct Home {
+    client: Client,
+    locale: Locale,
+    palette: Palette,
+    profile: Option<Profile>,
+    active: bool,
+    private: bool,
+    busy: Option<&'static str>,
+    refreshing: bool,
+    mutations: u64,
+    refresh_pending: bool,
+    error: Option<String>,
+    dialog: Option<Dialog>,
+    focus: [FocusHandle; 20],
+    restore_focus: Option<usize>,
+    sampled_at: Instant,
+    latency: Option<(String, u64)>,
+    latency_pending: bool,
+    address: Option<Value>,
+    address_pending: bool,
+    address_failed: bool,
+    address_visible: bool,
+    range: usize,
+    traffic: Arc<Traffic>,
+    _clock: Option<Task<()>>,
+    _traffic: Option<Task<()>>,
+    _activation: Subscription,
+}
+
+impl Home {
+    pub fn new(
+        client: Client,
+        locale: Locale,
+        palette: Palette,
+        private: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self {
+            client,
+            locale,
+            palette,
+            private,
+            profile: None,
+            active: false,
+            busy: None,
+            refreshing: false,
+            mutations: 0,
+            refresh_pending: false,
+            error: None,
+            dialog: None,
+            focus: std::array::from_fn(|_| cx.focus_handle()),
+            restore_focus: None,
+            sampled_at: Instant::now(),
+            latency: None,
+            latency_pending: false,
+            address: None,
+            address_pending: false,
+            address_failed: false,
+            address_visible: false,
+            range: 0,
+            traffic: Arc::new(Traffic::default()),
+            _clock: None,
+            _traffic: None,
+            _activation: cx.observe_window_activation(window, |view, window, cx| {
+                if !window.is_window_active() && view.address_visible {
+                    view.address_visible = false;
+                    cx.notify();
+                }
+            }),
+        }
+    }
+
+    pub fn appearance(&mut self, palette: Palette, locale: Locale, cx: &mut Context<Self>) {
+        self.palette = palette;
+        self.locale = locale;
+        cx.notify();
+    }
+
+    pub fn active(&mut self, active: bool, cx: &mut Context<Self>) {
+        self.active = active;
+        if active {
+            self.refresh(cx);
+        } else {
+            self._clock = None;
+            self._traffic = None;
+            self.address_visible = false;
+            self.dialog = None;
+            self.restore_focus = None;
+        }
+    }
+
+    pub fn privacy(&mut self, private: bool, cx: &mut Context<Self>) {
+        self.private = private;
+        if private {
+            self.address = None;
+            self.address_visible = false;
+            self.dialog = None;
+        }
+        self.schedule(cx);
+        cx.notify();
+    }
+
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        if !self.active {
+            return;
+        }
+        if self.refreshing || self.busy.is_some() {
+            self.refresh_pending = true;
+            return;
+        }
+        self.refreshing = true;
+        let mutations = self.mutations;
+        let client = self.client.clone();
+        cx.spawn(async move |view, cx| {
+            let result = client
+                .run(|client| commands::dispatch(Request::Load, client))
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.refreshing = false;
+                // A mutation's response is newer than a concurrently requested read.
+                if view.mutations == mutations {
+                    view.apply(result, false, cx);
+                }
+                view.refresh_if_needed(cx);
+            });
+        })
+        .detach();
+    }
+
+    fn session(&self) -> Option<(u64, Phase, bool)> {
+        let status = &self.profile.as_ref()?.status;
+        Some((
+            status["connectionId"].as_u64().unwrap_or_default(),
+            Phase::read(&status["phase"]),
+            status["blocked"].as_bool().unwrap_or_default(),
+        ))
+    }
+
+    fn apply(&mut self, result: Result<Value, String>, close_dialog: bool, cx: &mut Context<Self>) {
+        let before = self.session();
+        match result.and_then(Profile::read) {
+            Ok(profile) => {
+                self.profile = Some(profile);
+                self.sampled_at = Instant::now();
+                if close_dialog {
+                    self.dialog = None;
+                }
+                if self.session() != before {
+                    self.address_visible = false;
+                    self.address = None;
+                    self.address_failed = false;
+                    self.traffic = Arc::new(Traffic::default());
+                    self._traffic = None;
+                }
+                self.schedule(cx);
+            }
+            Err(error) => self.error = Some(error),
+        }
+        cx.notify();
+    }
+
+    fn refresh_if_needed(&mut self, cx: &mut Context<Self>) {
+        if self.busy.is_none() && std::mem::take(&mut self.refresh_pending) {
+            self.refresh(cx);
+        }
+    }
+
+    fn run(
+        &mut self,
+        request: Request,
+        label: &'static str,
+        close_dialog: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy.is_some() {
+            return;
+        }
+        self.mutations = self.mutations.wrapping_add(1);
+        self.busy = Some(label);
+        self.error = None;
+        let client = self.client.clone();
+        cx.spawn(async move |view, cx| {
+            let result = client
+                .run(move |client| commands::dispatch(request, client))
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.busy = None;
+                view.apply(result, close_dialog, cx);
+                view.refresh_if_needed(cx);
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn schedule(&mut self, cx: &mut Context<Self>) {
+        let Some(profile) = &self.profile else {
+            return;
+        };
+        let phase = Phase::read(&profile.status["phase"]);
+        let timed_pause = phase == Phase::Paused && profile.status["resumeAtMs"].is_number();
+        let visible_clock = self.active && (phase == Phase::Connected || timed_pause);
+        if visible_clock && self._clock.is_none() {
+            self._clock = Some(cx.spawn(async move |view, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                    if view.update(cx, |_, cx| cx.notify()).is_err() {
+                        break;
+                    }
+                }
+            }));
+        } else if !visible_clock {
+            self._clock = None;
+        }
+
+        if self.active && phase == Phase::Connected && !profile.preferences.ultra_low_usage {
+            if self._traffic.is_none() {
+                let client = self.client.clone();
+                let range = ["1m", "5m", "session"][self.range];
+                self._traffic = Some(cx.spawn(async move |view, cx| {
+                    loop {
+                        let data = client
+                            .run(move |client| {
+                                commands::traffic_history(Some(range.to_owned()), client)
+                            })
+                            .await;
+                        if view
+                            .update(cx, |view, cx| {
+                                if let Ok(data) = data.and_then(|value| {
+                                    serde_json::from_value(value).map_err(|error| error.to_string())
+                                }) {
+                                    view.traffic = Arc::new(data);
+                                    cx.notify();
+                                }
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                        cx.background_executor().timer(Duration::from_secs(2)).await;
+                    }
+                }));
+            }
+        } else {
+            self._traffic = None;
+        }
+    }
+
+    fn ping(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self
+            .profile
+            .as_ref()
+            .and_then(|profile| profile.server.as_ref())
+            .and_then(|server| server["id"].as_str())
+            .map(str::to_owned)
+        else {
+            return;
+        };
+        self.latency_pending = true;
+        let client = self.client.clone();
+        cx.spawn(async move |view, cx| {
+            let request_id = id.clone();
+            let result = client
+                .run(move |client| commands::ping(request_id, client))
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.latency_pending = false;
+                match result {
+                    Ok(delay) => view.latency = Some((id, delay)),
+                    Err(error) => view.error = Some(error),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn lookup(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = self.session() else {
+            return;
+        };
+        if session.2 || session.1 == Phase::Reconnecting || self.private || self.address_pending {
+            return;
+        }
+        self.address_visible = false;
+        self.address_pending = true;
+        let client = self.client.clone();
+        cx.spawn(async move |view, cx| {
+            let result = client.run(commands::public_ip).await;
+            let _ = view.update(cx, |view, cx| {
+                view.address_pending = false;
+                if view.active && !view.private && view.session() == Some(session) {
+                    let result = result
+                        .ok()
+                        .filter(|value| value["vpn"] == (session.1 == Phase::Connected));
+                    view.address_failed = result.is_none();
+                    view.address = result;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn mode(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(profile) = &self.profile else {
+            return;
+        };
+        let mut preferences = profile.preferences.clone();
+        preferences.tun = index == 0;
+        preferences.vpn_bridge = false;
+        preferences.system_proxy = index == 2;
+        preferences.local_lan &= index != 2;
+        self.run(
+            Request::Configure { preferences },
+            "Applying settings…",
+            false,
+            cx,
+        );
+    }
+
+    fn modal(
+        &mut self,
+        dialog: Dialog,
+        from: usize,
+        focus: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.restore_focus = Some(from);
+        self.dialog = Some(dialog);
+        self.error = None;
+        self.focus[focus].focus(window, cx);
+        cx.notify();
+    }
+
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dialog = None;
+        if let Some(index) = self.restore_focus.take() {
+            self.focus[index].focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let fields = std::array::from_fn(|i| {
+            cx.new(|cx| {
+                TextInput::new(
+                    self.locale
+                        .text(["Paste a link or configuration", "Group"][i]),
+                    "".into(),
+                    self.palette,
+                    cx,
+                )
+            })
+        });
+        let focus = fields[0].focus_handle(cx);
+        self.modal(Dialog::Import(fields), 0, 14, window, cx);
+        focus.focus(window, cx);
+    }
+
+    fn lan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.modal(Dialog::Lan(None), 6, 14, window, cx);
+        let client = self.client.clone();
+        cx.spawn(async move |view, cx| {
+            let result = client.run(commands::lan_info).await;
+            let _ = view.update(cx, |view, cx| {
+                if let Some(Dialog::Lan(value)) = &mut view.dialog {
+                    match result {
+                        Ok(result) => *value = Some(result),
+                        Err(error) => view.error = Some(error),
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn button(
+        &self,
+        i: usize,
+        label: &str,
+        icon: Option<&str>,
+        style: Button,
+        selected: bool,
+        disabled: bool,
+        cx: &Context<Self>,
+        action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        const IDS: [&str; 20] = [
+            "power",
+            "alternate",
+            "mode-tun",
+            "mode-local",
+            "mode-system",
+            "test-latency",
+            "lan",
+            "server",
+            "address-visibility",
+            "address-refresh",
+            "range-minute",
+            "range-five",
+            "range-session",
+            "leak",
+            "close",
+            "option-first",
+            "option-second",
+            "option-third",
+            "option-fourth",
+            "import",
+        ];
+        let mut element = design::button(
+            IDS[i],
+            self.locale.text(label),
+            self.palette,
+            style,
+            &self.focus[i],
+            selected,
+            disabled,
+        );
+        if let Some(icon) = icon {
+            element = element
+                .gap(px(8.))
+                .when(!self.locale.rtl(), |row| row.flex_row_reverse())
+                .child(design::icon(
+                    icon,
+                    self.locale,
+                    17.,
+                    if matches!(style, Button::Primary) {
+                        self.palette.on_primary
+                    } else {
+                        self.palette.primary
+                    },
+                ));
+        }
+        let target = cx.weak_entity();
+        design::activate(element, disabled, move |window, cx| {
+            let _ = target.update(cx, |view, cx| action(view, window, cx));
+        })
+    }
+
+    fn metric(&self, icon: &str, label: &str, value: SharedString) -> Div {
+        let l = self.locale;
+        let p = self.palette;
+        l.row()
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(38.))
+                    .rounded(px(11.))
+                    .bg(rgb(p.tonal))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(design::icon(icon, l, 19., p.primary)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(rgb(p.muted))
+                            .child(l.text(label)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(20.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .truncate()
+                            .child(value),
+                    ),
+            )
+    }
+
+    fn controls(&self, profile: &Profile, cx: &Context<Self>) -> Div {
+        let l = self.locale;
+        let p = self.palette;
+        let phase = Phase::read(&profile.status["phase"]);
+        let blocked = profile.status["blocked"] == true;
+        let server = profile
+            .server
+            .as_ref()
+            .and_then(|value| value["name"].as_str());
+        let busy = self.busy.is_some();
+        let subtitle = match phase {
+            Phase::Paused => l.text("Traffic can now go directly."),
+            Phase::Reconnecting if blocked => l.text("Kill Switch is holding traffic back."),
+            Phase::Reconnecting => l.text("Trying to restore the VPN."),
+            _ if blocked => l.text("Kill Switch is blocking the internet."),
+            Phase::Failed => l.text("Open the activity log for details."),
+            Phase::Connected => server.unwrap_or_default().to_owned().into(),
+            _ if server.is_some() => l.text("Ready to connect"),
+            _ => l.text("Add your first server to get started."),
+        };
+        let (primary, icon) = match phase {
+            Phase::Connected | Phase::Reconnecting => ("Disconnect", "power"),
+            Phase::Paused => ("Resume", "play"),
+            _ if server.is_some() => ("Connect", "power"),
+            _ => ("Import server", "plus"),
+        };
+        let mut actions = l.row().flex_wrap();
+        if !self.private || primary != "Import server" {
+            actions = actions.child(self.button(
+                0,
+                primary,
+                Some(icon),
+                Button::Primary,
+                false,
+                busy,
+                cx,
+                move |view, window, cx| match primary {
+                    "Connect" => view.run(Request::Connect, "Connecting…", false, cx),
+                    "Disconnect" => view.run(Request::Disconnect, "Disconnecting…", false, cx),
+                    "Resume" => view.run(Request::Resume, "Connecting…", false, cx),
+                    _ => view.import(window, cx),
+                },
+            ));
+        }
+        if phase == Phase::Connected {
+            actions = actions.child(self.button(
+                1,
+                "Pause",
+                Some("pause"),
+                Button::Secondary,
+                false,
+                busy,
+                cx,
+                |view, window, cx| view.modal(Dialog::Pause, 1, 15, window, cx),
+            ));
+        } else if phase == Phase::Paused || (blocked && phase != Phase::Reconnecting) {
+            actions = actions.child(self.button(
+                1,
+                "Disconnect",
+                Some("power"),
+                Button::Secondary,
+                false,
+                busy,
+                cx,
+                |view, _, cx| view.run(Request::Disconnect, "Disconnecting…", false, cx),
+            ));
+        }
+        design::card(p)
+            .min_h(px(196.))
+            .p(px(24.))
+            .justify_center()
+            .gap(px(8.))
+            .child(
+                l.typography(div(), 32., 1.14, FontWeight::SEMIBOLD)
+                    .child(l.text(self.busy.unwrap_or(phase.title()))),
+            )
+            .when(!self.private, |card| {
+                card.child(div().text_color(rgb(p.muted)).child(subtitle))
+            })
+            .child(actions.mt(px(8.)))
+    }
+
+    fn meter(&self, cx: &Context<Self>) -> Div {
+        let l = self.locale;
+        let p = self.palette;
+        let series = self.traffic.clone();
+        let span = [60_000, 300_000, 0][self.range];
+        let last = series.points.last();
+        let rates = l
+            .row()
+            .child(
+                div()
+                    .text_color(rgb(p.good))
+                    .child(l.text("↓ Download"))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(last.map_or("—".into(), |s| speed(s.down_bps))),
+                    ),
+            )
+            .child(
+                div()
+                    .text_color(rgb(p.primary))
+                    .child(l.text("↑ Upload"))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(last.map_or("—".into(), |s| speed(s.up_bps))),
+                    ),
+            );
+        let tabs = ["1m", "5m", "Session"].into_iter().enumerate().fold(
+            design::tabs(p, l),
+            |row, (i, title)| {
+                row.child(self.button(
+                    10 + i,
+                    title,
+                    None,
+                    Button::Tab,
+                    self.range == i,
+                    false,
+                    cx,
+                    move |view, _, cx| {
+                        if view.range != i {
+                            view.range = i;
+                            view._traffic = None;
+                            view.schedule(cx);
+                        }
+                    },
+                ))
+            },
+        );
+        let totals = format!(
+            "{} · ↓ {}  ↑ {}",
+            l.text("Session"),
+            bytes(series.total_down_bytes),
+            bytes(series.total_up_bytes)
+        );
+        let peaks = if last.is_some() {
+            format!(
+                "{} · ↓ {}  ↑ {}",
+                l.text("Peak"),
+                speed(series.peak_down_bps),
+                speed(series.peak_up_bps)
+            )
+        } else {
+            l.text("Waiting for traffic").to_string()
+        };
+        design::card(p)
+            .gap(px(10.))
+            .child(
+                l.row()
+                    .justify_between()
+                    .flex_wrap()
+                    .child(rates)
+                    .child(tabs),
+            )
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| paint_traffic(bounds, &series, span, p, window),
+                )
+                .w_full()
+                .h(px(100.))
+                .overflow_hidden(),
+            )
+            .child(
+                l.row()
+                    .justify_between()
+                    .text_size(px(12.))
+                    .text_color(rgb(p.muted))
+                    .child(totals)
+                    .child(peaks),
+            )
+    }
+}
+
+fn bytes(value: u64) -> String {
+    let mut amount = value as f64;
+    let units = ["B", "KB", "MB", "GB", "TB"];
+    let mut index = 0;
+    while amount >= 1024. && index + 1 < units.len() {
+        amount /= 1024.;
+        index += 1;
+    }
+    if index == 0 {
+        format!("{value} B")
+    } else {
+        format!("{amount:.1} {}", units[index])
+    }
+}
+
+fn speed(value: u64) -> String {
+    format!("{}/s", bytes(value))
+}
+
+fn clock(seconds: u64) -> String {
+    format!(
+        "{:02}:{:02}:{:02}",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
+    )
+}
+
+fn paint_traffic(
+    bounds: Bounds<Pixels>,
+    series: &Traffic,
+    span: u64,
+    p: Palette,
+    window: &mut Window,
+) {
+    if bounds.size.width <= px(0.) {
+        return;
+    }
+    for i in 0..4 {
+        let y = bounds.origin.y + px(4.) + (bounds.size.height - px(8.)) * (i as f32 / 3.);
+        let mut path = PathBuilder::stroke(px(1.));
+        path.move_to(point(bounds.origin.x, y));
+        path.line_to(point(bounds.origin.x + bounds.size.width, y));
+        if let Ok(path) = path.build() {
+            window.paint_path(path, rgb(p.line));
+        }
+    }
+    let Some(last) = series.points.last() else {
+        return;
+    };
+    let span = if span == 0 {
+        last.ts_ms.saturating_sub(series.points[0].ts_ms).max(2000)
+    } else {
+        span
+    };
+    let peak = series.peak_up_bps.max(series.peak_down_bps).max(1) as f32;
+    for (down, color) in [(true, p.good), (false, p.primary)] {
+        let mut line = PathBuilder::stroke(px(2.));
+        let mut previous: Option<Point<Pixels>> = None;
+        for sample in &series.points {
+            let offset =
+                (last.ts_ms.saturating_sub(sample.ts_ms) as f32 / span as f32).clamp(0., 1.);
+            let rate = (if down { sample.down_bps } else { sample.up_bps }) as f32 / peak;
+            let location = point(
+                bounds.origin.x + bounds.size.width * (1. - offset),
+                bounds.origin.y + bounds.size.height
+                    - px(4.)
+                    - (bounds.size.height - px(10.)) * rate,
+            );
+            if let Some(before) = previous {
+                let midpoint = before.x + (location.x - before.x) * 0.5;
+                line.cubic_bezier_to(
+                    location,
+                    point(midpoint, before.y),
+                    point(midpoint, location.y),
+                );
+            } else {
+                line.move_to(location);
+            }
+            previous = Some(location);
+        }
+        if let Ok(path) = line.build() {
+            window.paint_path(path, rgb(color));
+        }
+    }
+}
+
+impl Render for Home {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette;
+        let l = self.locale;
+        if self.dialog.is_none() {
+            if let Some(index) = self.restore_focus.take() {
+                let focus = self.focus[index].clone();
+                window.on_next_frame(move |window, cx| focus.focus(window, cx));
+            }
+        }
+        let mut content = div()
+            .id("home-content")
+            .size_full()
+            .overflow_y_scroll()
+            .p(px(26.))
+            .flex()
+            .flex_col()
+            .gap(px(15.));
+        let modal_open = self.dialog.is_some();
+        let Some(profile) = self.profile.as_ref() else {
+            return div().size_full().child(
+                content.child(l.text(self.error.as_deref().unwrap_or("Loading desktop settings…"))),
+            );
+        };
+        let phase = Phase::read(&profile.status["phase"]);
+        let connected = phase == Phase::Connected;
+        let blocked = profile.status["blocked"] == true;
+        let private = self.private;
+        let prefs = &profile.preferences;
+        let elapsed_since = self.sampled_at.elapsed().as_secs();
+        let elapsed = profile.status["elapsed"].as_u64().unwrap_or_default()
+            + if connected { elapsed_since } else { 0 };
+        let pause = profile.status["pauseRemainingSec"]
+            .as_u64()
+            .unwrap_or_default()
+            .saturating_sub(elapsed_since);
+        let live_controls = self.busy.is_some()
+            || blocked
+            || matches!(
+                phase,
+                Phase::Connected | Phase::Paused | Phase::Reconnecting
+            );
+        let ping = match &self.latency {
+            Some((id, delay))
+                if profile
+                    .server
+                    .as_ref()
+                    .is_some_and(|server| server["id"] == id.as_str()) =>
+            {
+                format!("{delay} ms")
+            }
+            _ => "— ms".to_owned(),
+        };
+        let ping = if self.latency_pending {
+            l.text("Checking…")
+        } else {
+            ping.into()
+        };
+        content = content
+            .child(
+                l.typography(div(), 26., 1.2, FontWeight::SEMIBOLD)
+                    .child(l.text("Home")),
+            )
+            .child(self.controls(profile, cx));
+        if profile.status["rulesPresent"] == false {
+            content = content.child(
+                design::card(p)
+                    .text_color(rgb(p.danger))
+                    .child(l.text("Kill Switch firewall rules are missing.")),
+            );
+        }
+        if profile.status["resumeAtMs"].is_number() && phase == Phase::Paused {
+            content = content.child(
+                l.row()
+                    .text_color(rgb(p.muted))
+                    .child(l.text("Resuming in"))
+                    .child(clock(pause)),
+            );
+        } else if prefs.ultra_low_usage {
+            content = content.child(
+                div()
+                    .text_color(rgb(p.muted))
+                    .child(l.text("Ultra Low Usage · Tests and data budgets are paused")),
+            );
+        }
+        content = content.child(
+            l.row()
+                .child(design::card(p).flex_1().min_w_0().child(self.metric(
+                    "clock",
+                    "Session time",
+                    clock(elapsed).into(),
+                )))
+                .child(
+                    design::card(p).flex_1().min_w_0().child(
+                        l.row()
+                            .child(self.metric(
+                                "signal",
+                                if prefs.url_test {
+                                    "URL latency"
+                                } else {
+                                    "TCP latency"
+                                },
+                                ping,
+                            ))
+                            .child(self.button(
+                                5,
+                                "Test latency",
+                                Some("refresh"),
+                                Button::Plain,
+                                false,
+                                self.latency_pending
+                                    || prefs.ultra_low_usage
+                                    || profile.server.is_none(),
+                                cx,
+                                |view, _, cx| view.ping(cx),
+                            )),
+                    ),
+                ),
+        );
+        if !private {
+            let address = self
+                .address
+                .as_ref()
+                .and_then(|result| result["ip"].as_str());
+            let address_text = if self.address_pending {
+                l.text("Checking…")
+            } else if let Some(address) = address {
+                if self.address_visible {
+                    address.to_owned().into()
+                } else {
+                    "••••••••".into()
+                }
+            } else if self.address_failed {
+                l.text("Unavailable")
+            } else if blocked || phase == Phase::Reconnecting {
+                l.text("Not connected")
+            } else {
+                l.text("Not checked")
+            };
+            content = content.child(
+                design::card(p).child(
+                    l.row()
+                        .flex_wrap()
+                        .child(self.metric(
+                            "globe",
+                            if connected {
+                                "VPN IP address"
+                            } else {
+                                "Your IP address"
+                            },
+                            address_text,
+                        ))
+                        .children(
+                            self.address
+                                .as_ref()
+                                .and_then(|value| value["country"].as_str())
+                                .map(|code| l.text(code)),
+                        )
+                        .child(self.button(
+                            8,
+                            if self.address_visible {
+                                "Hide IP address"
+                            } else {
+                                "Show IP address"
+                            },
+                            Some(if self.address_visible {
+                                "eyeOff"
+                            } else {
+                                "eye"
+                            }),
+                            Button::Plain,
+                            self.address_visible,
+                            address.is_none() || self.address_pending,
+                            cx,
+                            |view, _, cx| {
+                                view.address_visible = !view.address_visible;
+                                cx.notify();
+                            },
+                        ))
+                        .child(self.button(
+                            9,
+                            "Look up IP address",
+                            Some("refresh"),
+                            Button::Plain,
+                            false,
+                            blocked || phase == Phase::Reconnecting || self.address_pending,
+                            cx,
+                            |view, _, cx| view.lookup(cx),
+                        )),
+                ),
+            );
+        }
+        if connected && !prefs.ultra_low_usage {
+            content = content.child(self.meter(cx));
+        }
+        let server = profile
+            .server
+            .as_ref()
+            .and_then(|value| value["name"].as_str());
+        let server_detail = profile.server.as_ref().map(|value| {
+            let protocol = value["protocol"]
+                .as_str()
+                .unwrap_or_default()
+                .to_uppercase();
+            let group = value["group"].as_str().unwrap_or_default();
+            if group.is_empty() {
+                protocol
+            } else {
+                format!("{protocol} · {group}")
+            }
+        });
+        let server_card = design::card(p).child(
+            l.row()
+                .child(self.metric(
+                    "globe",
+                    "Server",
+                    server.map_or_else(|| l.text("No server selected"), |s| s.to_owned().into()),
+                ))
+                .child(div().text_color(rgb(p.muted)).child(
+                    server_detail.map_or_else(|| l.text("Choose a configuration"), Into::into),
+                )),
+        );
+        if !private {
+            content = content.child(server_card);
+            let mode = if prefs.tun {
+                0
+            } else if prefs.system_proxy {
+                2
+            } else {
+                1
+            };
+            let proxy = !prefs.tun || prefs.tun_proxy;
+            let lan = proxy
+                && if prefs.tun {
+                    prefs.tun_lan
+                } else {
+                    prefs.local_lan
+                };
+            let mode_help = if prefs.tun {
+                l.text("Device traffic via TUN · Administrator access required")
+            } else if lan {
+                l.text("LAN sharing on")
+            } else {
+                l.text("This device only")
+            };
+            let options = [
+                ("TUN", "shield"),
+                ("Local proxy", "router"),
+                ("System proxy", "settings"),
+            ]
+            .into_iter()
+            .enumerate()
+            .fold(design::tabs(p, l).flex_wrap(), |row, (i, (label, icon))| {
+                row.child(self.button(
+                    2 + i,
+                    label,
+                    Some(icon),
+                    Button::Tab,
+                    mode == i,
+                    live_controls,
+                    cx,
+                    move |view, _, cx| view.mode(i, cx),
+                ))
+            });
+            content = content.child(
+                design::card(p)
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(l.text("Connection mode")),
+                    )
+                    .child(options)
+                    .child(
+                        l.row()
+                            .justify_between()
+                            .flex_wrap()
+                            .child(div().text_color(rgb(p.muted)).child(mode_help).when(
+                                proxy,
+                                |el| {
+                                    el.child(format!(
+                                        " · SOCKS5 {} · HTTP {}",
+                                        prefs.port,
+                                        u32::from(prefs.port) + 1
+                                    ))
+                                },
+                            ))
+                            .when(lan, |row| {
+                                row.child(self.button(
+                                    6,
+                                    "LAN details",
+                                    None,
+                                    Button::Plain,
+                                    false,
+                                    false,
+                                    cx,
+                                    Home::lan,
+                                ))
+                            }),
+                    ),
+            );
+        }
+        if !modal_open {
+            if let Some(error) = &self.error {
+                content = content.child(div().text_color(rgb(p.danger)).child(l.text(error)));
+            }
+        }
+        let mut root = div().relative().size_full().child(content);
+        if let Some(dialog) = &self.dialog {
+            let (title, detail) = match dialog {
+                Dialog::Pause => (
+                    "Pause connection",
+                    "Traffic can go directly while paused. Choose when to resume.",
+                ),
+                Dialog::Lan(_) => (
+                    "LAN proxy",
+                    if connected {
+                        "Use these endpoints on your local network."
+                    } else {
+                        "Connect first to use these endpoints."
+                    },
+                ),
+                Dialog::Import(_) => (
+                    "Import servers",
+                    "Paste share links, HTTP or SOCKS proxy links, an HTTPS subscription URL, Xray or sing-box JSON, Clash YAML, or a WireGuard file.",
+                ),
+            };
+            let mut panel = div()
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .child(
+                    l.row()
+                        .justify_between()
+                        .child(
+                            l.typography(div(), 22., 1.2, FontWeight::SEMIBOLD)
+                                .child(l.text(title)),
+                        )
+                        .child(self.button(
+                            14,
+                            "Close",
+                            None,
+                            Button::Plain,
+                            false,
+                            self.busy.is_some(),
+                            cx,
+                            Home::close,
+                        )),
+                )
+                .child(div().text_color(rgb(p.muted)).child(l.text(detail)));
+            match dialog {
+                Dialog::Pause => {
+                    for (i, (minutes, label)) in [
+                        (5, "5 minutes"),
+                        (15, "15 minutes"),
+                        (30, "30 minutes"),
+                        (0, "Until I resume"),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        panel = panel.child(self.button(
+                            15 + i,
+                            label,
+                            None,
+                            Button::Secondary,
+                            false,
+                            self.busy.is_some(),
+                            cx,
+                            move |view, _, cx| {
+                                view.run(
+                                    if minutes == 0 {
+                                        Request::Pause
+                                    } else {
+                                        Request::PauseFor { minutes }
+                                    },
+                                    "Pausing…",
+                                    true,
+                                    cx,
+                                )
+                            },
+                        ));
+                    }
+                }
+                Dialog::Lan(addresses) => {
+                    if let Some(addresses) = addresses {
+                        for (i, (label, key)) in [("SOCKS5", "socksUrl"), ("HTTP", "httpUrl")]
+                            .into_iter()
+                            .enumerate()
+                        {
+                            if let Some(url) = addresses[key].as_str().map(str::to_owned) {
+                                panel = panel.child(
+                                    l.row()
+                                        .justify_between()
+                                        .child(div().child(label).child(
+                                            div().text_color(rgb(p.muted)).child(url.clone()),
+                                        ))
+                                        .child(self.button(
+                                            15 + i,
+                                            "Copy",
+                                            Some("copy"),
+                                            Button::Secondary,
+                                            false,
+                                            false,
+                                            cx,
+                                            move |view, window, cx| {
+                                                cx.write_clipboard(
+                                                    ClipboardKind::Standard,
+                                                    ClipboardItem::new_string(url.clone()),
+                                                );
+                                                view.close(window, cx);
+                                            },
+                                        )),
+                                );
+                            }
+                        }
+                    }
+                }
+                Dialog::Import(fields) => {
+                    panel = panel
+                        .child(fields[0].clone())
+                        .child(fields[1].clone())
+                        .child(self.button(
+                            19,
+                            "Import",
+                            Some("plus"),
+                            Button::Primary,
+                            false,
+                            self.busy.is_some(),
+                            cx,
+                            |view, _, cx| {
+                                let Some(Dialog::Import(fields)) = &view.dialog else {
+                                    return;
+                                };
+                                let text = fields[0].read(cx).value().to_owned();
+                                let group = fields[1].read(cx).value().to_owned();
+                                if text.trim().is_empty() {
+                                    return;
+                                }
+                                view.run(
+                                    Request::Import {
+                                        text,
+                                        group,
+                                        password: None,
+                                    },
+                                    "Importing…",
+                                    true,
+                                    cx,
+                                );
+                            },
+                        ));
+                }
+            }
+            if let Some(error) = &self.error {
+                panel = panel.child(div().text_color(rgb(p.danger)).child(l.text(error)));
+            }
+            let focus: Vec<_> = match dialog {
+                Dialog::Pause => self.focus[14..19].to_vec(),
+                Dialog::Lan(_) => self.focus[14..17].to_vec(),
+                Dialog::Import(fields) => vec![
+                    self.focus[14].clone(),
+                    fields[0].focus_handle(cx),
+                    fields[1].focus_handle(cx),
+                    self.focus[19].clone(),
+                ],
+            };
+            let busy = self.busy.is_some();
+            root = root.child(design::sheet(p, l, panel).on_key_down(cx.listener(
+                move |view, event: &KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" && !busy {
+                        view.close(window, cx);
+                        cx.stop_propagation();
+                    } else if event.keystroke.key == "tab" {
+                        if !busy {
+                            let index = focus.iter().position(|handle| handle.is_focused(window));
+                            let next = if event.keystroke.modifiers.shift {
+                                index.map_or(focus.len() - 1, |i| {
+                                    (i + focus.len() - 1) % focus.len()
+                                })
+                            } else {
+                                index.map_or(0, |i| (i + 1) % focus.len())
+                            };
+                            focus[next].focus(window, cx);
+                        }
+                        cx.stop_propagation();
+                    }
+                },
+            )));
+        }
+        root
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Traffic, clock, speed};
+    use serde_json::json;
+
+    #[test]
+    fn traffic_data_follows_backend_field_names() {
+        let traffic: Traffic = serde_json::from_value(json!({
+            "points":[{"tsMs": 2500, "upBps": 2048, "downBps": 1024}],
+            "peakUpBps": 2048, "peakDownBps": 1024, "totalUpBytes": 4096, "totalDownBytes": 2048,
+        }))
+        .unwrap();
+        assert_eq!(traffic.points[0].ts_ms, 2500);
+        assert_eq!(speed(traffic.points[0].up_bps), "2.0 KB/s");
+        assert_eq!(traffic.total_down_bytes, 2048);
+        assert_eq!(clock(3603), "01:00:03");
+    }
+}

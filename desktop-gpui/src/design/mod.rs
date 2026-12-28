@@ -36,13 +36,7 @@ impl Locale {
         SharedString::new(english)
     }
 
-    pub fn typography(
-        self,
-        style: impl Styled,
-        size: f32,
-        leading: f32,
-        weight: FontWeight,
-    ) -> impl Styled {
+    pub fn typography<S: Styled>(self, style: S, size: f32, leading: f32, weight: FontWeight) -> S {
         style
             .font_family(if self.rtl() { "Dastkhat" } else { "Inter" })
             .text_size(px(size))
