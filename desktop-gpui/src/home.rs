@@ -1,6 +1,8 @@
 //! Session dashboard and native traffic display.
 use std::{
+    cell::Cell,
     io::Read,
+    rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -57,12 +59,36 @@ struct Traffic {
     peak_down_bps: u64,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Sample {
     ts_ms: u64,
     down_bps: u64,
     up_bps: u64,
+}
+
+impl Traffic {
+    fn span(&self, range: u64) -> u64 {
+        if range != 0 {
+            return range;
+        }
+        self.points
+            .first()
+            .zip(self.points.last())
+            .map_or(2_000, |(first, last)| {
+                last.ts_ms.saturating_sub(first.ts_ms).max(2_000)
+            })
+    }
+
+    fn nearest_sample(&self, fraction: f32, range: u64) -> Option<Sample> {
+        let last = self.points.last()?;
+        let offset = ((1. - fraction.clamp(0., 1.)) * self.span(range) as f32) as u64;
+        let time = last.ts_ms.saturating_sub(offset);
+        self.points
+            .iter()
+            .min_by_key(|sample| sample.ts_ms.abs_diff(time))
+            .copied()
+    }
 }
 
 struct Profile {
@@ -231,6 +257,8 @@ pub struct Home {
     address_visible: bool,
     range: usize,
     traffic: Arc<Traffic>,
+    chart_bounds: Rc<Cell<Bounds<Pixels>>>,
+    chart_sample: Option<Sample>,
     _clock: Option<Task<()>>,
     _traffic: Option<Task<()>>,
     _activation: Subscription,
@@ -281,6 +309,8 @@ impl Home {
             address_visible: false,
             range: 0,
             traffic: Arc::new(Traffic::default()),
+            chart_bounds: Rc::new(Cell::new(Bounds::default())),
+            chart_sample: None,
             _clock: None,
             _traffic: None,
             _activation: cx.observe_window_activation(window, |view, window, cx| {
@@ -322,6 +352,7 @@ impl Home {
         } else {
             self._clock = None;
             self._traffic = None;
+            self.chart_sample = None;
             self.address_visible = false;
             self.dialog = None;
             self.restore_focus = None;
@@ -334,6 +365,7 @@ impl Home {
     pub fn privacy(&mut self, private: bool, cx: &mut Context<Self>) {
         self.private = private;
         if private {
+            self.chart_sample = None;
             self.address = None;
             self.origin = None;
             self.map = None;
@@ -403,6 +435,7 @@ impl Home {
                     self.address = None;
                     self.address_failed = false;
                     self.traffic = Arc::new(Traffic::default());
+                    self.chart_sample = None;
                     self._traffic = None;
                 }
                 self.update_map(cx);
@@ -1130,6 +1163,7 @@ impl Home {
                     move |view, _, cx| {
                         if view.range != i {
                             view.range = i;
+                            view.chart_sample = None;
                             view._traffic = None;
                             view.schedule(cx);
                         }
@@ -1153,6 +1187,64 @@ impl Home {
         } else {
             l.text("Waiting for traffic").to_string()
         };
+        let bounds = self.chart_bounds.clone();
+        let chart = div()
+            .id("traffic-chart")
+            .relative()
+            .w_full()
+            .h(px(100.))
+            .overflow_hidden()
+            .on_mouse_move(cx.listener(move |view, event: &MouseMoveEvent, _, cx| {
+                let chart = view.chart_bounds.get();
+                if chart.size.width <= px(0.) {
+                    return;
+                }
+                let fraction =
+                    f32::from(event.position.x - chart.origin.x) / f32::from(chart.size.width);
+                let sample = view.traffic.nearest_sample(fraction, span);
+                if view.chart_sample != sample {
+                    view.chart_sample = sample;
+                    cx.notify();
+                }
+            }))
+            .on_hover(cx.listener(|view, over: &bool, _, cx| {
+                if !over && view.chart_sample.take().is_some() {
+                    cx.notify();
+                }
+            }))
+            .child(
+                canvas(
+                    move |position, _, _| bounds.set(position),
+                    move |position, _, window, _| paint_traffic(position, &series, span, p, window),
+                )
+                .size_full(),
+            )
+            .children(self.chart_sample.map(|sample| {
+                let time = jiff::Timestamp::from_millisecond(sample.ts_ms as i64)
+                    .map(|stamp| {
+                        stamp
+                            .to_zoned_datetime(jiff::tz::TimeZone::system())
+                            .strftime("%H:%M:%S")
+                            .to_string()
+                    })
+                    .unwrap_or_else(|_| "—".into());
+                div()
+                    .absolute()
+                    .top(px(4.))
+                    .right(px(4.))
+                    .bg(rgb(p.surface))
+                    .border_1()
+                    .border_color(rgb(p.line))
+                    .rounded(px(design::CONTROL))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .text_size(gpui::rems(12. / 16.))
+                    .child(format!(
+                        "{time} · ↓ {} · ↑ {}",
+                        speed(sample.down_bps),
+                        speed(sample.up_bps)
+                    ))
+            }));
         design::card(p)
             .gap(px(10.))
             .child(
@@ -1162,15 +1254,7 @@ impl Home {
                     .child(rates)
                     .child(tabs),
             )
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, window, _| paint_traffic(bounds, &series, span, p, window),
-                )
-                .w_full()
-                .h(px(100.))
-                .overflow_hidden(),
-            )
+            .child(chart)
             .child(
                 l.row()
                     .justify_between()
@@ -1232,11 +1316,7 @@ fn paint_traffic(
     let Some(last) = series.points.last() else {
         return;
     };
-    let span = if span == 0 {
-        last.ts_ms.saturating_sub(series.points[0].ts_ms).max(2000)
-    } else {
-        span
-    };
+    let span = series.span(span);
     let peak = series.peak_up_bps.max(series.peak_down_bps).max(1) as f32;
     for (down, color) in [(true, p.good), (false, p.primary)] {
         let mut line = PathBuilder::stroke(px(2.));
@@ -2154,8 +2234,26 @@ impl Render for Home {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProxyKind, Traffic, clock, speed};
+    use super::{ProxyKind, Sample, Traffic, clock, speed};
     use serde_json::json;
+
+    #[test]
+    fn chart_hover_selects_the_closest_sample() {
+        let series = Traffic {
+            points: [5_000, 6_000, 8_000]
+                .map(|ts_ms| Sample {
+                    ts_ms,
+                    down_bps: 0,
+                    up_bps: 0,
+                })
+                .into(),
+            ..Traffic::default()
+        };
+        assert_eq!(series.nearest_sample(0., 0).unwrap().ts_ms, 5_000);
+        assert_eq!(series.nearest_sample(0.55, 0).unwrap().ts_ms, 6_000);
+        assert_eq!(series.nearest_sample(1., 0).unwrap().ts_ms, 8_000);
+        assert!(Traffic::default().nearest_sample(0.5, 0).is_none());
+    }
 
     #[test]
     fn traffic_data_follows_backend_field_names() {
