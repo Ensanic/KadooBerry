@@ -102,6 +102,11 @@ pub fn configure_window(window: &Window) {
         let xid = match handle.as_raw() {
             RawWindowHandle::Xcb(handle) => handle.window.get(),
             RawWindowHandle::Xlib(handle) => handle.window as u32,
+            RawWindowHandle::Wayland(_) => {
+                // A tiling or kiosk compositor can configure a larger surface.
+                window.set_background_appearance(WindowBackgroundAppearance::Transparent);
+                return;
+            }
             _ => return,
         };
         if let Err(error) = x11_floating(xid) {
@@ -563,6 +568,8 @@ impl Render for Mini {
             .body(div())
             .id("mini-dashboard")
             .size_full()
+            .max_w(px(324.))
+            .max_h(px(238.))
             .flex()
             .flex_col()
             .overflow_hidden()
