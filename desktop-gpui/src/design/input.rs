@@ -78,6 +78,14 @@ impl TextInput {
         &self.content
     }
 
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.content = "".into();
+        self.selected_range = 0..0;
+        self.marked_range = None;
+        self.selection_reversed = false;
+        cx.notify();
+    }
+
     pub fn appearance(&mut self, palette: super::Palette, placeholder: SharedString) {
         self.palette = palette;
         self.placeholder = placeholder;

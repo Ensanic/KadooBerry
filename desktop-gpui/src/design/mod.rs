@@ -226,6 +226,16 @@ fn shadow(y: f32, blur: f32, spread: f32, color: u32) -> BoxShadow {
 
 pub struct DesktopAssets;
 
+include!(concat!(env!("OUT_DIR"), "/flags.rs"));
+
+pub fn flag(code: &str) -> Img {
+    let extension = if code == "IR" { "svg" } else { "png" };
+    img(format!("flags/{code}.{extension}"))
+        .w(px(24.))
+        .h(px(17.))
+        .flex_none()
+}
+
 impl AssetSource for DesktopAssets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         let retained: Option<&[u8]> = match path {
@@ -235,8 +245,8 @@ impl AssetSource for DesktopAssets {
             "mark-accent.svg" => Some(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M32 33L43 49" stroke="black" stroke-width="7"/></svg>"#),
             "mark-accent-fa.svg" => Some(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M35 30L45 40" stroke="black" stroke-width="7"/></svg>"#),
             "ensanic.svg" => Some(include_bytes!("../../../windows/web/ensanic.svg").as_slice()),
-            "flags/IR.svg" => Some(include_bytes!("../../../windows/web/flags/IR.svg").as_slice()),
-            _ => None,
+
+            _ => flag_asset(path),
         };
         if let Some(bytes) = retained {
             return Ok(Some(Cow::Borrowed(bytes)));

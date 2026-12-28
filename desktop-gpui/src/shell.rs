@@ -13,6 +13,7 @@ use crate::design::{self, Button, Locale, Palette};
 use crate::diagnostics::Diagnostics;
 use crate::home::Home;
 use crate::resolver::Resolver;
+use crate::split::Split;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -20,6 +21,7 @@ enum Page {
     Activity,
     Dns,
     Tests,
+    Split,
 }
 
 pub struct Shell {
@@ -29,12 +31,13 @@ pub struct Shell {
     activity: Option<Entity<Activity>>,
     resolver: Option<Entity<Resolver>>,
     tests: Option<Entity<Diagnostics>>,
+    split: Option<Entity<Split>>,
     page: Page,
     private: bool,
     privacy_busy: bool,
     privacy_error: Option<String>,
     locale: Locale,
-    navigation: [FocusHandle; 5],
+    navigation: [FocusHandle; 6],
     _appearance: Subscription,
     _font_registration: Task<()>,
     _backend_updates: Task<()>,
@@ -112,6 +115,7 @@ impl Shell {
             activity: None,
             resolver: None,
             tests: None,
+            split: None,
             page: Page::Home,
             private: true,
             privacy_busy: false,
@@ -140,6 +144,18 @@ impl Shell {
                 if let Some(view) = &self.activity {
                     view.update(cx, |view, cx| {
                         view.appearance(Palette::new(dark), self.locale, cx)
+                    });
+                }
+            }
+            if let Some(view) = &self.split {
+                if dark != was_dark {
+                    view.update(cx, |view, cx| {
+                        view.appearance(Palette::new(dark), self.locale, cx)
+                    });
+                }
+                if let Some(Ok(snapshot)) = &self.state.backend {
+                    view.update(cx, |view, cx| {
+                        view.status(&snapshot.phase, snapshot.blocked, cx)
                     });
                 }
             }
@@ -216,6 +232,15 @@ impl Shell {
         cx.notify();
     }
 
+    fn open_split(&mut self, cx: &mut Context<Self>) {
+        if let Some(client) = self.client.clone() {
+            let palette = Palette::new(self.state.effective_theme() == Theme::Dark);
+            self.split
+                .get_or_insert_with(|| cx.new(|cx| Split::new(client, self.locale, palette, cx)));
+            self.go(Page::Split, cx);
+        }
+    }
+
     fn open_tests(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else {
             return;
@@ -241,6 +266,7 @@ impl Shell {
         if hidden {
             self.go(Page::Home, cx);
             self.activity = None;
+            self.split = None;
             if let Some(home) = &self.home {
                 home.update(cx, |view, cx| view.privacy(true, cx));
             }
@@ -277,6 +303,7 @@ impl Shell {
         cx: &Context<Self>,
         action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Stateful<Div> {
+        let action = std::rc::Rc::new(action);
         let target = cx.weak_entity();
         let button = design::button(
             id,
@@ -303,7 +330,40 @@ impl Shell {
             },
         ));
         design::activate(button, disabled, move |window, cx: &mut App| {
-            let _ = target.update(cx, |shell, cx| action(shell, window, cx));
+            let action = action.clone();
+            let _ = target.update(cx, |shell, cx| {
+                if id == "split" || shell.page != Page::Split {
+                    action(shell, window, cx);
+                    return;
+                }
+                if shell
+                    .split
+                    .as_ref()
+                    .is_some_and(|view| view.read(cx).dirty())
+                {
+                    let message = shell.locale.text("Discard unsaved routing changes?");
+                    let options = [
+                        gpui::PromptButton::cancel(shell.locale.text("Cancel")),
+                        gpui::PromptButton::Other(shell.locale.text("Discard")),
+                    ];
+                    let answer =
+                        window.prompt(gpui::PromptLevel::Warning, &message, None, &options, cx);
+                    cx.spawn_in(window, async move |shell, cx| {
+                        if answer.await == Ok(1) {
+                            let _ = cx.update(|window, cx| {
+                                let _ = shell.update(cx, |shell, cx| {
+                                    shell.split = None;
+                                    action(shell, window, cx);
+                                });
+                            });
+                        }
+                    })
+                    .detach();
+                } else {
+                    shell.split = None;
+                    action(shell, window, cx);
+                }
+            });
         })
     }
 }
@@ -356,6 +416,17 @@ impl Render for Shell {
                     shell.go(Page::Home, cx);
                     cx.notify();
                 },
+            ))
+            .child(self.nav(
+                5,
+                "split",
+                "Split tunneling",
+                "route",
+                p,
+                self.page == Page::Split,
+                self.client.is_none() || self.private || self.privacy_busy,
+                cx,
+                |shell, _, cx| shell.open_split(cx),
             ))
             .child(self.nav(
                 3,
@@ -432,6 +503,7 @@ impl Render for Shell {
         let body = match self.page {
             Page::Activity => body.children(self.activity.clone()),
             Page::Dns => body.children(self.resolver.clone()),
+            Page::Split => body.children(self.split.clone()),
             Page::Tests => body.children(self.tests.clone()),
             Page::Home if self.home.is_some() => body
                 .flex()

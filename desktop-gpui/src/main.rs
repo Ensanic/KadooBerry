@@ -14,6 +14,8 @@ mod resolver;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod shell;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+mod split;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod state;
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
