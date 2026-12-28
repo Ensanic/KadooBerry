@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::design::{self, Button, Locale, Palette, input::TextInput};
+use crate::route_map::{MapRoute, RouteMap};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Phase {
@@ -98,6 +99,8 @@ pub struct Home {
     locale: Locale,
     palette: Palette,
     profile: Option<Profile>,
+    map: Option<Entity<RouteMap>>,
+    origin: Option<String>,
     active: bool,
     private: bool,
     busy: Option<&'static str>,
@@ -137,6 +140,8 @@ impl Home {
             palette,
             private,
             profile: None,
+            map: None,
+            origin: None,
             active: false,
             busy: None,
             refreshing: false,
@@ -169,6 +174,9 @@ impl Home {
     pub fn appearance(&mut self, palette: Palette, locale: Locale, cx: &mut Context<Self>) {
         self.palette = palette;
         self.locale = locale;
+        if let Some(map) = &self.map {
+            map.update(cx, |map, cx| map.appearance(palette, locale, cx));
+        }
         cx.notify();
     }
 
@@ -189,6 +197,8 @@ impl Home {
         self.private = private;
         if private {
             self.address = None;
+            self.origin = None;
+            self.map = None;
             self.address_visible = false;
             self.dialog = None;
         }
@@ -248,6 +258,7 @@ impl Home {
                     self.traffic = Arc::new(Traffic::default());
                     self._traffic = None;
                 }
+                self.update_map(cx);
                 self.schedule(cx);
             }
             Err(error) => self.error = Some(error),
@@ -391,13 +402,56 @@ impl Home {
                         .ok()
                         .filter(|value| value["vpn"] == (session.1 == Phase::Connected));
                     view.address_failed = result.is_none();
+                    if session.1 != Phase::Connected {
+                        view.origin = result
+                            .as_ref()
+                            .and_then(|value| value["country"].as_str())
+                            .map(str::to_owned);
+                    }
                     view.address = result;
+                    view.update_map(cx);
                 }
                 cx.notify();
             });
         })
         .detach();
         cx.notify();
+    }
+
+    fn update_map(&self, cx: &mut Context<Self>) {
+        if self.private {
+            return;
+        }
+        let (Some(map), Some(profile)) = (&self.map, &self.profile) else {
+            return;
+        };
+        let phase = Phase::read(&profile.status["phase"]);
+        let fallback = profile
+            .server
+            .as_ref()
+            .and_then(|server| server["name"].as_str())
+            .and_then(crate::servers::country_code);
+        let active = matches!(
+            phase,
+            Phase::Connected | Phase::Paused | Phase::Reconnecting
+        );
+        let to = if active {
+            self.address
+                .as_ref()
+                .and_then(|value| value["country"].as_str())
+                .or(fallback)
+        } else {
+            fallback
+        };
+        let route = MapRoute {
+            from: self.origin.clone(),
+            to: to.map(str::to_owned),
+            active,
+            paused: phase == Phase::Paused,
+            failed: phase == Phase::Failed || profile.status["blocked"] == true,
+            reconnecting: phase == Phase::Reconnecting,
+        };
+        map.update(cx, |view, cx| view.update_route(route, cx));
     }
 
     fn mode(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -642,13 +696,15 @@ impl Home {
                 |view, _, cx| view.run(Request::Disconnect, "Disconnecting…", false, cx),
             ));
         }
-        design::card(p)
-            .min_h(px(196.))
+        div()
+            .flex()
+            .flex_col()
+            .min_h(px(224.))
             .p(px(24.))
             .justify_center()
             .gap(px(8.))
             .child(
-                l.typography(div(), 32., 1.14, FontWeight::SEMIBOLD)
+                l.typography(div(), 38., 1.14, FontWeight::BOLD)
                     .child(l.text(self.busy.unwrap_or(phase.title()))),
             )
             .when(!self.private, |card| {
@@ -852,11 +908,17 @@ impl Render for Home {
             .id("home-content")
             .size_full()
             .overflow_y_scroll()
-            .p(px(26.))
+            .px(design::page_inset(window))
+            .pt(px(26.))
+            .pb(px(40.))
             .flex()
             .flex_col()
             .gap(px(15.));
         let modal_open = self.dialog.is_some();
+        if !self.private && self.map.is_none() {
+            self.map = Some(cx.new(|cx| RouteMap::new(l, p, cx)));
+            self.update_map(cx);
+        }
         let Some(profile) = self.profile.as_ref() else {
             return div().size_full().child(
                 content.child(l.text(self.error.as_deref().unwrap_or("Loading desktop settings…"))),
@@ -901,7 +963,22 @@ impl Render for Home {
                 l.typography(div(), 26., 1.2, FontWeight::SEMIBOLD)
                     .child(l.text("Home")),
             )
-            .child(self.controls(profile, cx));
+            .child(
+                l.row()
+                    .gap(px(0.))
+                    .flex_none()
+                    .rounded(px(22.))
+                    .border_1()
+                    .border_color(rgb(p.line))
+                    .bg(rgb(p.surface))
+                    .overflow_hidden()
+                    .child(div().min_w_0().flex_1().child(self.controls(profile, cx)))
+                    .children(
+                        self.map
+                            .clone()
+                            .map(|map| div().w(relative(0.55)).min_w_0().p(px(10.)).child(map)),
+                    ),
+            );
         if profile.status["rulesPresent"] == false {
             content = content.child(
                 design::card(p)

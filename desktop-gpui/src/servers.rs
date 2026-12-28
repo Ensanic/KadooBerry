@@ -61,6 +61,17 @@ fn country(name: &str) -> Option<&'static Country> {
     })
 }
 
+pub(crate) fn country_name(code: &str) -> Option<&'static str> {
+    COUNTRIES
+        .iter()
+        .find(|country| country.code == code)
+        .map(|country| country.name.as_str())
+}
+
+pub(crate) fn country_code(name: &str) -> Option<&'static str> {
+    country(name).map(|country| country.code.as_str())
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Model {
