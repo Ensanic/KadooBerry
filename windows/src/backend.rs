@@ -124,6 +124,34 @@ impl Client {
         }
     }
 
+    /// Recheck the phase while holding the same session lock as interactive requests.
+    pub fn apply_native_schedule(&self, connect: bool, enabled: &AtomicBool) -> Result<(), String> {
+        let mut desktop = self.lock()?;
+        if !enabled.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        if !desktop.host.is_native() {
+            return Err("The connection schedule belongs to the native host.".into());
+        }
+        let status = desktop.session_status();
+        let action = match (connect, status["phase"].as_str()) {
+            (true, Some("Disconnected" | "Connection failed"))
+                if desktop.profile.selected.is_some() =>
+            {
+                crate::Request::Connect
+            }
+            (false, Some("Connected" | "Paused" | "Reconnecting" | "Blocked")) => {
+                crate::Request::Disconnect
+            }
+            (false, _) if status["blocked"] == true => crate::Request::Disconnect,
+            _ => return Ok(()),
+        };
+        let result = desktop.execute(action).map(|_| ());
+        drop(desktop);
+        self.wake();
+        result
+    }
+
     /// Build the same local-only summary as the reference desktop.
     /// Only connection state, counts and flags leave the shared session lock.
     pub fn diagnostics_summary(&self) -> Result<String, String> {

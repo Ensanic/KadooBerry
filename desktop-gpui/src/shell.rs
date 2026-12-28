@@ -15,6 +15,7 @@ use crate::diagnostics::Diagnostics;
 use crate::guide::{self, CurrentGuide, Guide};
 use crate::home::{Home, HomeEvent};
 use crate::resolver::Resolver;
+use crate::schedule::{Schedule, ScheduleTask};
 use crate::servers::{ServerEvent, Servers};
 use crate::settings::{Settings, SettingsEvent};
 use crate::split::Split;
@@ -52,6 +53,9 @@ pub struct Shell {
     sidebar_pending: bool,
     visual: AppearancePreferences,
     visual_pending: bool,
+    schedule: Schedule,
+    schedule_pending: bool,
+    schedule_task: Option<ScheduleTask>,
     page: Page,
     last_page: Page,
     transition: usize,
@@ -123,13 +127,14 @@ impl Shell {
                     return;
                 }
             };
-            let (startup_language, collapsed_sidebar, visual, guide_seen) = client
+            let (startup_language, collapsed_sidebar, visual, guide_seen, schedule) = client
                 .run(|client| {
                     Ok((
                         crate::settings_guard::language(client).ok().flatten(),
                         crate::settings_guard::collapsed_sidebar(client),
                         AppearancePreferences::load(client).unwrap_or_default(),
                         guide::seen(client),
+                        Schedule::load(client).unwrap_or_default(),
                     ))
                 })
                 .await
@@ -140,6 +145,7 @@ impl Shell {
                     shell.sidebar_collapsed = collapsed_sidebar;
                     shell.visual = visual;
                     shell.guide_seen = guide_seen;
+                    shell.set_schedule(schedule, cx);
                     cx.set_reduce_motion(visual.reduce_motion);
                     if shell.language.is_none() {
                         if let Some(persian) = startup_language {
@@ -200,6 +206,9 @@ impl Shell {
             sidebar_pending: false,
             visual: AppearancePreferences::default(),
             visual_pending: false,
+            schedule: Schedule::default(),
+            schedule_pending: false,
+            schedule_task: None,
             page: Page::Home,
             last_page: Page::Home,
             transition: 0,
@@ -498,6 +507,42 @@ impl Shell {
         cx.notify();
     }
 
+    fn set_schedule(&mut self, schedule: Schedule, cx: &mut Context<Self>) {
+        self.schedule = schedule;
+        self.schedule_task = None;
+        if let Some(client) = self.client.clone().filter(|_| schedule.enabled()) {
+            self.schedule_task = Some(ScheduleTask::spawn(schedule, client, cx));
+        }
+        if let Some(view) = &self.settings {
+            view.update(cx, |view, cx| view.set_schedule(schedule, cx));
+        }
+    }
+
+    fn save_schedule(&mut self, schedule: Schedule, cx: &mut Context<Self>) {
+        if self.schedule_pending || self.schedule == schedule {
+            return;
+        }
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        self.schedule_pending = true;
+        cx.spawn(async move |shell, cx| {
+            let result = client.run(move |client| schedule.save(client)).await;
+            let _ = shell.update(cx, |shell, cx| {
+                shell.schedule_pending = false;
+                match result {
+                    Ok(()) => shell.set_schedule(schedule, cx),
+                    Err(error) => {
+                        if let Some(view) = &shell.settings {
+                            view.update(cx, |view, cx| view.show_error(error, cx));
+                        }
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
     fn save_visual(&mut self, visual: AppearancePreferences, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else {
             return;
@@ -545,6 +590,7 @@ impl Shell {
                     self.locale,
                     self.language,
                     self.visual,
+                    self.schedule,
                     window,
                     cx,
                 )
@@ -556,6 +602,7 @@ impl Shell {
                     SettingsEvent::Language(language) => shell.save_language(*language, cx),
                     SettingsEvent::Appearance(visual) => shell.save_visual(*visual, cx),
                     SettingsEvent::ReplayGuide => shell.guide_step(0, window, cx),
+                    SettingsEvent::Schedule(schedule) => shell.save_schedule(*schedule, cx),
                 },
             ));
             self.settings = Some(view);

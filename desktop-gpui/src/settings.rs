@@ -11,6 +11,7 @@ use serde_json::Value;
 use crate::appearance_preferences::AppearancePreferences;
 use crate::design::{self, Button, Locale, Palette, input::TextInput};
 use crate::display_settings::{self, DisplaySettings};
+use crate::schedule::{self, Schedule, ScheduleSheet};
 use crate::settings_guard::{self, PinAction};
 use crate::support::{self, Support};
 
@@ -18,6 +19,7 @@ pub enum SettingsEvent {
     ReplayGuide,
     Appearance(AppearancePreferences),
     Language(Option<Locale>),
+    Schedule(Schedule),
 }
 impl EventEmitter<SettingsEvent> for Settings {}
 
@@ -124,7 +126,7 @@ const GROUPS: [Group; 9] = [
         id: "start",
         icon: "power",
         heading: "Start & stop",
-        description: "Disconnect timer",
+        description: "Disconnect timer · Connection schedule",
         switches: START,
     },
     Group {
@@ -211,6 +213,9 @@ pub struct Settings {
     visual: AppearancePreferences,
     display: Option<Entity<DisplaySettings>>,
     display_events: Option<Subscription>,
+    schedule: Schedule,
+    schedule_sheet: Option<Entity<ScheduleSheet>>,
+    schedule_event: Option<Subscription>,
     prefs: Option<Preferences>,
     discord: DiscordSettings,
     preview: Option<Value>,
@@ -236,6 +241,7 @@ impl Settings {
         l: Locale,
         language: Option<Locale>,
         visual: AppearancePreferences,
+        schedule: Schedule,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -254,6 +260,9 @@ impl Settings {
             visual,
             display: None,
             display_events: None,
+            schedule,
+            schedule_sheet: None,
+            schedule_event: None,
             prefs: None,
             discord: DiscordSettings::default(),
             preview: None,
@@ -331,6 +340,32 @@ impl Settings {
         cx.notify();
     }
 
+    pub fn set_schedule(&mut self, schedule: Schedule, cx: &mut Context<Self>) {
+        self.schedule = schedule;
+        cx.notify();
+    }
+
+    fn show_schedule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.new(|cx| ScheduleSheet::new(self.schedule, self.l, self.p, window, cx));
+        self.schedule_event = Some(cx.subscribe_in(
+            &view,
+            window,
+            |settings, _, event: &schedule::Event, window, cx| {
+                settings.schedule_sheet = None;
+                settings.schedule_event = None;
+                if let Some(handle) = settings.focus.get("schedule") {
+                    handle.focus(window, cx);
+                }
+                if let schedule::Event::Save(schedule) = event {
+                    cx.emit(SettingsEvent::Schedule(*schedule));
+                }
+                cx.notify();
+            },
+        ));
+        self.schedule_sheet = Some(view);
+        cx.notify();
+    }
+
     fn support(&mut self, kind: support::Kind, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.new(|cx| Support::new(self.client.clone(), kind, self.l, self.p, window, cx));
         self.notice = None;
@@ -379,6 +414,8 @@ impl Settings {
         self.lock(cx);
         self.display = None;
         self.display_events = None;
+        self.schedule_sheet = None;
+        self.schedule_event = None;
         self.support = None;
         self.support_event = None;
         cx.notify();
@@ -392,6 +429,8 @@ impl Settings {
             self.guard.unlocked = false;
             self.display = None;
             self.display_events = None;
+            self.schedule_sheet = None;
+            self.schedule_event = None;
             self.support = None;
             self.support_event = None;
             self.guard.dialog = None;
@@ -855,7 +894,8 @@ impl Settings {
                 .child(self.toggle("reduce-motion","Reduce motion","",self.visual.reduce_motion,cx,|view,cx|
                     cx.emit(SettingsEvent::Appearance(AppearancePreferences{reduce_motion:!view.visual.reduce_motion,..view.visual})))),
 
-            "start" => content.child(self.choice("Disconnect timer",
+            "start" => content.child(self.button("schedule","Connection schedule",Button::Plain,false,false,cx,Self::show_schedule))
+                .child(self.choice("Disconnect timer",
                 &[("timer-off","Off",0),("timer-15","15 minutes",15),("timer-30","30 minutes",30),("timer-60","1 hour",60)],
                 timer, cx, |p, v| p.timer = v))
                 .child(div().text_size(gpui::rems((13.) / 16.)).text_color(rgb(p.muted))
@@ -1201,5 +1241,6 @@ impl Render for Settings {
             .children(self.guard_panel(cx))
             .children(self.support.clone())
             .children(self.display.clone())
+            .children(self.schedule_sheet.clone())
     }
 }

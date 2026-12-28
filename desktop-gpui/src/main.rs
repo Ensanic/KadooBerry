@@ -28,6 +28,8 @@ mod resolver;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod route_map;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+mod schedule;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod servers;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod settings;
