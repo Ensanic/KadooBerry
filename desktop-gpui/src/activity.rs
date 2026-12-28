@@ -409,92 +409,7 @@ impl Activity {
     }
 
     fn health(&self, row: &Value) -> Div {
-        let p = self.palette;
-        let l = self.locale;
-        let attempts = number(row, "attempts");
-        let samples = row["samples"]
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        let measured = attempts > 0 || !samples.is_empty();
-        let rating = if measured {
-            format!("{}/100", number(row, "reliabilityScore")).into()
-        } else {
-            l.text("No data")
-        };
-        let box_ = design::card(p).py(px(18.)).child(
-            l.row()
-                .justify_between()
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(text(row, "serverName").to_owned()),
-                )
-                .child(
-                    div()
-                        .rounded_full()
-                        .px(px(10.))
-                        .bg(rgb(p.tonal))
-                        .text_color(rgb(p.primary))
-                        .child(rating),
-                ),
-        );
-        if !measured {
-            return box_.child(l.text("Connect or run a latency test to start."));
-        }
-        let max = number(row, "maxMs").max(1);
-        let trace = l
-            .row()
-            .gap(px(3.))
-            .items_end()
-            .children(samples.iter().map(|sample| {
-                let ok = sample["ok"].as_bool().unwrap_or(false);
-                let height = if ok {
-                    34. * (number(sample, "ms").max(1).min(max) as f32 / max as f32)
-                } else {
-                    34.
-                };
-                div()
-                    .flex()
-                    .flex_col()
-                    .justify_end()
-                    .w(px(8.))
-                    .h(px(34.))
-                    .bg(rgb(p.track))
-                    .child(
-                        div()
-                            .h(px(height))
-                            .bg(rgb(if ok { p.good } else { p.danger })),
-                    )
-            }));
-        let metric = |key: &str| {
-            row[key]
-                .as_u64()
-                .map_or_else(|| "—".to_owned(), |n| format!("{n} ms"))
-        };
-        box_.when(!samples.is_empty(), |d| d.child(trace))
-            .child(div().text_color(rgb(p.muted)).child(format!(
-                "{} {} · {} {} · {} {} · {} {}",
-                l.text("Average"),
-                metric("avgMs"),
-                l.text("Jitter"),
-                metric("jitterMs"),
-                l.text("Min"),
-                metric("minMs"),
-                l.text("Max"),
-                metric("maxMs")
-            )))
-            .child(if attempts == 0 {
-                l.text("No connection attempts")
-            } else {
-                format!(
-                    "{} of {} connections succeeded · {}%",
-                    number(row, "successes"),
-                    attempts,
-                    number(row, "successRate")
-                )
-                .into()
-            })
+        health_card(row, self.palette, self.locale)
     }
 }
 
@@ -728,4 +643,91 @@ mod tests {
         assert!(!super::log_matches(&row, 3, 1, "timeout"));
         assert!(!super::log_matches(&row, 3, 0, "connected"));
     }
+}
+
+pub(crate) fn health_card(row: &Value, p: Palette, l: Locale) -> Div {
+    let attempts = number(row, "attempts");
+    let samples = row["samples"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let measured = attempts > 0 || !samples.is_empty();
+    let rating = if measured {
+        format!("{}/100", number(row, "reliabilityScore")).into()
+    } else {
+        l.text("No data")
+    };
+    let box_ = design::card(p).py(px(18.)).child(
+        l.row()
+            .justify_between()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(text(row, "serverName").to_owned()),
+            )
+            .child(
+                div()
+                    .rounded_full()
+                    .px(px(10.))
+                    .bg(rgb(p.tonal))
+                    .text_color(rgb(p.primary))
+                    .child(rating),
+            ),
+    );
+    if !measured {
+        return box_.child(l.text("Connect or run a latency test to start."));
+    }
+    let max = number(row, "maxMs").max(1);
+    let trace = l
+        .row()
+        .gap(px(3.))
+        .items_end()
+        .children(samples.iter().map(|sample| {
+            let ok = sample["ok"].as_bool().unwrap_or(false);
+            let height = if ok {
+                34. * (number(sample, "ms").max(1).min(max) as f32 / max as f32)
+            } else {
+                34.
+            };
+            div()
+                .flex()
+                .flex_col()
+                .justify_end()
+                .w(px(8.))
+                .h(px(34.))
+                .bg(rgb(p.track))
+                .child(
+                    div()
+                        .h(px(height))
+                        .bg(rgb(if ok { p.good } else { p.danger })),
+                )
+        }));
+    let metric = |key: &str| {
+        row[key]
+            .as_u64()
+            .map_or_else(|| "—".to_owned(), |n| format!("{n} ms"))
+    };
+    box_.when(!samples.is_empty(), |d| d.child(trace))
+        .child(div().text_color(rgb(p.muted)).child(format!(
+            "{} {} · {} {} · {} {} · {} {}",
+            l.text("Average"),
+            metric("avgMs"),
+            l.text("Jitter"),
+            metric("jitterMs"),
+            l.text("Min"),
+            metric("minMs"),
+            l.text("Max"),
+            metric("maxMs")
+        )))
+        .child(if attempts == 0 {
+            l.text("No connection attempts")
+        } else {
+            format!(
+                "{} of {} connections succeeded · {}%",
+                number(row, "successes"),
+                attempts,
+                number(row, "successRate")
+            )
+            .into()
+        })
 }

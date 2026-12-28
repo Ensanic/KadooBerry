@@ -940,7 +940,7 @@ impl Split {
 }
 
 impl Render for Split {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = self.l;
         let p = self.p;
         let mut content = div()
@@ -948,7 +948,9 @@ impl Render for Split {
             .flex()
             .flex_col()
             .gap(px(14.))
-            .p(px(26.))
+            .px(design::page_inset(window))
+            .pt(px(26.))
+            .pb(px(40.))
             .size_full()
             .overflow_y_scroll()
             .child(

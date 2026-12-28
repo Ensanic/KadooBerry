@@ -13,6 +13,8 @@ use crate::design::{self, Button, Locale, Palette};
 use crate::diagnostics::Diagnostics;
 use crate::home::Home;
 use crate::resolver::Resolver;
+use crate::servers::{ServerEvent, Servers};
+use crate::settings::{Settings, SettingsEvent};
 use crate::split::Split;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -22,6 +24,8 @@ enum Page {
     Dns,
     Tests,
     Split,
+    Servers,
+    Settings,
 }
 
 pub struct Shell {
@@ -32,12 +36,17 @@ pub struct Shell {
     resolver: Option<Entity<Resolver>>,
     tests: Option<Entity<Diagnostics>>,
     split: Option<Entity<Split>>,
+    servers: Option<Entity<Servers>>,
+    server_events: Option<Subscription>,
+    settings: Option<Entity<Settings>>,
+    settings_events: Option<Subscription>,
+    language: Option<Locale>,
     page: Page,
     private: bool,
     privacy_busy: bool,
     privacy_error: Option<String>,
     locale: Locale,
-    navigation: [FocusHandle; 6],
+    navigation: [FocusHandle; 8],
     _appearance: Subscription,
     _font_registration: Task<()>,
     _backend_updates: Task<()>,
@@ -50,6 +59,11 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Self {
         let state = AppState::new(window.appearance());
+        let language = std::env::args()
+            .any(|arg| arg == "--fa")
+            .then_some(Locale::Persian);
+        let locale = language.unwrap_or_else(system_locale);
+        kadooberry::commands::set_language(locale.rtl());
         let appearance = cx.observe_window_appearance(window, |shell, window, cx| {
             shell.dispatch(Event::AppearanceChanged(window.appearance()), cx);
         });
@@ -116,15 +130,16 @@ impl Shell {
             resolver: None,
             tests: None,
             split: None,
+            servers: None,
+            server_events: None,
+            settings: None,
+            settings_events: None,
+            language,
             page: Page::Home,
             private: true,
             privacy_busy: false,
             privacy_error: None,
-            locale: if std::env::args().any(|arg| arg == "--fa") {
-                Locale::Persian
-            } else {
-                Locale::English
-            },
+            locale,
             navigation: std::array::from_fn(|_| cx.focus_handle()),
             _appearance: appearance,
             _font_registration: font_registration,
@@ -156,6 +171,20 @@ impl Shell {
                 if let Some(Ok(snapshot)) = &self.state.backend {
                     view.update(cx, |view, cx| {
                         view.status(&snapshot.phase, snapshot.blocked, cx)
+                    });
+                }
+            }
+            if let Some(view) = &self.settings {
+                if dark != was_dark {
+                    view.update(cx, |view, cx| {
+                        view.appearance(Palette::new(dark), self.locale, self.language, cx)
+                    });
+                }
+            }
+            if let Some(view) = &self.servers {
+                if dark != was_dark {
+                    view.update(cx, |view, cx| {
+                        view.appearance(Palette::new(dark), self.locale, cx)
                     });
                 }
             }
@@ -218,6 +247,11 @@ impl Shell {
     }
 
     fn go(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.page == Page::Servers && page != Page::Servers {
+            if let Some(servers) = &self.servers {
+                servers.update(cx, Servers::leave);
+            }
+        }
         if self.page == Page::Tests && page != Page::Tests {
             if let Some(tests) = &self.tests {
                 tests.update(cx, Diagnostics::leave);
@@ -230,6 +264,85 @@ impl Shell {
         }
         self.page = page;
         cx.notify();
+    }
+
+    fn set_language(&mut self, language: Option<Locale>, cx: &mut Context<Self>) {
+        self.language = language;
+        self.locale = language.unwrap_or_else(system_locale);
+        kadooberry::commands::set_language(self.locale.rtl());
+        let p = Palette::new(self.state.effective_theme() == Theme::Dark);
+        let l = self.locale;
+        if let Some(view) = &self.home {
+            view.update(cx, |view, cx| view.appearance(p, l, cx));
+        }
+        if let Some(view) = &self.resolver {
+            view.update(cx, |view, cx| view.appearance(p, l, cx));
+        }
+        if let Some(view) = &self.activity {
+            view.update(cx, |view, cx| view.appearance(p, l, cx));
+        }
+        if let Some(view) = &self.tests {
+            view.update(cx, |view, cx| view.appearance(p, l, cx));
+        }
+        if let Some(view) = &self.split {
+            view.update(cx, |view, cx| view.appearance(p, l, cx));
+        }
+        if let Some(view) = &self.servers {
+            view.update(cx, |view, cx| view.appearance(p, l, cx));
+        }
+        if let Some(view) = &self.settings {
+            view.update(cx, |view, cx| view.appearance(p, l, language, cx));
+        }
+        cx.notify();
+    }
+
+    fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        if let Some(view) = &self.settings {
+            if self.page != Page::Settings {
+                view.update(cx, Settings::refresh);
+            }
+        } else {
+            let palette = Palette::new(self.state.effective_theme() == Theme::Dark);
+            let view = cx.new(|cx| Settings::new(client, palette, self.locale, self.language, cx));
+            self.settings_events = Some(cx.subscribe_in(
+                &view,
+                window,
+                |shell, _, event: &SettingsEvent, _, cx| match event {
+                    SettingsEvent::Language(language) => shell.set_language(*language, cx),
+                },
+            ));
+            self.settings = Some(view);
+        }
+        self.go(Page::Settings, cx);
+    }
+
+    fn open_servers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        if let Some(view) = &self.servers {
+            view.update(cx, Servers::enter);
+        } else {
+            let palette = Palette::new(self.state.effective_theme() == Theme::Dark);
+            let view = cx.new(|cx| Servers::new(client, self.locale, palette, cx));
+            self.server_events = Some(cx.subscribe_in(
+                &view,
+                window,
+                |shell, _, event: &ServerEvent, window, cx| match event {
+                    ServerEvent::Import => {
+                        shell.go(Page::Home, cx);
+                        if let Some(home) = &shell.home {
+                            home.update(cx, |home, cx| home.import(window, cx));
+                        }
+                    }
+                },
+            ));
+            self.servers = Some(view);
+        }
+        self.go(Page::Servers, cx);
     }
 
     fn open_split(&mut self, cx: &mut Context<Self>) {
@@ -267,6 +380,10 @@ impl Shell {
             self.go(Page::Home, cx);
             self.activity = None;
             self.split = None;
+            self.servers = None;
+            self.server_events = None;
+            self.settings = None;
+            self.settings_events = None;
             if let Some(home) = &self.home {
                 home.update(cx, |view, cx| view.privacy(true, cx));
             }
@@ -418,6 +535,17 @@ impl Render for Shell {
                 },
             ))
             .child(self.nav(
+                6,
+                "servers",
+                "Servers",
+                "servers",
+                p,
+                self.page == Page::Servers,
+                self.client.is_none() || self.private || self.privacy_busy,
+                cx,
+                Self::open_servers,
+            ))
+            .child(self.nav(
                 5,
                 "split",
                 "Split tunneling",
@@ -449,6 +577,17 @@ impl Render for Shell {
                 self.client.is_none() || self.private || self.privacy_busy,
                 cx,
                 Self::open_tests,
+            ))
+            .child(self.nav(
+                7,
+                "settings",
+                "Settings",
+                "settings",
+                p,
+                self.page == Page::Settings,
+                self.client.is_none() || self.private || self.privacy_busy,
+                cx,
+                Self::open_settings,
             ))
             .child(div().flex_1())
             .child(self.nav(
@@ -504,6 +643,8 @@ impl Render for Shell {
             Page::Activity => body.children(self.activity.clone()),
             Page::Dns => body.children(self.resolver.clone()),
             Page::Split => body.children(self.split.clone()),
+            Page::Servers => body.children(self.servers.clone()),
+            Page::Settings => body.children(self.settings.clone()),
             Page::Tests => body.children(self.tests.clone()),
             Page::Home if self.home.is_some() => body
                 .flex()
@@ -530,5 +671,19 @@ impl Render for Shell {
             .on_key_down(design::keyboard_navigation)
             .child(sidebar)
             .child(body)
+    }
+}
+
+fn system_locale() -> Locale {
+    let choice = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .find_map(|key| std::env::var(key).ok().filter(|value| !value.is_empty()));
+    if choice
+        .as_deref()
+        .is_some_and(|value| value.split(['_', '-', '.']).next() == Some("fa"))
+    {
+        Locale::Persian
+    } else {
+        Locale::English
     }
 }

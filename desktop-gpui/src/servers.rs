@@ -1,0 +1,1646 @@
+//! Server list, subscription history, and compatible chain editor.
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    sync::{Arc, LazyLock},
+};
+
+use base64::Engine as _;
+use gpui::{prelude::*, *};
+use kadooberry::{Client, Request, ServerEdit, commands};
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::design::{self, Button, Locale, Palette, input::TextInput};
+
+#[derive(Deserialize)]
+struct Country {
+    code: String,
+    name: String,
+}
+static COUNTRIES: LazyLock<Vec<Country>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../app/src/main/assets/countries.json"))
+        .expect("valid checked-in country catalog")
+});
+
+fn country(name: &str) -> Option<&'static Country> {
+    let regional = |ch: char| (0x1f1e6..=0x1f1ff).contains(&(ch as u32));
+    let mut following = name.chars().skip(1);
+    let emoji = name
+        .chars()
+        .zip(&mut following)
+        .find_map(|(first, second)| {
+            (regional(first) && regional(second)).then(|| {
+                [first, second]
+                    .map(|ch| (b'A' + (ch as u32 - 0x1f1e6) as u8) as char)
+                    .into_iter()
+                    .collect::<String>()
+            })
+        });
+    let code = emoji
+        .as_deref()
+        .or_else(|| {
+            let prefix = name.strip_prefix('[')?;
+            let (code, _) = prefix.split_once(']')?;
+            Some(code)
+        })
+        .or_else(|| {
+            let code = name.get(..2)?;
+            name.get(2..)?
+                .trim_start()
+                .starts_with(['-', '|', '·'])
+                .then_some(code)
+        });
+    COUNTRIES.iter().find(|country| match code {
+        Some(code) => country.code == code,
+        None => {
+            name == country.name
+                || name
+                    .strip_prefix(&country.name)
+                    .is_some_and(|rest| rest.starts_with(' '))
+        }
+    })
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Model {
+    servers: Vec<Server>,
+    selected: Option<String>,
+    subscriptions: Vec<String>,
+    subscription_history: BTreeMap<String, Vec<Value>>,
+    usage: BTreeMap<String, Value>,
+    chain: Vec<String>,
+    preferences: Value,
+    status: Value,
+}
+
+impl Model {
+    fn quiet(&self) -> bool {
+        self.preferences["ultraLowUsage"] == true
+    }
+    fn active(&self) -> bool {
+        self.status["blocked"] == true
+            || matches!(
+                self.status["phase"].as_str(),
+                Some("Connected" | "Paused" | "Reconnecting")
+            )
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Server {
+    id: String,
+    name: String,
+    group: String,
+    protocol: String,
+    notes: String,
+    tags: String,
+    favorite: bool,
+    locked: bool,
+    chain_compatible: bool,
+    #[serde(default)]
+    host: String,
+    port: u16,
+    sni: String,
+    fingerprint: String,
+}
+
+impl Server {
+    fn detail(&self, l: Locale) -> String {
+        if self.locked {
+            return format!("{} · {}", self.protocol, l.text("Protected"));
+        }
+        if self.host.contains(':') {
+            format!("{} · [{}]:{}", self.protocol, self.host, self.port)
+        } else {
+            format!("{} · {}:{}", self.protocol, self.host, self.port)
+        }
+    }
+
+    fn tags(&self) -> BTreeSet<String> {
+        self.tags
+            .split_whitespace()
+            .map(str::to_owned)
+            .chain(
+                self.notes
+                    .split_whitespace()
+                    .filter_map(|tag| tag.strip_prefix('#'))
+                    .filter(|tag| {
+                        !tag.is_empty()
+                            && tag.chars().count() <= 32
+                            && tag.chars().all(|ch| {
+                                ch.is_alphanumeric() || matches!(ch, '_' | '-' | '\u{200c}')
+                            })
+                    })
+                    .map(str::to_lowercase),
+            )
+            .collect()
+    }
+}
+
+enum Sheet {
+    Manage(String),
+    Edit(String, [Entity<TextInput>; 7]),
+    Share {
+        link: String,
+        qr: Option<Arc<Image>>,
+    },
+    Health(Value),
+    History(String),
+    Chain,
+}
+const EDIT_FIELDS: [&str; 7] = [
+    "Name",
+    "Host",
+    "Port",
+    "TLS server name (SNI)",
+    "TLS fingerprint",
+    "Tags",
+    "Notes",
+];
+const FILTERS: [&str; 4] = ["All groups", "All countries", "All protocols", "All tags"];
+const FILTER_IDS: [&str; 4] = ["group", "country", "protocol", "tag"];
+
+pub enum ServerEvent {
+    Import,
+}
+pub struct Servers {
+    client: Client,
+    model: Model,
+    l: Locale,
+    p: Palette,
+    search: Entity<TextInput>,
+    chain_search: Entity<TextInput>,
+    filters: [String; 4],
+    menu: Option<usize>,
+    favorites: bool,
+    sort_by_ping: bool,
+    ping: HashMap<String, Result<u64, String>>,
+    pending: BTreeSet<String>,
+    focus: HashMap<String, FocusHandle>,
+    busy: bool,
+    error: Option<String>,
+    notice: Option<String>,
+    sheet: Option<Sheet>,
+    chain: Vec<String>,
+    batch: Option<Batch>,
+    _probe: Option<Task<()>>,
+    _fields: [Subscription; 2],
+}
+impl EventEmitter<ServerEvent> for Servers {}
+
+#[derive(Default)]
+struct Batch {
+    done: usize,
+    total: usize,
+    best: Option<(u64, String)>,
+}
+
+impl Servers {
+    pub fn new(client: Client, l: Locale, p: Palette, cx: &mut Context<Self>) -> Self {
+        let search = cx.new(|cx| TextInput::new(l.text("Search servers"), "".into(), p, cx));
+        let chain_search = cx.new(|cx| TextInput::new(l.text("Search servers"), "".into(), p, cx));
+        let fields =
+            [&search, &chain_search].map(|field| cx.observe(field, |_, _, cx| cx.notify()));
+        let mut view = Self {
+            client,
+            l,
+            p,
+            model: Model::default(),
+            search,
+            chain_search,
+            filters: Default::default(),
+            menu: None,
+            favorites: false,
+            sort_by_ping: false,
+            ping: HashMap::new(),
+            pending: BTreeSet::new(),
+            focus: HashMap::new(),
+            busy: false,
+            error: None,
+            notice: None,
+            sheet: None,
+            chain: Vec::new(),
+            batch: None,
+            _probe: None,
+            _fields: fields,
+        };
+        view.run(Request::Load, false, cx);
+        view
+    }
+
+    pub fn appearance(&mut self, p: Palette, l: Locale, cx: &mut Context<Self>) {
+        self.p = p;
+        self.l = l;
+        for field in [&self.search, &self.chain_search] {
+            field.update(cx, |field, cx| {
+                field.appearance(p, l.text("Search servers"));
+                cx.notify();
+            });
+        }
+        cx.notify();
+    }
+
+    pub fn enter(&mut self, cx: &mut Context<Self>) {
+        self.run(Request::Load, false, cx);
+    }
+
+    pub fn leave(&mut self, cx: &mut Context<Self>) {
+        self.stop(cx);
+        self.sheet = None;
+    }
+
+    fn run(&mut self, request: Request, close: bool, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.error = None;
+        let client = self.client.clone();
+        cx.spawn(async move |view, cx| {
+            let result = client
+                .run(move |client| commands::dispatch(request, client))
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.complete(result, close, cx);
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn complete(&mut self, result: Result<Value, String>, close: bool, cx: &mut Context<Self>) {
+        self.busy = false;
+        match result.and_then(|value| serde_json::from_value(value).map_err(|err| err.to_string()))
+        {
+            Ok(model) => {
+                self.model = model;
+                if close {
+                    self.sheet = None;
+                }
+            }
+            Err(error) => self.error = Some(error),
+        }
+        cx.notify();
+    }
+
+    fn matches(&self, cx: &Context<Self>) -> Vec<usize> {
+        let query = self.search.read(cx).value().to_lowercase();
+        let [group, code, protocol, tag] = &self.filters;
+        let mut rows: Vec<_> = self
+            .model
+            .servers
+            .iter()
+            .enumerate()
+            .filter_map(|(index, server)| {
+                if (self.favorites && !server.favorite)
+                    || (!group.is_empty() && &server.group != group)
+                    || (!protocol.is_empty() && &server.protocol != protocol)
+                    || (!tag.is_empty() && !server.tags().contains(tag))
+                {
+                    return None;
+                }
+                let location = country(&server.name);
+                if !code.is_empty() && location.is_none_or(|country| &country.code != code) {
+                    return None;
+                }
+                if query.trim().is_empty() {
+                    return Some(index);
+                }
+                let detail = server.detail(self.l);
+                let tags = server
+                    .tags()
+                    .into_iter()
+                    .map(|tag| format!("#{tag}"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let geo = location.map_or("", |found| found.name.as_str());
+                let text = [
+                    &server.name,
+                    &detail,
+                    &server.group,
+                    &server.notes,
+                    &server.tags,
+                    &tags,
+                    geo,
+                ]
+                .join(" ")
+                .to_lowercase();
+                query
+                    .split_whitespace()
+                    .all(|word| text.contains(word))
+                    .then_some(index)
+            })
+            .collect();
+        if self.sort_by_ping {
+            rows.sort_by_key(|i| {
+                self.ping
+                    .get(&self.model.servers[*i].id)
+                    .and_then(|result| result.as_ref().ok())
+                    .copied()
+                    .unwrap_or(u64::MAX)
+            });
+        }
+        rows
+    }
+
+    fn ping(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.model.quiet() || !self.pending.insert(id.clone()) {
+            return;
+        }
+        let client = self.client.clone();
+        cx.spawn(async move |view, cx| {
+            let target = id.clone();
+            let result = client
+                .run(move |client| commands::ping(target, client))
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.pending.remove(&id);
+                view.ping.insert(id, result);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn batch(&mut self, pick: bool, cx: &mut Context<Self>) {
+        if self.batch.is_some() || self.model.quiet() || self.busy {
+            return;
+        }
+        let ids: Vec<_> = self
+            .matches(cx)
+            .into_iter()
+            .map(|i| &self.model.servers[i].id)
+            .filter(|id| !self.pending.contains(*id))
+            .cloned()
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        self.batch = Some(Batch {
+            total: ids.len(),
+            ..Batch::default()
+        });
+        self.notice = None;
+        let client = self.client.clone();
+        // Enqueue one blocking probe at a time so Stop can prevent queued probes.
+        self._probe = Some(cx.spawn(async move |view, cx| {
+            for id in ids {
+                let target = id.clone();
+                let result = client
+                    .run(move |client| commands::ping(target, client))
+                    .await;
+                if view
+                    .update(cx, |view, cx| {
+                        if let Some(batch) = &mut view.batch {
+                            batch.done += 1;
+                            if let Ok(delay) = result {
+                                if batch.best.as_ref().is_none_or(|(best, _)| delay < *best) {
+                                    batch.best = Some((delay, id.clone()));
+                                }
+                            }
+                        }
+                        view.ping.insert(id, result);
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let _ = view.update(cx, |view, cx| {
+                let Some(batch) = view.batch.take() else {
+                    return;
+                };
+                if pick {
+                    if let Some((delay, id)) = batch.best {
+                        let name = view
+                            .model
+                            .servers
+                            .iter()
+                            .find(|server| server.id == id)
+                            .map(|server| server.name.as_str())
+                            .unwrap_or(&id);
+                        view.notice =
+                            Some(format!("{} · {name} · {delay} ms", view.l.text("Fastest")));
+                        view.run(Request::Select { id }, false, cx);
+                    } else {
+                        view.notice =
+                            Some(view.l.text("None of these servers responded").to_string());
+                    }
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn stop(&mut self, cx: &mut Context<Self>) {
+        self._probe = None;
+        self.batch = None;
+        cx.notify();
+    }
+
+    fn server(&self, id: &str) -> Option<&Server> {
+        self.model.servers.iter().find(|server| server.id == id)
+    }
+
+    fn edit(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(server) = self.server(&id).filter(|server| !server.locked) else {
+            return;
+        };
+        let values = [
+            server.name.clone(),
+            server.host.clone(),
+            server.port.to_string(),
+            server.sni.clone(),
+            server.fingerprint.clone(),
+            server.tags.clone(),
+            server.notes.clone(),
+        ];
+        let fields = values
+            .into_iter()
+            .zip(EDIT_FIELDS)
+            .map(|(value, hint)| {
+                cx.new(|cx| TextInput::new(self.l.text(hint), value.into(), self.p, cx))
+            })
+            .collect::<Vec<_>>()
+            .try_into()
+            .expect("number of server editor fields");
+        self.open(Sheet::Edit(id, fields), window, cx);
+    }
+
+    fn save_edit(&mut self, cx: &mut Context<Self>) {
+        let Some(Sheet::Edit(id, fields)) = &self.sheet else {
+            return;
+        };
+        let [name, host, port, sni, fingerprint, tags, notes] = fields
+            .each_ref()
+            .map(|field| field.read(cx).value().to_owned());
+        let Ok(port) = port.trim().parse::<u16>() else {
+            self.error = Some("Port must be between 1 and 65535.".into());
+            cx.notify();
+            return;
+        };
+        self.run(
+            Request::EditServer {
+                edit: ServerEdit {
+                    id: id.clone(),
+                    name,
+                    host,
+                    port,
+                    sni: Some(sni),
+                    fingerprint: Some(fingerprint),
+                    tags,
+                    notes,
+                    username: None,
+                    password: None,
+                },
+            },
+            true,
+            cx,
+        );
+    }
+
+    fn detail(&mut self, id: String, share: bool, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.error = None;
+        let client = self.client.clone();
+        cx.spawn(async move |view, cx| {
+            let result = client
+                .run(move |client| {
+                    if share {
+                        commands::export_server(id, client)
+                    } else {
+                        commands::server_health(Some(id), client)
+                    }
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.busy = false;
+                if matches!(view.sheet, Some(Sheet::Manage(_))) {
+                    match result {
+                        Ok(data) if share => {
+                            let link = data["shareLink"].as_str().unwrap_or_default().to_owned();
+                            let qr = data["qr"]
+                                .as_str()
+                                .and_then(|data| data.strip_prefix("data:image/svg+xml;base64,"))
+                                .and_then(|encoded| {
+                                    base64::engine::general_purpose::STANDARD
+                                        .decode(encoded)
+                                        .ok()
+                                })
+                                .map(|bytes| Arc::new(Image::from_bytes(ImageFormat::SVG, bytes)));
+                            view.sheet = Some(Sheet::Share { link, qr });
+                        }
+                        Ok(data) => view.sheet = Some(Sheet::Health(data)),
+                        Err(error) => view.error = Some(error),
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn confirm(
+        &mut self,
+        title: &str,
+        label: &str,
+        request: Request,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            title,
+            None,
+            &[
+                PromptButton::cancel(self.l.text("Cancel")),
+                PromptButton::Other(self.l.text(label)),
+            ],
+            cx,
+        );
+        cx.spawn(async move |view, cx| {
+            if answer.await == Ok(1) {
+                let _ = view.update(cx, |view, cx| view.run(request, true, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn open(&mut self, sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) {
+        self.error = None;
+        if let Sheet::Edit(_, fields) = &sheet {
+            fields[0].focus_handle(cx).focus(window, cx);
+        } else {
+            self.focus("close-sheet", cx).focus(window, cx);
+        }
+        self.sheet = Some(sheet);
+        cx.notify();
+    }
+
+    fn focus(&mut self, id: &str, cx: &Context<Self>) -> FocusHandle {
+        self.focus
+            .entry(id.into())
+            .or_insert_with(|| cx.focus_handle())
+            .clone()
+    }
+
+    fn button(
+        &mut self,
+        id: &'static str,
+        label: &str,
+        icon: Option<&str>,
+        style: Button,
+        selected: bool,
+        disabled: bool,
+        cx: &Context<Self>,
+        action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        self.control(id, id, label, icon, style, selected, disabled, cx, action)
+    }
+
+    fn control(
+        &mut self,
+        key: &str,
+        id: &'static str,
+        label: &str,
+        icon: Option<&str>,
+        style: Button,
+        selected: bool,
+        disabled: bool,
+        cx: &Context<Self>,
+        action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        let focus = self.focus(key, cx);
+        let mut el = design::button(
+            id,
+            self.l.text(label),
+            self.p,
+            style,
+            &focus,
+            selected,
+            disabled,
+        );
+        if let Some(icon) = icon {
+            el = el
+                .gap(px(7.))
+                .when(!self.l.rtl(), |child| child.flex_row_reverse())
+                .child(design::icon(
+                    icon,
+                    self.l,
+                    17.,
+                    if matches!(style, Button::Primary) {
+                        self.p.on_primary
+                    } else {
+                        self.p.primary
+                    },
+                ));
+        }
+        let view = cx.weak_entity();
+        design::activate(el, disabled, move |window, cx| {
+            let _ = view.update(cx, |view, cx| action(view, window, cx));
+        })
+    }
+
+    fn filter_menu(&mut self, i: usize, cx: &Context<Self>) -> Div {
+        let options: BTreeSet<String> = match i {
+            0 => self
+                .model
+                .subscriptions
+                .iter()
+                .cloned()
+                .chain(self.model.servers.iter().map(|server| server.group.clone()))
+                .filter(|key| !key.is_empty())
+                .collect(),
+            1 => self
+                .model
+                .servers
+                .iter()
+                .filter_map(|server| country(&server.name).map(|c| c.code.clone()))
+                .collect(),
+            2 => self
+                .model
+                .servers
+                .iter()
+                .map(|server| server.protocol.clone())
+                .collect(),
+            _ => self.model.servers.iter().flat_map(Server::tags).collect(),
+        };
+        if (i == 0 && options.is_empty())
+            || (i != 0 && options.len() < 2 && self.filters[i].is_empty())
+        {
+            return div();
+        }
+        let label = filter_label(i, &self.filters[i], self.l);
+        let mut element = div().relative().child(self.button(
+            FILTER_IDS[i],
+            &label,
+            None,
+            Button::Select,
+            self.menu == Some(i),
+            false,
+            cx,
+            move |view, _, cx| {
+                view.menu = if view.menu == Some(i) { None } else { Some(i) };
+                cx.notify();
+            },
+        ));
+        if self.menu == Some(i) {
+            let mut options_panel = design::card(self.p).gap(px(3.));
+            for key in std::iter::once(String::new()).chain(options) {
+                let label = filter_label(i, &key, self.l);
+                let focus_key = format!("filter:{i}:{key}");
+                options_panel =
+                    options_panel.child(div().id(SharedString::from(focus_key.clone())).child(
+                        self.control(
+                            &focus_key,
+                            "filter-option",
+                            &label,
+                            None,
+                            Button::Plain,
+                            self.filters[i] == key,
+                            false,
+                            cx,
+                            move |view, _, cx| {
+                                view.filters[i] = key.clone();
+                                view.menu = None;
+                                cx.notify();
+                            },
+                        ),
+                    ));
+            }
+            // Keep the filter reachable inside the page scroll surface, including on narrow windows.
+            element = element.child(options_panel.mt(px(4.)));
+        }
+        element
+    }
+
+    fn server_row(&mut self, index: usize, cx: &Context<Self>) -> Stateful<Div> {
+        let server = &self.model.servers[index];
+        let id = server.id.clone();
+        let name = server.name.clone();
+        let detail = server.detail(self.l);
+        let favorite = server.favorite;
+        let active = self.model.selected.as_deref() == Some(id.as_str());
+        let code = country(&name).map(|country| country.code.as_str());
+        let badge = code
+            .map(|code| design::flag(code).into_any_element())
+            .unwrap_or_else(|| {
+                design::icon(
+                    if active { "check" } else { "servers" },
+                    self.l,
+                    18.,
+                    self.p.primary,
+                )
+                .into_any_element()
+            });
+        let result = self.ping.get(&id).map(|r| {
+            r.as_ref()
+                .map(|delay| format!("{delay} ms"))
+                .unwrap_or_else(|err| self.l.text(err).to_string())
+        });
+        let latency = if self.pending.contains(&id) {
+            Some(self.l.text("Testing…").to_string())
+        } else {
+            result
+        };
+        let selected_id = id.clone();
+        let favorite_id = id.clone();
+        let manage_id = id.clone();
+        let ping_id = id.clone();
+        let mut row = self
+            .l
+            .row()
+            .id(SharedString::from(id.clone()))
+            .gap(px(5.))
+            .px(px(7.))
+            .py(px(4.))
+            .rounded(px(12.))
+            .border_1()
+            .border_color(rgb(if active { self.p.primary } else { self.p.line }))
+            .bg(rgb(self.p.surface))
+            .child(
+                self.control(
+                    &format!("select:{id}"),
+                    "select",
+                    "",
+                    None,
+                    Button::Plain,
+                    active,
+                    self.busy,
+                    cx,
+                    move |view, _, cx| {
+                        view.run(
+                            Request::Select {
+                                id: selected_id.clone(),
+                            },
+                            false,
+                            cx,
+                        )
+                    },
+                )
+                .flex_1()
+                .min_w_0()
+                .justify_start()
+                .child(
+                    self.l
+                        .row()
+                        .w_full()
+                        .gap(px(10.))
+                        .child(
+                            div()
+                                .size(px(33.))
+                                .flex_none()
+                                .rounded(px(9.))
+                                .bg(rgb(self.p.tonal))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(badge),
+                        )
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(self.p.text))
+                                        .truncate()
+                                        .child(name),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(rgb(self.p.muted))
+                                        .truncate()
+                                        .child(detail),
+                                ),
+                        ),
+                ),
+            )
+            .children(latency.map(|latency| div().text_size(px(12.)).child(latency)))
+            .child(self.control(
+                &format!("favorite:{id}"),
+                "favorite",
+                "",
+                Some("star"),
+                Button::Plain,
+                favorite,
+                self.busy,
+                cx,
+                move |view, _, cx| {
+                    view.run(
+                        Request::Favorite {
+                            id: favorite_id.clone(),
+                        },
+                        false,
+                        cx,
+                    )
+                },
+            ));
+        if !self.model.quiet() {
+            row = row.child(self.control(
+                &format!("ping:{id}"),
+                "ping",
+                "",
+                Some("signal"),
+                Button::Plain,
+                false,
+                self.pending.contains(&id) || self.batch.is_some(),
+                cx,
+                move |view, _, cx| view.ping(ping_id.clone(), cx),
+            ));
+        }
+        row.child(self.control(
+            &format!("manage:{id}"),
+            "manage",
+            "",
+            Some("more"),
+            Button::Plain,
+            false,
+            self.busy,
+            cx,
+            move |view, window, cx| view.open(Sheet::Manage(manage_id.clone()), window, cx),
+        ))
+    }
+
+    fn chain_body(&mut self, cx: &Context<Self>) -> Div {
+        let locked = self.model.active() || self.busy;
+        let mut body = div().flex().flex_col().gap(px(8.)).child(self.l.text(if locked {
+            "Disconnect before editing the chain."
+        } else {
+            "Add servers in order. The last one is your exit. Automatic failover pauses while chaining."
+        }));
+        if self.chain.is_empty() {
+            body = body.child(self.l.text("Choose at least two compatible servers."));
+        }
+        for (i, id) in self.chain.clone().iter().enumerate() {
+            let name = self
+                .server(id)
+                .map_or("Missing chain server.", |server| &server.name)
+                .to_owned();
+            let label = if i == 0 {
+                "Entry"
+            } else if i + 1 == self.chain.len() {
+                "Exit"
+            } else {
+                "Relay"
+            };
+            let info = self
+                .l
+                .row()
+                .flex_1()
+                .child(
+                    div()
+                        .text_color(rgb(self.p.primary))
+                        .child(self.l.text(label)),
+                )
+                .child(name);
+            body = body.child(
+                self.l
+                    .row()
+                    .id(SharedString::from(id.clone()))
+                    .child(info)
+                    .child(self.control(
+                        &format!("up:{id}"),
+                        "up",
+                        "↑",
+                        None,
+                        Button::Plain,
+                        false,
+                        locked || i == 0,
+                        cx,
+                        move |view, _, cx| {
+                            view.chain.swap(i, i - 1);
+                            cx.notify();
+                        },
+                    ))
+                    .child(self.control(
+                        &format!("down:{id}"),
+                        "down",
+                        "↓",
+                        None,
+                        Button::Plain,
+                        false,
+                        locked || i + 1 >= self.chain.len(),
+                        cx,
+                        move |view, _, cx| {
+                            view.chain.swap(i, i + 1);
+                            cx.notify();
+                        },
+                    ))
+                    .child(self.control(
+                        &format!("remove-hop:{id}"),
+                        "remove-hop",
+                        "×",
+                        None,
+                        Button::Plain,
+                        false,
+                        locked,
+                        cx,
+                        move |view, _, cx| {
+                            view.chain.remove(i);
+                            cx.notify();
+                        },
+                    )),
+            );
+        }
+        if locked {
+            return body;
+        }
+        body = body.child(
+            self.l
+                .row()
+                .flex_wrap()
+                .child(self.button(
+                    "save-chain",
+                    "Save chain",
+                    None,
+                    Button::Primary,
+                    false,
+                    self.chain.len() < 2,
+                    cx,
+                    |view, _, cx| {
+                        view.run(
+                            Request::SetChain {
+                                ids: view.chain.clone(),
+                            },
+                            true,
+                            cx,
+                        )
+                    },
+                ))
+                .child(self.button(
+                    "reverse",
+                    "Reverse",
+                    None,
+                    Button::Secondary,
+                    false,
+                    self.chain.len() < 2,
+                    cx,
+                    |view, _, cx| {
+                        view.chain.reverse();
+                        cx.notify();
+                    },
+                ))
+                .child(self.button(
+                    "clear-chain",
+                    "Clear",
+                    None,
+                    Button::Plain,
+                    false,
+                    self.chain.is_empty(),
+                    cx,
+                    |view, _, cx| {
+                        view.chain.clear();
+                        cx.notify();
+                    },
+                ))
+                .child(self.button(
+                    "disable-chain",
+                    "Turn off Chain Tunnel",
+                    None,
+                    Button::Plain,
+                    false,
+                    self.model.chain.is_empty(),
+                    cx,
+                    |view, _, cx| view.run(Request::SetChain { ids: Vec::new() }, true, cx),
+                )),
+        );
+        body = body.child(self.chain_search.clone());
+        let filter = self.chain_search.read(cx).value().to_lowercase();
+        let available: Vec<_> = self
+            .model
+            .servers
+            .iter()
+            .filter(|server| {
+                server.chain_compatible
+                    && !self.chain.contains(&server.id)
+                    && [&server.name, &server.protocol, &server.group]
+                        .into_iter()
+                        .any(|item| item.to_lowercase().contains(&filter))
+            })
+            .map(|server| (server.id.clone(), server.name.clone()))
+            .collect();
+        if available.is_empty() {
+            body = body.child(self.l.text("No more compatible servers."));
+        }
+        let mut list = div()
+            .id("compatible-servers")
+            .max_h(px(190.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(4.));
+        for (id, name) in available {
+            let key = format!("add-hop:{id}");
+            list = list.child(
+                div()
+                    .id(SharedString::from(key.clone()))
+                    .child(self.control(
+                        &key,
+                        "add-hop",
+                        &name,
+                        Some("plus"),
+                        Button::Plain,
+                        false,
+                        false,
+                        cx,
+                        move |view, _, cx| {
+                            view.chain.push(id.clone());
+                            cx.notify();
+                        },
+                    )),
+            );
+        }
+        body.child(list)
+    }
+}
+
+fn filter_label(i: usize, key: &str, l: Locale) -> String {
+    if key.is_empty() {
+        return l.text(FILTERS[i]).to_string();
+    }
+    match i {
+        1 => COUNTRIES
+            .iter()
+            .find(|country| country.code == key)
+            .map_or(key.to_owned(), |country| l.text(&country.name).to_string()),
+        3 => format!("#{key}"),
+        _ => key.to_owned(),
+    }
+}
+
+impl Render for Servers {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.p;
+        let l = self.l;
+        let rows = self.matches(cx);
+        let no_probe = self.model.quiet() || rows.is_empty() || self.batch.is_some() || self.busy;
+        let mut body = div()
+            .id("server-page")
+            .size_full()
+            .overflow_y_scroll()
+            .px(design::page_inset(window))
+            .pt(px(26.))
+            .pb(px(40.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                l.typography(div(), 26., 1.2, FontWeight::SEMIBOLD)
+                    .child(l.text("Servers")),
+            )
+            .child(
+                l.row()
+                    .flex_wrap()
+                    .child(div().flex_1().min_w(px(180.)).child(self.search.clone()))
+                    .child(self.button(
+                        "test-all",
+                        "Test all",
+                        Some("signal"),
+                        Button::Secondary,
+                        false,
+                        no_probe,
+                        cx,
+                        |view, _, cx| view.batch(false, cx),
+                    ))
+                    .child(self.button(
+                        "fastest",
+                        "Find fastest",
+                        Some("bolt"),
+                        Button::Primary,
+                        false,
+                        no_probe,
+                        cx,
+                        |view, _, cx| view.batch(true, cx),
+                    ))
+                    .child(self.button(
+                        "chain",
+                        "Chain Tunnel",
+                        Some("route"),
+                        Button::Secondary,
+                        false,
+                        self.busy,
+                        cx,
+                        |view, window, cx| {
+                            view.chain = view.model.chain.clone();
+                            view.chain_search.update(cx, TextInput::clear);
+                            view.open(Sheet::Chain, window, cx);
+                        },
+                    )),
+            );
+        let mut filters = l
+            .row()
+            .items_start()
+            .flex_wrap()
+            .child(self.button(
+                "favorites",
+                "Favorites",
+                Some("star"),
+                Button::Secondary,
+                self.favorites,
+                false,
+                cx,
+                |view, _, cx| {
+                    view.favorites = !view.favorites;
+                    cx.notify();
+                },
+            ))
+            .child(self.button(
+                "sort-ping",
+                "Sort by ping",
+                Some("signal"),
+                Button::Secondary,
+                self.sort_by_ping,
+                false,
+                cx,
+                |view, _, cx| {
+                    view.sort_by_ping = !view.sort_by_ping;
+                    cx.notify();
+                },
+            ));
+        for i in 0..FILTERS.len() {
+            filters = filters.child(self.filter_menu(i, cx));
+        }
+        body = body.child(filters);
+        let group = self.filters[0].clone();
+        if self.model.subscriptions.contains(&group) {
+            let usage = &self.model.usage[&group];
+            let used = usage["usedBytes"].as_u64().unwrap_or_default();
+            let total = usage["totalBytes"].as_u64().unwrap_or_default();
+            let detail =
+                (total > 0).then(|| format!("{} / {} MB", used / 1_048_576, total / 1_048_576));
+            let history = group.clone();
+            let refresh = group.clone();
+            let delete = group.clone();
+            body = body.child(
+                design::card(p)
+                    .gap(px(8.))
+                    .child(
+                        l.row()
+                            .justify_between()
+                            .child(group.clone())
+                            .children(detail),
+                    )
+                    .child(
+                        l.row()
+                            .flex_wrap()
+                            .child(self.button(
+                                "feed-history",
+                                "Subscription history",
+                                Some("clock"),
+                                Button::Secondary,
+                                false,
+                                self.busy,
+                                cx,
+                                move |view, window, cx| {
+                                    view.open(Sheet::History(history.clone()), window, cx)
+                                },
+                            ))
+                            .child(self.button(
+                                "feed-refresh",
+                                "Refresh subscription",
+                                Some("refresh"),
+                                Button::Secondary,
+                                false,
+                                self.busy,
+                                cx,
+                                move |view, _, cx| {
+                                    view.run(
+                                        Request::Refresh {
+                                            group: refresh.clone(),
+                                        },
+                                        false,
+                                        cx,
+                                    )
+                                },
+                            ))
+                            .child(self.button(
+                                "feed-delete",
+                                "Delete subscription",
+                                Some("trash"),
+                                Button::Plain,
+                                false,
+                                self.busy,
+                                cx,
+                                move |view, window, cx| {
+                                    let title =
+                                        format!("{} {delete}?", view.l.text("Delete subscription"));
+                                    view.confirm(
+                                        &title,
+                                        "Delete",
+                                        Request::Unsubscribe {
+                                            group: delete.clone(),
+                                        },
+                                        window,
+                                        cx,
+                                    );
+                                },
+                            )),
+                    ),
+            );
+        }
+        if let Some(batch) = &self.batch {
+            let fraction = batch.done as f32 / batch.total as f32;
+            let count = format!("{} / {}", batch.done, batch.total);
+            body = body.child(
+                l.row()
+                    .child(
+                        div()
+                            .flex_1()
+                            .h(px(7.))
+                            .rounded_full()
+                            .bg(rgb(p.track))
+                            .child(
+                                div()
+                                    .h_full()
+                                    .w(relative(fraction))
+                                    .rounded_full()
+                                    .bg(rgb(p.primary)),
+                            ),
+                    )
+                    .child(count)
+                    .child(self.button(
+                        "stop",
+                        "Stop",
+                        None,
+                        Button::Secondary,
+                        false,
+                        false,
+                        cx,
+                        |view, _, cx| view.stop(cx),
+                    )),
+            );
+        }
+        if rows.is_empty() {
+            let empty = self.model.servers.is_empty();
+            let mut card = design::card(p)
+                .items_center()
+                .justify_center()
+                .min_h(px(160.))
+                .gap(px(10.))
+                .child(design::icon(
+                    if empty { "servers" } else { "search" },
+                    l,
+                    32.,
+                    p.primary,
+                ))
+                .child(l.text(if empty {
+                    "No servers yet"
+                } else {
+                    "No matching servers"
+                }));
+            if empty {
+                card = card.child(self.button(
+                    "import-empty",
+                    "Import servers",
+                    Some("plus"),
+                    Button::Primary,
+                    false,
+                    self.busy,
+                    cx,
+                    |_, _, cx| cx.emit(ServerEvent::Import),
+                ));
+            }
+            body = body.child(card);
+        } else {
+            body = body.child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(rgb(p.muted))
+                    .child(format!(
+                        "{} {}",
+                        rows.len(),
+                        l.text(if rows.len() == 1 { "server" } else { "servers" })
+                    )),
+            );
+            for index in rows {
+                body = body.child(self.server_row(index, cx));
+            }
+        }
+        if let Some(notice) = self.notice.clone() {
+            body = body.child(div().text_color(rgb(p.good)).child(notice));
+        }
+        if self.sheet.is_none() {
+            if let Some(error) = self.error.clone() {
+                body = body.child(div().text_color(rgb(p.danger)).child(l.text(&error)));
+            }
+            return div().size_full().child(body);
+        }
+        let mut sheet = div().flex().flex_col().gap(px(10.));
+        let mut tab_order = vec![self.focus("close-sheet", cx)];
+        let title: SharedString = match &self.sheet {
+            Some(Sheet::Manage(id)) | Some(Sheet::Edit(id, _)) => self
+                .server(id)
+                .map_or_else(|| l.text("Server"), |s| s.name.clone().into()),
+            Some(Sheet::Share { .. }) => l.text("Share server"),
+            Some(Sheet::Health(_)) => l.text("Server health"),
+            Some(Sheet::History(_)) => l.text("Subscription history"),
+            Some(Sheet::Chain) => l.text("Chain Tunnel"),
+            None => "".into(),
+        };
+        sheet = sheet.child(
+            l.row()
+                .justify_between()
+                .child(
+                    l.typography(div(), 22., 1.2, FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .child(self.button(
+                    "close-sheet",
+                    "Close",
+                    None,
+                    Button::Plain,
+                    false,
+                    self.busy,
+                    cx,
+                    |view, _, cx| {
+                        view.sheet = None;
+                        cx.notify();
+                    },
+                )),
+        );
+        match &self.sheet {
+            Some(Sheet::Manage(id)) => {
+                let id = id.clone();
+                if let Some(server) = self.server(&id) {
+                    let (detail, locked, notes) =
+                        (server.detail(l), server.locked, server.notes.clone());
+                    sheet = sheet.child(div().text_color(rgb(p.muted)).child(detail));
+                    if !notes.is_empty() {
+                        sheet = sheet.child(design::card(p).child(notes));
+                    }
+                    if locked {
+                        sheet = sheet.child(l.text("Protected configuration — credentials and address are locked and cannot be edited or shared."));
+                    } else {
+                        let edit = id.clone();
+                        let share = id.clone();
+                        let duplicate = id.clone();
+                        tab_order.extend(
+                            ["edit-server", "share-server", "duplicate-server"]
+                                .map(|id| self.focus(id, cx)),
+                        );
+                        sheet = sheet
+                            .child(self.button(
+                                "edit-server",
+                                "Edit server",
+                                None,
+                                Button::Secondary,
+                                false,
+                                self.busy,
+                                cx,
+                                move |view, window, cx| view.edit(edit.clone(), window, cx),
+                            ))
+                            .child(self.button(
+                                "share-server",
+                                "Share",
+                                None,
+                                Button::Secondary,
+                                false,
+                                self.busy,
+                                cx,
+                                move |view, _, cx| view.detail(share.clone(), true, cx),
+                            ))
+                            .child(self.button(
+                                "duplicate-server",
+                                "Duplicate",
+                                None,
+                                Button::Secondary,
+                                false,
+                                self.busy,
+                                cx,
+                                move |view, _, cx| {
+                                    view.run(
+                                        Request::DuplicateServer {
+                                            id: duplicate.clone(),
+                                        },
+                                        true,
+                                        cx,
+                                    )
+                                },
+                            ));
+                    }
+                    tab_order
+                        .extend(["server-health", "delete-server"].map(|id| self.focus(id, cx)));
+                    let health = id.clone();
+                    sheet = sheet.child(self.button(
+                        "server-health",
+                        "Server health",
+                        Some("signal"),
+                        Button::Secondary,
+                        false,
+                        self.busy,
+                        cx,
+                        move |view, _, cx| view.detail(health.clone(), false, cx),
+                    ));
+                    sheet = sheet.child(self.button(
+                        "delete-server",
+                        "Delete server",
+                        Some("trash"),
+                        Button::Danger,
+                        false,
+                        self.busy,
+                        cx,
+                        move |view, window, cx| {
+                            let title = format!(
+                                "{} {}?",
+                                view.l.text("Delete"),
+                                view.server(&id).map_or("", |server| server.name.as_str())
+                            );
+                            view.confirm(
+                                &title,
+                                "Delete",
+                                Request::Remove { id: id.clone() },
+                                window,
+                                cx,
+                            );
+                        },
+                    ));
+                }
+            }
+            Some(Sheet::Edit(_, fields)) => {
+                for (label, field) in EDIT_FIELDS.into_iter().zip(fields) {
+                    tab_order.push(field.focus_handle(cx));
+                    sheet = sheet.child(div().child(l.text(label)).child(field.clone()));
+                }
+                tab_order.push(self.focus("commit-edit", cx));
+                sheet = sheet.child(self.button(
+                    "commit-edit",
+                    "Save changes",
+                    None,
+                    Button::Primary,
+                    false,
+                    self.busy,
+                    cx,
+                    |view, _, cx| view.save_edit(cx),
+                ));
+            }
+            Some(Sheet::Share { link, qr }) => {
+                let link = link.clone();
+                sheet =
+                    sheet.child(l.text("Anyone with the code or link can use this configuration."));
+                if let Some(qr) = qr {
+                    sheet = sheet.child(
+                        div()
+                            .flex()
+                            .justify_center()
+                            .child(img(qr.clone()).size(px(240.))),
+                    );
+                } else {
+                    sheet = sheet.child(l.text("This configuration is too long for a QR code."));
+                }
+                tab_order.push(self.focus("copy-link", cx));
+                sheet = sheet.child(self.button(
+                    "copy-link",
+                    "Copy link",
+                    Some("copy"),
+                    Button::Primary,
+                    false,
+                    link.is_empty(),
+                    cx,
+                    move |view, _, cx| {
+                        cx.write_clipboard(
+                            ClipboardKind::Standard,
+                            ClipboardItem::new_string(link.clone()),
+                        );
+                        view.notice = Some(view.l.text("Configuration copied").to_string());
+                        view.sheet = None;
+                        cx.notify();
+                    },
+                ));
+            }
+            Some(Sheet::Health(report)) => {
+                sheet = sheet.child(crate::activity::health_card(report, p, l));
+            }
+            Some(Sheet::History(group)) => {
+                let group = group.clone();
+                let history = self
+                    .model
+                    .subscription_history
+                    .get(&group)
+                    .cloned()
+                    .unwrap_or_default();
+                sheet = sheet.child(l.text("The last five changes are saved on this device."));
+                if history.is_empty() {
+                    sheet = sheet.child(l.text("No subscription changes recorded yet."));
+                }
+                for entry in history {
+                    let group = group.clone();
+                    let Some(id) = entry["id"].as_str().map(str::to_owned) else {
+                        continue;
+                    };
+                    let key = format!("restore:{id}");
+                    tab_order.push(self.focus(&key, cx));
+                    let kind = if entry["restored"] == true {
+                        "Restored"
+                    } else {
+                        "Refreshed"
+                    };
+                    let time = entry["at"]
+                        .as_i64()
+                        .and_then(|millis| jiff::Timestamp::from_millisecond(millis).ok())
+                        .map(|timestamp| {
+                            timestamp
+                                .to_zoned_datetime(jiff::tz::TimeZone::system())
+                                .strftime("%Y-%m-%d %H:%M")
+                                .to_string()
+                        });
+                    sheet =
+                        sheet.child(
+                            design::card(p)
+                                .gap(px(6.))
+                                .child(l.row().justify_between().child(l.text(kind)).children(time))
+                                .child(format!(
+                                    "{} {} · {} {} · {} {}",
+                                    l.text("Added"),
+                                    entry["added"],
+                                    l.text("Removed"),
+                                    entry["removed"],
+                                    l.text("Changed"),
+                                    entry["changed"]
+                                ))
+                                .child(div().id(SharedString::from(key.clone())).child(
+                                    self.control(
+                                        &key,
+                                        "restore",
+                                        "Restore previous servers",
+                                        None,
+                                        Button::Secondary,
+                                        false,
+                                        self.busy,
+                                        cx,
+                                        move |view, window, cx| {
+                                            let title = view.l.text("Restore previous servers?");
+                                            view.confirm(
+                                                &title,
+                                                "Restore",
+                                                Request::RestoreSubscription {
+                                                    group: group.clone(),
+                                                    id: id.clone(),
+                                                },
+                                                window,
+                                                cx,
+                                            );
+                                        },
+                                    ),
+                                )),
+                        );
+                }
+            }
+            Some(Sheet::Chain) => {
+                sheet = sheet.child(self.chain_body(cx));
+            }
+            None => {}
+        }
+        if let Some(error) = &self.error {
+            sheet = sheet.child(div().text_color(rgb(p.danger)).child(l.text(error)));
+        }
+        let chain = matches!(self.sheet, Some(Sheet::Chain));
+        div()
+            .size_full()
+            .relative()
+            .child(body)
+            .child(design::sheet(p, l, sheet).on_key_down(cx.listener(
+                move |view, event: &KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" && !view.busy {
+                        view.sheet = None;
+                        cx.notify();
+                        cx.stop_propagation();
+                    } else if event.keystroke.key == "tab" && !chain {
+                        let index = tab_order.iter().position(|focus| focus.is_focused(window));
+                        let next = if event.keystroke.modifiers.shift {
+                            index.map_or(tab_order.len() - 1, |i| {
+                                (i + tab_order.len() - 1) % tab_order.len()
+                            })
+                        } else {
+                            index.map_or(0, |i| (i + 1) % tab_order.len())
+                        };
+                        tab_order[next].focus(window, cx);
+                        cx.stop_propagation();
+                    }
+                },
+            )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::country;
+    #[test]
+    fn matches_the_reference_country_label_conventions() {
+        assert_eq!(country("🇮🇷 Office").map(|c| c.code.as_str()), Some("IR"));
+        assert_eq!(country("[DE] Office").map(|c| c.code.as_str()), Some("DE"));
+        assert_eq!(country("US · Office").map(|c| c.code.as_str()), Some("US"));
+        assert!(country("Work").is_none());
+    }
+}

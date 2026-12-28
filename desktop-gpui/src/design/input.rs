@@ -79,7 +79,11 @@ impl TextInput {
     }
 
     pub fn clear(&mut self, cx: &mut Context<Self>) {
-        self.content = "".into();
+        self.set_value("".into(), cx);
+    }
+
+    pub fn set_value(&mut self, value: SharedString, cx: &mut Context<Self>) {
+        self.content = value;
         self.selected_range = 0..0;
         self.marked_range = None;
         self.selection_reversed = false;

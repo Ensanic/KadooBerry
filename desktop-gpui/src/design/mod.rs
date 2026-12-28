@@ -495,6 +495,15 @@ pub fn activate(
         })
 }
 
+pub fn page_inset(window: &Window) -> Pixels {
+    let width = f32::from(window.viewport_size().width);
+    let sidebar = (width * 0.21).clamp(200., 244.);
+    let available = (width - sidebar).max(0.);
+    let gutter = if width < 880. { 8. } else { 24. };
+    let content = (((available - 24.) * 0.95).min(980.) - gutter).max(0.);
+    px((available - content) / 2.)
+}
+
 pub fn card(palette: Palette) -> Div {
     div()
         .flex()

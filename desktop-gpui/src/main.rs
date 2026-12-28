@@ -12,6 +12,10 @@ mod home;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod resolver;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+mod servers;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod settings;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod shell;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod split;

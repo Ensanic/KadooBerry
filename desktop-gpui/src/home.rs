@@ -440,7 +440,7 @@ impl Home {
         cx.notify();
     }
 
-    fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let fields = std::array::from_fn(|i| {
             cx.new(|cx| {
                 TextInput::new(
