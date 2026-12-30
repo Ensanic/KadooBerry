@@ -85,8 +85,7 @@ impl FreeConfigs {
         cx: &mut Context<Self>,
     ) -> Self {
         let sources = cx.new(|cx| {
-            TextInput::new(l.text("One HTTPS source URL per line"), "".into(), p, cx)
-                .preserve_lines()
+            TextInput::new(l.text("One HTTPS source URL per line"), "".into(), p, cx).multiline()
         });
         let focus = sources.focus_handle(cx);
         let source_blur = cx.on_blur(&focus, window, |view, _, cx| view.save_sources(cx));

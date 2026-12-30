@@ -821,14 +821,16 @@ impl Home {
                     cx,
                 );
                 match i {
-                    0 => field.preserve_lines(),
+                    0 => field.multiline(),
                     2 | 7 => field.secret(),
                     _ => field,
                 }
             })
         });
         let focus = fields[0].focus_handle(cx);
-        let observer = cx.observe(&fields[0], |_, _, cx| cx.notify());
+        let observer = cx.subscribe(&fields[0], |_, _, _: &design::input::TextChanged, cx| {
+            cx.notify();
+        });
         self.modal(
             Dialog::Import(Box::new(ImportForm {
                 fields,

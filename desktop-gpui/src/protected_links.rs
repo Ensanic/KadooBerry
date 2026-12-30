@@ -29,6 +29,12 @@ struct Output {
     protocol: String,
     link: String,
 }
+struct OutputField {
+    name: String,
+    protocol: String,
+    link: Entity<TextInput>,
+    copy: FocusHandle,
+}
 fn items(text: &str, forced: Kind) -> Vec<Item> {
     let source = text.trim();
     if source.is_empty() {
@@ -113,13 +119,13 @@ pub struct ProtectedLinks {
     l: Locale,
     inputs: [Entity<TextInput>; 7],
     focus: [FocusHandle; 12],
-    copy_buttons: Vec<FocusHandle>,
     kind: Kind,
     inspect: bool,
     bundle: bool,
     busy: bool,
-    output: Vec<Output>,
+    output: Vec<OutputField>,
     decoded: Option<Value>,
+    decoded_input: Entity<TextInput>,
     mask_generation: u64,
     counts: (usize, usize),
     error: Option<String>,
@@ -140,13 +146,17 @@ impl ProtectedLinks {
             cx.new(|cx| {
                 let field = TextInput::new(l.text(FIELDS[i]), "".into(), p, cx);
                 match i {
-                    0 => field.preserve_lines(),
+                    0 | 5 => field.multiline(),
                     3 | 4 | 6 => field.secret(),
                     _ => field,
                 }
             })
         });
-        let observer = cx.observe(&inputs[0], |view, _, cx| view.count_items(cx));
+        let observer = cx.subscribe(&inputs[0], |view, _, _: &design::input::TextChanged, cx| {
+            view.count_items(cx)
+        });
+        let decoded_input =
+            cx.new(|cx| TextInput::new("".into(), "".into(), p, cx).read_only_multiline(false));
         let focus = std::array::from_fn(|_| cx.focus_handle());
         inputs[0].focus_handle(cx).focus(window, cx);
         Self {
@@ -155,13 +165,13 @@ impl ProtectedLinks {
             p,
             inputs,
             focus,
-            copy_buttons: Vec::new(),
             kind: Kind::Auto,
             inspect: false,
             bundle: false,
             busy: false,
             output: Vec::new(),
             decoded: None,
+            decoded_input,
             mask_generation: 0,
             counts: (0, 0),
             error: None,
@@ -175,6 +185,14 @@ impl ProtectedLinks {
         for (field, hint) in self.inputs.iter().zip(FIELDS) {
             field.update(cx, |field, cx| {
                 field.appearance(p, l.text(hint));
+                cx.notify();
+            });
+        }
+        for field in
+            std::iter::once(&self.decoded_input).chain(self.output.iter().map(|out| &out.link))
+        {
+            field.update(cx, |field, cx| {
+                field.appearance(p, "".into());
                 cx.notify();
             });
         }
@@ -196,7 +214,7 @@ impl ProtectedLinks {
 
     pub fn mask(&mut self, cx: &mut Context<Self>) {
         self.mask_generation = self.mask_generation.wrapping_add(1);
-        self.decoded = None;
+        self.clear_decoded(cx);
         self.inputs[6].update(cx, TextInput::clear);
         cx.notify();
     }
@@ -206,13 +224,18 @@ impl ProtectedLinks {
         }
         self.inspect = to;
         self.error = None;
-        self.decoded = None;
+        self.clear_decoded(cx);
         self.copied = false;
         for i in [3, 4, 6] {
             self.inputs[i].update(cx, TextInput::clear);
         }
         cx.notify();
     }
+    fn clear_decoded(&mut self, cx: &mut Context<Self>) {
+        self.decoded = None;
+        self.decoded_input.update(cx, TextInput::clear);
+    }
+
     fn create(&mut self, mut entries: Vec<Item>, cx: &mut Context<Self>) {
         if self.busy || entries.is_empty() {
             return;
@@ -282,8 +305,18 @@ impl ProtectedLinks {
                 view.busy = false;
                 match result {
                     Ok(output) => {
-                        view.copy_buttons = (0..output.len()).map(|_| cx.focus_handle()).collect();
-                        view.output = output;
+                        view.output = output
+                            .into_iter()
+                            .map(|out| OutputField {
+                                name: out.name,
+                                protocol: out.protocol,
+                                link: cx.new(|cx| {
+                                    TextInput::new("".into(), out.link.into(), view.p, cx)
+                                        .read_only_multiline(true)
+                                }),
+                                copy: cx.focus_handle(),
+                            })
+                            .collect();
                     }
                     Err(error) => view.error = Some(error),
                 }
@@ -298,7 +331,7 @@ impl ProtectedLinks {
             return;
         }
         self.busy = true;
-        self.decoded = None;
+        self.clear_decoded(cx);
         self.error = None;
         let code = self.inputs[5].read(cx).value().to_owned();
         let password = self.inputs[6].read(cx).value().to_owned();
@@ -315,7 +348,16 @@ impl ProtectedLinks {
                     return;
                 }
                 match result {
-                    Ok(value) => view.decoded = Some(value),
+                    Ok(mut value) => {
+                        let payload = value
+                            .as_object_mut()
+                            .and_then(|object| object.remove("payload"))
+                            .unwrap_or_default();
+                        view.decoded_input.update(cx, |field, cx| {
+                            field.set_value(payload.as_str().unwrap_or_default().into(), cx);
+                        });
+                        view.decoded = Some(value);
+                    }
                     Err(error) => view.error = Some(error),
                 }
                 cx.notify();
@@ -441,29 +483,16 @@ impl Render for ProtectedLinks {
                     |view, _, cx| view.decode(cx),
                 ));
             if let Some(value) = &self.decoded {
-                let payload = value["payload"].as_str().unwrap_or_default().to_owned();
                 let meta = ["kind", "provider", "name"].map(|key| {
                     value[key]
                         .as_str()
                         .filter(|value| !value.is_empty())
                         .unwrap_or("—")
                 });
-                focus.push(self.focus[8].clone());
+                focus.extend([self.decoded_input.focus_handle(cx), self.focus[8].clone()]);
                 body = body
                     .child(meta.join(" · "))
-                    .child(
-                        div()
-                            .id("protected-payload")
-                            .max_h(px(180.))
-                            .overflow_y_scroll()
-                            .bg(rgb(p.bg))
-                            .p(px(8.))
-                            .children(
-                                payload
-                                    .lines()
-                                    .map(|line| div().whitespace_normal().child(line.to_owned())),
-                            ),
-                    )
+                    .child(self.decoded_input.clone())
                     .child(self.action(
                         8,
                         "copy-inspected",
@@ -472,7 +501,12 @@ impl Render for ProtectedLinks {
                         false,
                         false,
                         cx,
-                        move |view, _, cx| view.copy(payload.clone(), cx),
+                        |view, _, cx| {
+                            if view.decoded.is_some() {
+                                let payload = view.decoded_input.read(cx).value().to_owned();
+                                view.copy(payload, cx);
+                            }
+                        },
                     ));
             }
         } else {
@@ -574,7 +608,7 @@ impl Render for ProtectedLinks {
                                 let text = view
                                     .output
                                     .iter()
-                                    .map(|out| out.link.as_str())
+                                    .map(|out| out.link.read(cx).value())
                                     .collect::<Vec<_>>()
                                     .join("\n");
                                 view.copy(text, cx);
@@ -599,7 +633,7 @@ impl Render for ProtectedLinks {
                                             i + 1,
                                             out.name,
                                             out.protocol,
-                                            out.link
+                                            out.link.read(cx).value()
                                         )
                                     })
                                     .collect::<Vec<_>>()
@@ -611,8 +645,8 @@ impl Render for ProtectedLinks {
             }
             for (i, out) in self.output.iter().enumerate() {
                 let target = cx.weak_entity();
-                let focus_handle = &self.copy_buttons[i];
-                focus.push(focus_handle.clone());
+                let focus_handle = &out.copy;
+                focus.extend([focus_handle.clone(), out.link.focus_handle(cx)]);
                 let copy = design::activate(
                     design::button(
                         "copy-protected",
@@ -627,7 +661,8 @@ impl Render for ProtectedLinks {
                     move |_, cx| {
                         let _ = target.update(cx, |view, cx| {
                             if let Some(out) = view.output.get(i) {
-                                view.copy(out.link.clone(), cx);
+                                let link = out.link.read(cx).value().to_owned();
+                                view.copy(link, cx);
                             }
                         });
                     },
@@ -642,7 +677,7 @@ impl Render for ProtectedLinks {
                                     .child(format!("#{} · {} · {}", i + 1, out.name, out.protocol))
                                     .child(copy),
                             )
-                            .child(div().truncate().child(out.link.clone())),
+                            .child(out.link.clone()),
                     ),
                 );
             }

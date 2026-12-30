@@ -909,7 +909,7 @@ impl Servers {
                                         view.p,
                                         cx,
                                     )
-                                    .preserve_lines()
+                                    .multiline()
                                 });
                                 Sheet::Outbound {
                                     id,

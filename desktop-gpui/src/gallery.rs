@@ -60,6 +60,7 @@ struct Gallery {
     tab: usize,
     focus: [FocusHandle; 12],
     input: Entity<TextInput>,
+    multiline: Entity<TextInput>,
 }
 
 impl Gallery {
@@ -84,6 +85,15 @@ impl Gallery {
                     Palette::new(dark),
                     cx,
                 )
+            }),
+            multiline: cx.new(|cx| {
+                TextInput::new(
+                    locale.text("One link per line"),
+                    "socks5://192.0.2.1:1080#First\n\nسِرور آزمایشی ۱۲۳ · 192.0.2.2".into(),
+                    Palette::new(dark),
+                    cx,
+                )
+                .multiline()
             }),
         }
     }
@@ -119,6 +129,13 @@ impl Gallery {
     fn update_input(&mut self, cx: &mut Context<Self>) {
         self.input.update(cx, |field, cx| {
             field.appearance(Palette::new(self.dark), self.locale.text("Search servers"));
+            cx.notify();
+        });
+        self.multiline.update(cx, |field, cx| {
+            field.appearance(
+                Palette::new(self.dark),
+                self.locale.text("One link per line"),
+            );
             cx.notify();
         });
     }
@@ -239,6 +256,7 @@ impl Render for Gallery {
             .child(l.title("Servers", 15.))
             .child(tabs)
             .child(self.input.clone())
+            .child(self.multiline.clone())
             .child(actions)
             .child(
                 l.row()
