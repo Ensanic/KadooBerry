@@ -200,6 +200,15 @@ Home forwards its pending Connect and Resume intents to the flat route view. Whe
 
 The locked Linux build and all 27 tests passed. The Windows MSVC test targets compiled from Linux. The synthetic X11 gallery captured different active stroke frames and identical inactive frames. Unit coverage verifies the curve endpoint and cache reuse. Live country fixtures are still required for captures of a connection changing state through a real route.
 
+### Current Phase 6 validation and remaining gates
+
+- The locked default Linux GPUI build passed. The current shared backend passed all 68 locked tests in serial on Linux with the verified Xray fixture. The standalone Tauri Cargo metadata still exposes its host target. The latest changes are confined to the native desktop crate and this migration log.
+- Windows execution requires a Windows desktop to exercise Explorer tray recovery, native choosers, global shortcuts, IME and mixed-DPI behavior. The Windows test-target check covers compilation.
+- Native Wayland stacking, placement, tray activation and portal dialogs depend on the compositor and desktop session. The earlier nested Weston verification covers window presentation and close.
+- Authenticated preview installation and rollback need a provisioned draft catalog, signed native packages, and isolated install targets. The preview verifier and staging path have fixture coverage.
+- Text parity still needs bidirectional Left/Right caret movement, IME composition and undo/redo. The matching original textarea capture requires a runnable Tauri reference. The X11 evidence covers mixed text rendering, selection, exact clipboard bytes and read-only outputs.
+- Representative GPU and DPI measurements need physical systems. The software-rendered checks verify rendering and interaction outcomes.
+
 ### Preview update verification
 
 The explicit Settings check uses the fixed repository draft API only when the preview distribution supplies a read-authorized `KADOOBERRY_GPUI_RELEASE_TOKEN` to the process. The credential stays in the API request to GitHub. Asset redirects must match the existing HTTPS allowlist, and the download request carries no credential. The shared updater's bounded, streamed SHA-256 verification is reused before atomic staging. Preview tag names do not match the existing `v*` publication trigger. No preview package was published or downloaded during this checkpoint.
