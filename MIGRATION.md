@@ -184,6 +184,10 @@ The flat map uses the reference 6 px dash, 5 px gap and 1,350 ms reconnect cycle
 
 The locked Linux build and all 25 GPUI tests passed. The Windows MSVC test targets compiled from Linux. In an X11 software-rendered gallery, a synthetic Iran-to-Germany route animated while focused, stopped when the window lost focus and stayed static with the gallery's Ultra Low Usage fixture. The zoom control reached its new scale, and the projection control switched to a stationary globe. Unit tests cover intermediate-camera interpolation, reversal, and dash phase reuse. Captured software-rendered frames confirmed the zoom endpoints. They did not establish frame pacing or low-end hardware performance.
 
+### Embedded flag checkpoint
+
+The original PNG flags now decode through the existing `png` dependency on GPUI's asset worker and use GPUI's image cache. The decoder is scoped to bundled flags. SVG continues through GPUI's vector renderer. Home map captions use the reference 22 × 22 px flag boxes. The Linux gallery captured the original Germany PNG and Iran SVG together. A regression test verifies alpha and color channels in the original palette-based Germany flag. The locked Linux build and all 26 tests passed, and the Windows MSVC test targets compiled from Linux.
+
 ### Preview update verification
 
 The explicit Settings check uses the fixed repository draft API only when the preview distribution supplies a read-authorized `KADOOBERRY_GPUI_RELEASE_TOKEN` to the process. The credential stays in the API request to GitHub. Asset redirects must match the existing HTTPS allowlist, and the download request carries no credential. The shared updater's bounded, streamed SHA-256 verification is reused before atomic staging. Preview tag names do not match the existing `v*` publication trigger. No preview package was published or downloaded during this checkpoint.

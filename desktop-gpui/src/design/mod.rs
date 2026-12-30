@@ -1,4 +1,5 @@
 //! Native equivalents of the original desktop controls and visual tokens.
+mod flag_png;
 mod icon_paths;
 pub mod input;
 
@@ -265,11 +266,15 @@ pub struct DesktopAssets;
 include!(concat!(env!("OUT_DIR"), "/flags.rs"));
 
 pub fn flag(code: &str) -> Img {
-    let extension = if code == "IR" { "svg" } else { "png" };
-    img(format!("flags/{code}.{extension}"))
-        .w(px(24.))
-        .h(px(17.))
-        .flex_none()
+    let flag = if code == "IR" {
+        img("flags/IR.svg")
+    } else {
+        let path = SharedString::from(format!("flags/{code}.png"));
+        img(move |window: &mut Window, cx: &mut App| {
+            window.use_asset::<gpui::AssetLogger<flag_png::FlagPng>>(&path, cx)
+        })
+    };
+    flag.w(px(24.)).h(px(17.)).flex_none()
 }
 
 impl AssetSource for DesktopAssets {

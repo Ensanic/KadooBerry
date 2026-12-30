@@ -394,7 +394,7 @@ impl RouteMap {
             .gap(px(4.))
             .min_w_0()
             .text_size(gpui::rems((12.) / 16.))
-            .children(code.map(design::flag))
+            .children(code.map(|code| design::flag(code).size(px(22.))))
             .child(div().truncate().child(code.map_or_else(
                 || l.text(fallback),
                 |code| l.text(crate::servers::country_name(code).unwrap_or(code)),
