@@ -139,6 +139,7 @@ pub struct MapRoute {
     pub active: bool,
     pub paused: bool,
     pub failed: bool,
+    pub connecting: bool,
     pub reconnecting: bool,
     pub motion: bool,
 }
@@ -284,6 +285,7 @@ struct Geometry {
     animated_arc: Option<[Point<Pixels>; 3]>,
     animated_exit: Option<Point<Pixels>>,
     reconnect_arc: Option<ReconnectArc>,
+    connecting_arc: Option<ConnectingArc>,
 }
 
 impl RouteMap {
@@ -444,13 +446,17 @@ impl Render for RouteMap {
             && can_animate
             && route.active
             && !route.paused
-            && (!route.failed || route.reconnecting)
+            && (!route.failed || route.reconnecting || route.connecting)
             && coordinates.iter().all(Option::is_some);
         let camera = self.camera.clone();
         let flat_target = (!globe).then(|| FlatCamera::target(detail, route.active, coordinates));
         let transition = camera.borrow_mut().retarget(flat_target, can_animate);
         let displayed = camera.clone();
-        let period = Duration::from_millis(if route.reconnecting { 1350 } else { 3000 });
+        let period = Duration::from_millis(if route.reconnecting || route.connecting {
+            1350
+        } else {
+            3000
+        });
         let progress = Rc::new(Cell::new(None));
         let paint_progress = progress.clone();
         let paint = canvas(
@@ -491,11 +497,24 @@ impl Render for RouteMap {
                     for (path, color) in &geometry.paths {
                         window.paint_path(path.clone(), *color);
                     }
-                    let motion = paint_progress.get();
+                    let motion = paint_progress.get().map(|progress| {
+                        if route.connecting {
+                            ConnectingArc::step(progress) as f32 / CONNECTING_STEPS as f32
+                        } else {
+                            progress
+                        }
+                    });
                     if let Some(path) = geometry
                         .reconnect_arc
                         .as_ref()
                         .and_then(|arc| arc.path(motion.unwrap_or(0.)))
+                    {
+                        window.paint_path(path.clone(), rgb(ink));
+                    }
+                    if let Some(path) = geometry
+                        .connecting_arc
+                        .as_ref()
+                        .and_then(|arc| arc.path(motion.unwrap_or(1.)))
                     {
                         window.paint_path(path.clone(), rgb(ink));
                     }
@@ -509,9 +528,8 @@ impl Render for RouteMap {
                                 Hsla::from(rgb(ink)).opacity(0.45 * (1. - t)),
                             );
                         }
-                        if let Some([start, control, end]) = geometry.animated_arc {
-                            let a = 1. - t;
-                            let position = start * (a * a) + control * (2. * a * t) + end * (t * t);
+                        if let Some(arc) = geometry.animated_arc {
+                            let position = arc_prefix(arc, t)[2];
                             paint_disk(window, position, px(3.), rgb(p.text).into());
                         }
                     }
@@ -930,6 +948,11 @@ impl Geometry {
             }
             if flat && key.route.reconnecting {
                 self.reconnect_arc = Some(ReconnectArc::new(arc));
+            } else if flat && key.route.connecting {
+                self.connecting_arc = Some(ConnectingArc {
+                    points: arc,
+                    paths: Box::new(std::array::from_fn(|_| OnceCell::new())),
+                });
             } else {
                 self.path(route_stroke(arc), rgb(key.ink));
             }
@@ -942,6 +965,42 @@ impl Geometry {
             }
         }
     }
+}
+
+const CONNECTING_STEPS: usize = 32;
+
+struct ConnectingArc {
+    points: [Point<Pixels>; 3],
+    paths: Box<[OnceCell<Option<Path>>; CONNECTING_STEPS + 1]>,
+}
+
+impl ConnectingArc {
+    fn step(progress: f32) -> usize {
+        (progress * CONNECTING_STEPS as f32).round() as usize
+    }
+
+    fn path(&self, progress: f32) -> Option<&Path> {
+        let step = Self::step(progress);
+        if step == 0 {
+            return None;
+        }
+        self.paths[step]
+            .get_or_init(|| {
+                route_stroke(arc_prefix(
+                    self.points,
+                    step as f32 / CONNECTING_STEPS as f32,
+                ))
+                .build()
+                .ok()
+            })
+            .as_ref()
+    }
+}
+
+fn arc_prefix([start, control, end]: [Point<Pixels>; 3], t: f32) -> [Point<Pixels>; 3] {
+    let left = start + (control - start) * t;
+    let right = control + (end - control) * t;
+    [start, left, left + (right - left) * t]
 }
 
 fn route_stroke([start, control, end]: [Point<Pixels>; 3]) -> PathBuilder {
@@ -1059,7 +1118,7 @@ fn circle(path: &mut PathBuilder, center: Point<Pixels>, radius: Pixels) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Atlas, CameraMotion, FlatCamera, ReconnectArc, unit};
+    use super::{Atlas, CameraMotion, ConnectingArc, FlatCamera, ReconnectArc, arc_prefix, unit};
     use gpui::{point, px};
 
     #[test]
@@ -1103,6 +1162,25 @@ mod tests {
         assert!(!std::ptr::eq(initial, moving));
         assert!(std::ptr::eq(initial, arc.path(1.).unwrap()));
         assert!(std::ptr::eq(moving, arc.path(0.1).unwrap()));
+    }
+
+    #[test]
+    fn connecting_stroke_ends_at_the_moving_dot_and_caches_its_frames() {
+        let points = [
+            point(px(0.), px(0.)),
+            point(px(20.), px(-16.)),
+            point(px(40.), px(0.)),
+        ];
+        assert_eq!(arc_prefix(points, 0.5)[2], point(px(20.), px(-8.)));
+        assert_eq!(arc_prefix(points, 1.), points);
+        let arc = ConnectingArc {
+            points,
+            paths: Box::new(std::array::from_fn(|_| std::cell::OnceCell::new())),
+        };
+        assert!(arc.path(0.).is_none());
+        let half = arc.path(0.5).unwrap();
+        assert!(std::ptr::eq(half, arc.path(0.5).unwrap()));
+        assert!(!std::ptr::eq(half, arc.path(1.).unwrap()));
     }
 
     #[test]

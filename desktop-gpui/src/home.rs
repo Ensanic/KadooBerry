@@ -266,6 +266,7 @@ pub struct Home {
     active: bool,
     private: bool,
     busy: Option<&'static str>,
+    connecting: bool,
     refreshing: bool,
     mutations: u64,
     refresh_pending: bool,
@@ -322,6 +323,7 @@ impl Home {
             profile_subscription: None,
             active: false,
             busy: None,
+            connecting: false,
             refreshing: false,
             mutations: 0,
             refresh_pending: false,
@@ -516,7 +518,10 @@ impl Home {
                 self.update_map(cx);
                 self.schedule(cx);
             }
-            Err(error) => self.error = Some(error),
+            Err(error) => {
+                self.error = Some(error);
+                self.update_map(cx);
+            }
         }
         cx.notify();
     }
@@ -540,6 +545,10 @@ impl Home {
         self.mutations = self.mutations.wrapping_add(1);
         self.busy = Some(label);
         self.error = None;
+        self.connecting = matches!(&request, Request::Connect | Request::Resume);
+        if self.connecting {
+            self.update_map(cx);
+        }
         let client = self.client.clone();
         cx.spawn(async move |view, cx| {
             let result = client
@@ -547,6 +556,7 @@ impl Home {
                 .await;
             let _ = view.update(cx, |view, cx| {
                 view.busy = None;
+                view.connecting = false;
                 view.apply(result, close_dialog, cx);
                 view.refresh_if_needed(cx);
             });
@@ -690,11 +700,11 @@ impl Home {
             .as_ref()
             .and_then(|server| server["name"].as_str())
             .and_then(crate::servers::country_code);
-        let active = matches!(
+        let live = matches!(
             phase,
             Phase::Connected | Phase::Paused | Phase::Reconnecting
         );
-        let to = if active {
+        let to = if live && !self.connecting {
             self.address
                 .as_ref()
                 .and_then(|value| value["country"].as_str())
@@ -705,10 +715,12 @@ impl Home {
         let route = MapRoute {
             from: self.origin.clone(),
             to: to.map(str::to_owned),
-            active,
-            paused: phase == Phase::Paused,
-            failed: phase == Phase::Failed || profile.status["blocked"] == true,
-            reconnecting: phase == Phase::Reconnecting,
+            active: live || self.connecting,
+            paused: phase == Phase::Paused && !self.connecting,
+            failed: (phase == Phase::Failed && !self.connecting)
+                || profile.status["blocked"] == true,
+            connecting: self.connecting,
+            reconnecting: phase == Phase::Reconnecting && !self.connecting,
             motion: !profile.preferences.ultra_low_usage,
         };
         map.update(cx, |view, cx| view.update_route(route, cx));

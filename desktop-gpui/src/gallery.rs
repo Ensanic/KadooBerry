@@ -78,13 +78,15 @@ impl Gallery {
             .then(|| {
                 cx.new(|cx| {
                     let mut map = RouteMap::new(locale, Palette::new(dark), false, window, cx);
+                    let connecting = std::env::args().any(|arg| arg == "--connecting-route");
                     map.update_route(
                         MapRoute {
                             from: Some("IR".into()),
                             to: Some("DE".into()),
                             active: true,
-                            failed: true,
-                            reconnecting: true,
+                            failed: !connecting,
+                            connecting,
+                            reconnecting: !connecting,
                             motion: !std::env::args().any(|arg| arg == "--static-route"),
                             ..MapRoute::default()
                         },
