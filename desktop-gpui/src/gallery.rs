@@ -3,6 +3,7 @@ use gpui::{prelude::*, *};
 use std::{cell::Cell, process::ExitCode, rc::Rc};
 
 use crate::design::{self, Button, Locale, Palette, input::TextInput};
+use crate::route_map::{MapRoute, RouteMap};
 
 pub fn run() -> ExitCode {
     let failed = Rc::new(Cell::new(false));
@@ -34,7 +35,7 @@ pub fn run() -> ExitCode {
                     }),
                     ..Default::default()
                 },
-                |_, cx| cx.new(Gallery::new),
+                |window, cx| cx.new(|cx| Gallery::new(window, cx)),
             );
             cx.spawn(async move |cx: &mut AsyncApp| {
                 if let Err(error) = opening.await {
@@ -61,16 +62,37 @@ struct Gallery {
     focus: [FocusHandle; 12],
     input: Entity<TextInput>,
     multiline: Entity<TextInput>,
+    route: Option<Entity<RouteMap>>,
 }
 
 impl Gallery {
-    fn new(cx: &mut Context<Self>) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let dark = std::env::args().any(|arg| arg == "--dark");
         let locale = if std::env::args().any(|arg| arg == "--fa") {
             Locale::Persian
         } else {
             Locale::English
         };
+        let route = std::env::args()
+            .any(|arg| arg == "--route-preview")
+            .then(|| {
+                cx.new(|cx| {
+                    let mut map = RouteMap::new(locale, Palette::new(dark), false, window, cx);
+                    map.update_route(
+                        MapRoute {
+                            from: Some("IR".into()),
+                            to: Some("DE".into()),
+                            active: true,
+                            failed: true,
+                            reconnecting: true,
+                            motion: !std::env::args().any(|arg| arg == "--static-route"),
+                            ..MapRoute::default()
+                        },
+                        cx,
+                    );
+                    map
+                })
+            });
         Self {
             locale,
             dark,
@@ -95,6 +117,7 @@ impl Gallery {
                 )
                 .multiline()
             }),
+            route,
         }
     }
 
@@ -138,6 +161,11 @@ impl Gallery {
             );
             cx.notify();
         });
+        if let Some(route) = &self.route {
+            route.update(cx, |route, cx| {
+                route.appearance(Palette::new(self.dark), self.locale, cx);
+            });
+        }
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -295,6 +323,11 @@ impl Render for Gallery {
                                 .child(design::brand(l, p))
                                 .child(settings),
                         )
+                        .children(self.route.as_ref().map(|route| {
+                            design::card(p)
+                                .child(l.title("Route map", 15.))
+                                .child(route.clone())
+                        }))
                         .child(card),
                 ),
             );

@@ -1,6 +1,6 @@
 //! Native flat route map and interactive globe using the existing offline atlas.
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::HashMap,
     rc::Rc,
     sync::{Arc, OnceLock},
@@ -143,9 +143,106 @@ pub struct MapRoute {
     pub motion: bool,
 }
 
+impl MapRoute {
+    fn coordinates(&self, atlas: &Atlas) -> [Option<Coordinate>; 2] {
+        [&self.from, &self.to].map(|code| {
+            code.as_ref()
+                .and_then(|code| atlas.markers.get(code))
+                .copied()
+        })
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum View {
     Flat { detail: bool },
+    Globe { yaw: f32, tilt: f32 },
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct FlatCamera {
+    center: Coordinate,
+    zoom: f32,
+}
+
+impl FlatCamera {
+    fn target(detail: bool, active: bool, [start, exit]: [Option<Coordinate>; 2]) -> Self {
+        if let (true, Some(a), Some(b)) = (detail, start, exit) {
+            let zoom = 3.6_f32
+                .min(260. / (a[0] - b[0]).abs().max(1.))
+                .min(85. / (a[1] - b[1]).abs().max(1.));
+            if zoom > 1. {
+                return Self {
+                    center: [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5],
+                    zoom,
+                };
+            }
+        }
+        Self {
+            center: [0., 14.],
+            zoom: if active { 1. } else { 0.96 },
+        }
+    }
+
+    fn interpolate(self, to: Self, progress: f32) -> Self {
+        let blend = |start, end| start + (end - start) * progress;
+        Self {
+            center: [
+                blend(self.center[0], to.center[0]),
+                blend(self.center[1], to.center[1]),
+            ],
+            zoom: blend(self.zoom, to.zoom),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CameraTransition {
+    id: u64,
+    from: FlatCamera,
+    to: FlatCamera,
+}
+
+#[derive(Default)]
+struct CameraMotion {
+    displayed: Option<FlatCamera>,
+    transition: Option<CameraTransition>,
+    generation: u64,
+}
+
+impl CameraMotion {
+    fn retarget(&mut self, target: Option<FlatCamera>, animate: bool) -> Option<CameraTransition> {
+        let (Some(from), Some(to), true) = (self.displayed, target, animate) else {
+            self.displayed = target;
+            self.transition = None;
+            return None;
+        };
+        if from == to {
+            self.transition = None;
+        } else if self.transition.is_none_or(|transition| transition.to != to) {
+            self.generation = self.generation.wrapping_add(1);
+            self.transition = Some(CameraTransition {
+                id: self.generation,
+                from,
+                to,
+            });
+        }
+        self.transition
+    }
+
+    fn advance(&mut self, transition: CameraTransition, progress: f32) {
+        if progress >= 1. {
+            self.displayed = Some(transition.to);
+            self.transition = None;
+        } else {
+            self.displayed = Some(transition.from.interpolate(transition.to, progress));
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Projection {
+    Flat(FlatCamera),
     Globe { yaw: f32, tilt: f32 },
 }
 
@@ -162,6 +259,7 @@ pub struct RouteMap {
     canvas_focus: FocusHandle,
     drag: Option<(Point<Pixels>, f32, f32)>,
     hovered_country: Option<usize>,
+    camera: Rc<RefCell<CameraMotion>>,
     cache: Rc<RefCell<Option<(PaintKey, Geometry)>>>,
     _loading: Task<()>,
     _activation: Subscription,
@@ -170,7 +268,7 @@ pub struct RouteMap {
 #[derive(PartialEq)]
 struct PaintKey {
     area: Bounds<Pixels>,
-    space: View,
+    space: Projection,
     route: MapRoute,
     ink: u32,
     surface: u32,
@@ -184,6 +282,7 @@ struct Geometry {
     flat: Option<(Point<Pixels>, Coordinate, f32)>,
     animated_arc: Option<[Point<Pixels>; 3]>,
     animated_exit: Option<Point<Pixels>>,
+    reconnect_arc: Option<ReconnectArc>,
 }
 
 impl RouteMap {
@@ -224,6 +323,7 @@ impl RouteMap {
             canvas_focus: cx.focus_handle(),
             drag: None,
             hovered_country: None,
+            camera: Rc::default(),
             cache: Rc::new(RefCell::new(None)),
             _loading: loading,
             _activation: cx.observe_window_activation(window, |_, _, cx| cx.notify()),
@@ -249,16 +349,10 @@ impl RouteMap {
     }
 
     fn centered_globe(&self, route: &MapRoute) -> View {
-        let start = self
+        let [start, end] = self
             .atlas
             .as_ref()
-            .and_then(|atlas| route.from.as_ref().and_then(|code| atlas.markers.get(code)))
-            .copied();
-        let end = self
-            .atlas
-            .as_ref()
-            .and_then(|atlas| route.to.as_ref().and_then(|code| atlas.markers.get(code)))
-            .copied();
+            .map_or([None; 2], |atlas| route.coordinates(atlas));
         let [lon, lat] = start.or(end).unwrap_or([15., 24.]);
         let [other_lon, other_lat] = end.unwrap_or([lon, lat]);
         let delta = (other_lon - lon + 180.).rem_euclid(360.) - 180.;
@@ -324,13 +418,20 @@ impl Render for RouteMap {
         let map = self.view;
         let route = self.route.clone();
         let cache = self.cache.clone();
-        let animate = route.motion
+        let coordinates = atlas
+            .as_deref()
+            .map_or([None; 2], |atlas| route.coordinates(atlas));
+        let can_animate = route.motion && window.is_window_active() && !cx.reduce_motion();
+        let animate = !globe
+            && can_animate
             && route.active
             && !route.paused
-            && !route.failed
-            && route.to.is_some()
-            && window.is_window_active()
-            && !cx.reduce_motion();
+            && (!route.failed || route.reconnecting)
+            && coordinates.iter().all(Option::is_some);
+        let camera = self.camera.clone();
+        let flat_target = (!globe).then(|| FlatCamera::target(detail, route.active, coordinates));
+        let transition = camera.borrow_mut().retarget(flat_target, can_animate);
+        let displayed = camera.clone();
         let period = Duration::from_millis(if route.reconnecting { 1350 } else { 3000 });
         let progress = Rc::new(Cell::new(None));
         let paint_progress = progress.clone();
@@ -349,7 +450,15 @@ impl Render for RouteMap {
                 };
                 let key = PaintKey {
                     area: bounds,
-                    space: map,
+                    space: match map {
+                        View::Flat { .. } => {
+                            let Some(camera) = displayed.borrow().displayed else {
+                                return;
+                            };
+                            Projection::Flat(camera)
+                        }
+                        View::Globe { yaw, tilt } => Projection::Globe { yaw, tilt },
+                    },
                     route: route.clone(),
                     ink,
                     surface: p.surface,
@@ -364,7 +473,15 @@ impl Render for RouteMap {
                     for (path, color) in &geometry.paths {
                         window.paint_path(path.clone(), *color);
                     }
-                    if let Some(t) = paint_progress.get() {
+                    let motion = paint_progress.get();
+                    if let Some(path) = geometry
+                        .reconnect_arc
+                        .as_ref()
+                        .and_then(|arc| arc.path(motion.unwrap_or(0.)))
+                    {
+                        window.paint_path(path.clone(), rgb(ink));
+                    }
+                    if let Some(t) = motion {
                         if let Some(exit) = geometry.animated_exit {
                             let radius = px(6. + t * 15.);
                             paint_disk(
@@ -412,6 +529,22 @@ impl Render for RouteMap {
                 .into_any_element()
         } else {
             paint.into_any_element()
+        };
+        let paint = if let Some(transition) = transition {
+            paint
+                .with_animation(
+                    ("route-camera", transition.id),
+                    Animation::new(Duration::from_millis(650))
+                        .with_steps(15)
+                        .with_easing(|progress| 1. - (1. - progress).powi(3)),
+                    move |canvas, progress| {
+                        camera.borrow_mut().advance(transition, progress);
+                        canvas
+                    },
+                )
+                .into_any_element()
+        } else {
+            paint
         };
         let target = cx.weak_entity();
         let button = design::activate(
@@ -553,6 +686,7 @@ impl Render for RouteMap {
             .child(
                 div()
                     .absolute()
+                    .occlude()
                     .top(px(6.))
                     .when(l.rtl(), |el| el.left(px(4.)))
                     .when(!l.rtl(), |el| el.right(px(4.)))
@@ -578,21 +712,10 @@ impl Geometry {
     }
 
     fn build(atlas: &Atlas, key: &PaintKey) -> Self {
-        let start = key
-            .route
-            .from
-            .as_ref()
-            .and_then(|code| atlas.markers.get(code))
-            .copied();
-        let exit = key
-            .route
-            .to
-            .as_ref()
-            .and_then(|code| atlas.markers.get(code))
-            .copied();
+        let [start, exit] = key.route.coordinates(atlas);
         match key.space {
-            View::Flat { detail } => Self::flat(atlas, key, start, exit, detail),
-            View::Globe { yaw, tilt } => Self::globe(atlas, key, start, exit, yaw, tilt),
+            Projection::Flat(camera) => Self::flat(atlas, key, start, exit, camera),
+            Projection::Globe { yaw, tilt } => Self::globe(atlas, key, start, exit, yaw, tilt),
         }
     }
 
@@ -601,32 +724,26 @@ impl Geometry {
         key: &PaintKey,
         start: Option<Coordinate>,
         exit: Option<Coordinate>,
-        detail: bool,
+        camera: FlatCamera,
     ) -> Self {
         let mut geometry = Self::default();
         let [width, height] = [
             f32::from(key.area.size.width),
             f32::from(key.area.size.height),
         ];
-        let mut center = [0., 14.];
-        let mut zoom = if key.route.active { 1. } else { 0.96 };
-        if let (true, Some(a), Some(b)) = (detail, start, exit) {
-            let scale = 3.6_f32
-                .min(260. / (a[0] - b[0]).abs().max(1.))
-                .min(85. / (a[1] - b[1]).abs().max(1.));
-            if scale > 1. {
-                zoom = scale;
-                center = [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.];
-            }
-        }
+        let FlatCamera { center, zoom } = camera;
         let scale = (width / 366.).min(height / 150.) * zoom;
-        if scale > 0. {
-            geometry.flat = Some((
-                key.area.origin + point(px(width / 2.), px(height / 2.)),
-                center,
-                scale,
-            ));
+        if scale <= 0. {
+            return geometry;
         }
+        geometry.flat = Some((
+            key.area.origin + point(px(width / 2.), px(height / 2.)),
+            center,
+            scale,
+        ));
+        let [longitude, latitude] = center;
+        let lon_span = (width / 2. + 1.) / scale;
+        let lat_span = (height / 2. + 1.) / scale;
         let project = |[lon, lat]: Coordinate| {
             key.area.origin
                 + point(
@@ -637,7 +754,8 @@ impl Geometry {
         let mut land: [PathBuilder; 6] = std::array::from_fn(|_| PathBuilder::fill());
         let mut outlines = PathBuilder::stroke(px(0.8));
         let mut alternating = 0;
-        for (code, rings) in &atlas.borders {
+        for ((code, rings), &[west, south, east, north]) in atlas.borders.iter().zip(&atlas.bounds)
+        {
             let index = if key.route.from.as_ref() == Some(code) {
                 4
             } else if key.route.to.as_ref() == Some(code) {
@@ -647,6 +765,13 @@ impl Geometry {
                 alternating += 1;
                 i
             };
+            if east < longitude - lon_span
+                || west > longitude + lon_span
+                || north < latitude - lat_span
+                || south > latitude + lat_span
+            {
+                continue;
+            }
             for ring in rings {
                 if let Some((first, rest)) = ring.split_first() {
                     let first = project(*first);
@@ -774,17 +899,24 @@ impl Geometry {
     ) {
         if let (true, Some(a), Some(b)) = (key.route.active, start, exit) {
             let delta = b - a;
-            let distance = f32::from(delta.x).hypot(f32::from(delta.y));
-            let lift = (distance * 0.52).max(17.).min(max_lift);
-            let mut path = PathBuilder::stroke(px(2.));
-            if key.route.reconnecting {
-                path = path.dash_array(&[px(6.), px(5.)]);
-            }
-            path.move_to(a);
+            let flat = matches!(key.space, Projection::Flat(_));
+            let lift = if flat {
+                (f32::from(delta.x).hypot(f32::from(delta.y)) * 0.52)
+                    .max(17.)
+                    .min(max_lift)
+            } else {
+                max_lift
+            };
             let control = a + delta * 0.5 - point(px(0.), px(lift));
-            path.curve_to(b, control);
-            self.animated_arc = Some([a, control, b]);
-            self.path(path, rgb(key.ink));
+            let arc = [a, control, b];
+            if flat {
+                self.animated_arc = Some(arc);
+            }
+            if flat && key.route.reconnecting {
+                self.reconnect_arc = Some(ReconnectArc::new(arc));
+            } else {
+                self.path(route_stroke(arc), rgb(key.ink));
+            }
         }
         self.animated_exit = exit;
         for (pos, color) in [(start, key.good), (exit, key.ink)] {
@@ -793,6 +925,67 @@ impl Geometry {
                 self.pins.push((pos, px(3.4), rgb(color).into()));
             }
         }
+    }
+}
+
+fn route_stroke([start, control, end]: [Point<Pixels>; 3]) -> PathBuilder {
+    let mut stroke = PathBuilder::stroke(px(2.));
+    stroke.move_to(start);
+    stroke.curve_to(end, control);
+    stroke
+}
+
+const ROUTE_DASH: usize = 6;
+const ROUTE_GAP: usize = 5;
+const DASH_CYCLE: usize = ROUTE_DASH + ROUTE_GAP;
+
+struct ReconnectArc {
+    points: [Point<Pixels>; 3],
+    phases: [OnceCell<Option<Path>>; DASH_CYCLE],
+}
+
+impl ReconnectArc {
+    fn new(points: [Point<Pixels>; 3]) -> Self {
+        Self {
+            points,
+            phases: std::array::from_fn(|_| OnceCell::new()),
+        }
+    }
+
+    fn path(&self, progress: f32) -> Option<&Path> {
+        // The reference shifts forward by 33 px per loop, three times the dash period.
+        let phase = (progress * (3 * DASH_CYCLE) as f32) as usize % DASH_CYCLE;
+        self.phases[phase]
+            .get_or_init(|| {
+                let stroke = route_stroke(self.points);
+                if phase == 0 {
+                    return stroke
+                        .dash_array(&[px(ROUTE_DASH as f32), px(ROUTE_GAP as f32)])
+                        .build()
+                        .ok();
+                }
+                let [start, control, end] = self.points;
+                let upper_length =
+                    ((control - start).magnitude() + (end - control).magnitude()) as f32;
+                stroke
+                    .dash_array(&Self::shifted_pattern(phase, upper_length))
+                    .build()
+                    .ok()
+            })
+            .as_ref()
+    }
+
+    fn shifted_pattern(phase: usize, upper_length: f32) -> Vec<Pixels> {
+        // GPUI has no dash-offset API. Start with the visible tail of the preceding
+        // dash and supply enough complete periods that the prefix never repeats.
+        let periods = (upper_length / DASH_CYCLE as f32).ceil() as usize + 1;
+        let mut pattern = Vec::with_capacity((periods + 1) * 2);
+        pattern.push(px(phase.saturating_sub(ROUTE_GAP) as f32));
+        pattern.push(px(phase.min(ROUTE_GAP) as f32));
+        for _ in 0..periods {
+            pattern.extend([px(ROUTE_DASH as f32), px(ROUTE_GAP as f32)]);
+        }
+        pattern
     }
 }
 
@@ -850,7 +1043,52 @@ fn circle(path: &mut PathBuilder, center: Point<Pixels>, radius: Pixels) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Atlas, unit};
+    use super::{Atlas, CameraMotion, FlatCamera, ReconnectArc, unit};
+    use gpui::{point, px};
+
+    #[test]
+    fn flat_zoom_retargets_from_the_displayed_camera_and_respects_static_mode() {
+        let coordinates = [Some([2., 49.]), Some([12., 45.])];
+        let home = FlatCamera::target(false, true, coordinates);
+        let zoom = FlatCamera::target(true, true, coordinates);
+        let mut camera = CameraMotion::default();
+        assert!(camera.retarget(Some(home), true).is_none());
+        assert_eq!(zoom.center, [7., 47.]);
+        assert_eq!(zoom.zoom, 3.6);
+
+        let zooming = camera.retarget(Some(zoom), true).unwrap();
+        camera.advance(zooming, 0.75);
+        let displayed = camera.displayed.unwrap();
+        assert!(displayed.zoom > home.zoom && displayed.zoom < zoom.zoom);
+        assert_eq!(camera.retarget(Some(zoom), true).unwrap().id, zooming.id);
+
+        let reversing = camera.retarget(Some(home), true).unwrap();
+        assert_ne!(reversing.id, zooming.id);
+        assert!(reversing.from == displayed);
+        assert!(camera.retarget(Some(home), false).is_none());
+        assert!(camera.displayed == Some(home));
+    }
+
+    #[test]
+    fn reconnect_dashes_advance_and_cache_the_reference_pattern() {
+        let early = ReconnectArc::shifted_pattern(3, 30.);
+        let late = ReconnectArc::shifted_pattern(8, 30.);
+        assert_eq!(early[..4], [px(0.), px(3.), px(6.), px(5.)]);
+        assert_eq!(late[..4], [px(3.), px(5.), px(6.), px(5.)]);
+        assert!(early.iter().copied().sum::<gpui::Pixels>() > px(30.));
+
+        let arc = ReconnectArc::new([
+            point(px(0.), px(25.)),
+            point(px(40.), px(0.)),
+            point(px(90.), px(25.)),
+        ]);
+        let initial = arc.path(0.).unwrap();
+        let moving = arc.path(0.1).unwrap();
+        assert!(!std::ptr::eq(initial, moving));
+        assert!(std::ptr::eq(initial, arc.path(1.).unwrap()));
+        assert!(std::ptr::eq(moving, arc.path(0.1).unwrap()));
+    }
+
     #[test]
     fn flat_hit_testing_resolves_land_but_not_ocean() {
         let atlas = super::bundled_atlas().unwrap();
