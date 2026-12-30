@@ -67,6 +67,27 @@ struct Sample {
     up_bps: u64,
 }
 
+impl Sample {
+    fn tooltip(self) -> SharedString {
+        let time = i64::try_from(self.ts_ms)
+            .ok()
+            .and_then(|time| jiff::Timestamp::from_millisecond(time).ok())
+            .map(|stamp| {
+                stamp
+                    .to_zoned_datetime(jiff::tz::TimeZone::system())
+                    .strftime("%H:%M:%S")
+                    .to_string()
+            })
+            .unwrap_or_else(|| "—".into());
+        format!(
+            "{time} · ↓ {} · ↑ {}",
+            speed(self.down_bps),
+            speed(self.up_bps)
+        )
+        .into()
+    }
+}
+
 impl Traffic {
     fn span(&self, range: u64) -> u64 {
         if range != 0 {
@@ -263,6 +284,7 @@ pub struct Home {
     traffic: Arc<Traffic>,
     chart_bounds: Rc<Cell<Bounds<Pixels>>>,
     chart_sample: Option<Sample>,
+    chart_tooltip: design::PointerTooltip,
     _clock: Option<Task<()>>,
     _traffic: Option<Task<()>>,
     _activation: Subscription,
@@ -318,6 +340,7 @@ impl Home {
             traffic: Arc::new(Traffic::default()),
             chart_bounds: Rc::new(Cell::new(Bounds::default())),
             chart_sample: None,
+            chart_tooltip: design::PointerTooltip::default(),
             _clock: None,
             _traffic: None,
             _activation: cx.observe_window_activation(window, |view, window, cx| {
@@ -387,6 +410,12 @@ impl Home {
         if let Some(map) = &self.map {
             map.update(cx, |map, cx| map.appearance(palette, locale, cx));
         }
+        self.chart_tooltip.update(
+            || self.chart_sample.map(Sample::tooltip).unwrap_or_default(),
+            palette,
+            locale,
+            cx,
+        );
         cx.notify();
     }
 
@@ -397,7 +426,7 @@ impl Home {
         } else {
             self._clock = None;
             self._traffic = None;
-            self.chart_sample = None;
+            self.set_chart_sample(None, cx);
             self.address_visible = false;
             self.dialog = None;
             self.restore_focus = None;
@@ -410,7 +439,7 @@ impl Home {
     pub fn privacy(&mut self, private: bool, cx: &mut Context<Self>) {
         self.private = private;
         if private {
-            self.chart_sample = None;
+            self.set_chart_sample(None, cx);
             self.address = None;
             self.origin = None;
             self.map = None;
@@ -481,7 +510,7 @@ impl Home {
                     self.address = None;
                     self.address_failed = false;
                     self.traffic = Arc::new(Traffic::default());
-                    self.chart_sample = None;
+                    self.set_chart_sample(None, cx);
                     self._traffic = None;
                 }
                 self.update_map(cx);
@@ -1171,6 +1200,28 @@ impl Home {
             .child(actions.mt(px(8.)))
     }
 
+    fn sample_at(&self, position: Point<Pixels>, span: u64) -> Option<Sample> {
+        let bounds = self.chart_bounds.get();
+        let width = f32::from(bounds.size.width);
+        if width <= 0. {
+            return None;
+        }
+        let fraction = f32::from(position.x - bounds.origin.x) / width;
+        self.traffic.nearest_sample(fraction, span)
+    }
+
+    fn set_chart_sample(&mut self, sample: Option<Sample>, cx: &mut Context<Self>) {
+        if self.chart_sample != sample {
+            self.chart_sample = sample;
+            self.chart_tooltip.update(
+                || sample.map(Sample::tooltip).unwrap_or_default(),
+                self.palette,
+                self.locale,
+                cx,
+            );
+        }
+    }
+
     fn meter(&self, cx: &Context<Self>) -> Div {
         let l = self.locale;
         let p = self.palette;
@@ -1213,7 +1264,7 @@ impl Home {
                     move |view, _, cx| {
                         if view.range != i {
                             view.range = i;
-                            view.chart_sample = None;
+                            view.set_chart_sample(None, cx);
                             view._traffic = None;
                             view.schedule(cx);
                         }
@@ -1238,6 +1289,8 @@ impl Home {
             l.text("Waiting for traffic").to_string()
         };
         let bounds = self.chart_bounds.clone();
+        let target = cx.weak_entity();
+        let has_samples = last.is_some();
         let chart = div()
             .id("traffic-chart")
             .relative()
@@ -1245,56 +1298,38 @@ impl Home {
             .h(px(100.))
             .overflow_hidden()
             .on_mouse_move(cx.listener(move |view, event: &MouseMoveEvent, _, cx| {
-                let chart = view.chart_bounds.get();
-                if chart.size.width <= px(0.) {
-                    return;
-                }
-                let fraction =
-                    f32::from(event.position.x - chart.origin.x) / f32::from(chart.size.width);
-                let sample = view.traffic.nearest_sample(fraction, span);
-                if view.chart_sample != sample {
-                    view.chart_sample = sample;
-                    cx.notify();
-                }
+                let sample = view.sample_at(event.position, span);
+                view.set_chart_sample(sample, cx);
             }))
             .on_hover(cx.listener(|view, over: &bool, _, cx| {
-                if !over && view.chart_sample.take().is_some() {
-                    cx.notify();
+                if !over {
+                    view.set_chart_sample(None, cx);
                 }
             }))
+            .when(has_samples, |chart| {
+                chart.tooltip(move |window, cx| {
+                    let cursor = window.mouse_position();
+                    target
+                        .update(cx, |view, cx| {
+                            let sample = view.sample_at(cursor, span);
+                            view.chart_sample = sample;
+                            view.chart_tooltip.show(
+                                sample.map(Sample::tooltip).unwrap_or_default(),
+                                view.palette,
+                                view.locale,
+                                cx,
+                            )
+                        })
+                        .unwrap_or_else(|_| cx.new(|_| design::Tooltip("".into(), p, l)).into())
+                })
+            })
             .child(
                 canvas(
                     move |position, _, _| bounds.set(position),
                     move |position, _, window, _| paint_traffic(position, &series, span, p, window),
                 )
                 .size_full(),
-            )
-            .children(self.chart_sample.map(|sample| {
-                let time = jiff::Timestamp::from_millisecond(sample.ts_ms as i64)
-                    .map(|stamp| {
-                        stamp
-                            .to_zoned_datetime(jiff::tz::TimeZone::system())
-                            .strftime("%H:%M:%S")
-                            .to_string()
-                    })
-                    .unwrap_or_else(|_| "—".into());
-                div()
-                    .absolute()
-                    .top(px(4.))
-                    .right(px(4.))
-                    .bg(rgb(p.surface))
-                    .border_1()
-                    .border_color(rgb(p.line))
-                    .rounded(px(design::CONTROL))
-                    .px(px(8.))
-                    .py(px(4.))
-                    .text_size(gpui::rems(12. / 16.))
-                    .child(format!(
-                        "{time} · ↓ {} · ↑ {}",
-                        speed(sample.down_bps),
-                        speed(sample.up_bps)
-                    ))
-            }));
+            );
         design::card(p)
             .gap(px(10.))
             .child(

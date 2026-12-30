@@ -640,6 +640,9 @@ pub struct Tooltip(pub SharedString, pub Palette, pub Locale);
 
 impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        if self.0.is_empty() {
+            return div();
+        }
         let palette = self.1;
         self.2
             .body(div())
@@ -655,6 +658,38 @@ impl Render for Tooltip {
             .text_color(rgb(palette.text))
             .shadow(palette.elevation(true))
             .child(self.0.clone())
+    }
+}
+
+#[derive(Default)]
+pub struct PointerTooltip(Option<WeakEntity<Tooltip>>);
+
+impl PointerTooltip {
+    pub fn show(
+        &mut self,
+        label: SharedString,
+        palette: Palette,
+        locale: Locale,
+        cx: &mut App,
+    ) -> AnyView {
+        let tooltip = cx.new(|_| Tooltip(label, palette, locale));
+        self.0 = Some(tooltip.downgrade());
+        tooltip.into()
+    }
+
+    pub fn update(
+        &self,
+        label: impl FnOnce() -> SharedString,
+        palette: Palette,
+        locale: Locale,
+        cx: &mut App,
+    ) {
+        if let Some(tooltip) = &self.0 {
+            let _ = tooltip.update(cx, |tooltip, cx| {
+                *tooltip = Tooltip(label(), palette, locale);
+                cx.notify();
+            });
+        }
     }
 }
 

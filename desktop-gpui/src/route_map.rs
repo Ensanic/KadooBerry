@@ -259,6 +259,7 @@ pub struct RouteMap {
     canvas_focus: FocusHandle,
     drag: Option<(Point<Pixels>, f32, f32)>,
     hovered_country: Option<usize>,
+    country_tooltip: design::PointerTooltip,
     camera: Rc<RefCell<CameraMotion>>,
     cache: Rc<RefCell<Option<(PaintKey, Geometry)>>>,
     _loading: Task<()>,
@@ -323,6 +324,7 @@ impl RouteMap {
             canvas_focus: cx.focus_handle(),
             drag: None,
             hovered_country: None,
+            country_tooltip: design::PointerTooltip::default(),
             camera: Rc::default(),
             cache: Rc::new(RefCell::new(None)),
             _loading: loading,
@@ -333,6 +335,8 @@ impl RouteMap {
     pub fn appearance(&mut self, p: Palette, l: Locale, cx: &mut Context<Self>) {
         self.palette = p;
         self.locale = l;
+        self.country_tooltip
+            .update(|| self.country_tooltip_label(), p, l, cx);
         cx.notify();
     }
 
@@ -369,6 +373,8 @@ impl RouteMap {
         };
         self.drag = None;
         self.hovered_country = None;
+        self.country_tooltip
+            .update(SharedString::default, self.palette, self.locale, cx);
         cx.emit(ProjectionChanged(matches!(self.view, View::Globe { .. })));
         cx.notify();
     }
@@ -384,8 +390,20 @@ impl RouteMap {
         });
         if country != self.hovered_country {
             self.hovered_country = country;
-            cx.notify();
+            self.country_tooltip.update(
+                || self.country_tooltip_label(),
+                self.palette,
+                self.locale,
+                cx,
+            );
         }
+    }
+
+    fn country_tooltip_label(&self) -> SharedString {
+        self.hovered_country
+            .and_then(|index| self.atlas.as_ref()?.borders.get(index))
+            .and_then(|(code, _)| crate::servers::country_name(code))
+            .map_or_else(SharedString::default, |name| self.locale.text(name))
     }
 
     fn marker_caption(&self, code: Option<&str>, fallback: &str) -> Div {
@@ -547,6 +565,7 @@ impl Render for RouteMap {
             paint
         };
         let target = cx.weak_entity();
+        let tooltip_owner = target.clone();
         let button = design::activate(
             design::button(
                 "map-projection",
@@ -615,9 +634,26 @@ impl Render for RouteMap {
             }))
             .on_hover(cx.listener(|view, over: &bool, _, cx| {
                 if !over && view.hovered_country.take().is_some() {
-                    cx.notify();
+                    view.country_tooltip.update(
+                        SharedString::default,
+                        view.palette,
+                        view.locale,
+                        cx,
+                    );
                 }
             }))
+            .when(!globe, |picture| {
+                picture.tooltip(move |window, cx| {
+                    tooltip_owner
+                        .update(cx, |view, cx| {
+                            view.hover_country(window.mouse_position(), cx);
+                            let label = view.country_tooltip_label();
+                            view.country_tooltip
+                                .show(label, view.palette, view.locale, cx)
+                        })
+                        .unwrap_or_else(|_| cx.new(|_| design::Tooltip("".into(), p, l)).into())
+                })
+            })
             .on_key_down(cx.listener(move |view, event: &KeyDownEvent, _, cx| {
                 if controls {
                     let key = event.keystroke.key.as_str();
@@ -663,26 +699,6 @@ impl Render for RouteMap {
             .relative()
             .w_full()
             .child(picture)
-            .children(
-                self.hovered_country
-                    .and_then(|i| self.atlas.as_ref()?.borders.get(i))
-                    .and_then(|(code, _)| crate::servers::country_name(code))
-                    .map(|name| {
-                        div()
-                            .absolute()
-                            .bottom(px(5.))
-                            .left(px(5.))
-                            .bg(rgb(p.surface))
-                            .text_color(rgb(p.text))
-                            .border_1()
-                            .border_color(rgb(p.line))
-                            .rounded(px(design::CONTROL))
-                            .px(px(7.))
-                            .py(px(3.))
-                            .text_size(px(12.))
-                            .child(l.text(name))
-                    }),
-            )
             .child(
                 div()
                     .absolute()
