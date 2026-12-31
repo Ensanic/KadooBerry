@@ -115,9 +115,9 @@ object XrayConfig {
         val outbounds = JSONArray()
             .put(proxyOut)
             .put(JSONObject().put("tag", "direct").put("protocol", "freedom")
-                .put("settings", JSONObject().put("domainStrategy", "UseIP")))
-            .put(JSONObject().put("tag", "block").put("protocol", "blackhole")
-                .put("settings", JSONObject().put("response", JSONObject().put("type", "http"))))
+                .put("streamSettings", JSONObject().put("sockopt", JSONObject().put("domainStrategy", "UseIP"))))
+            .put(JSONObject().put("tag", "block").put("protocol", "freedom")
+                .put("settings", JSONObject().put("firewall", JSONArray().put(JSONObject().put("action", "block")))))
             .put(JSONObject().put("tag", "dns-out").put("protocol", "dns")
                 .put("settings", JSONObject()))
 

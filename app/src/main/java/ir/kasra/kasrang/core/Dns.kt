@@ -70,7 +70,8 @@ object Dns {
             rules.put(JSONObject().put("type", "field").put("ip", JSONArray(listOf(RESOLVERS[index])))
                 .put("port", 53).put("outboundTag", "dns-$index"))
         }
-        outbounds.put(JSONObject().put("tag", "block").put("protocol", "blackhole"))
+        outbounds.put(JSONObject().put("tag", "block").put("protocol", "freedom")
+            .put("settings", JSONObject().put("firewall", JSONArray().put(JSONObject().put("action", "block")))))
         rules.put(JSONObject().put("type", "field").put("network", "tcp,udp").put("outboundTag", "block"))
         return JSONObject()
             .put("log", JSONObject().put("loglevel", "warning").put("access", "none"))

@@ -178,7 +178,7 @@ pub fn config(dns: &DnsServer, windows: bool) -> Value {
             "port":53,"outboundTag":tag}),
         );
     }
-    outbounds.push(json!({"tag":"block","protocol":"blackhole"}));
+    outbounds.push(json!({"tag":"block","protocol":"freedom","settings":{"firewall":[{"action":"block"}]}}));
     rules.push(json!({"type":"field","inboundTag":["tun"],"outboundTag":"block"}));
     let upstream: Vec<_> = servers
         .iter()

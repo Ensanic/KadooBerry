@@ -70,8 +70,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // The 3.0 betas used 100 to 104. Every later release needs a higher code, whatever its name.
-        versionCode = 110
-        versionName = "2.6.0"
+        versionCode = 111
+        versionName = "2.6.1"
         val sealKey = (System.getenv("KADOOBERRY_SEAL_KEY") ?: "")
             .replace("\\", "\\\\")
             .replace("\"", "\\\"")

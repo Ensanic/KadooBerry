@@ -248,8 +248,8 @@ fn config(
         "log":{"loglevel":prefs.log_level.for_core(),"access":"none"},
         "dns":{"tag":"dns-in","servers":prefs.vpn_dns(),"queryStrategy":if prefs.ipv6 {"UseIP"} else {"UseIPv4"}},
         "inbounds":inbounds,
-        "outbounds":[runtime_outbound(&server.outbound),{"tag":"direct","protocol":"freedom","settings":{"domainStrategy":"UseIP"}},
-            {"tag":"dns-out","protocol":"dns"},{"tag":"block","protocol":"blackhole"}],
+        "outbounds":[runtime_outbound(&server.outbound),{"tag":"direct","protocol":"freedom","streamSettings":{"sockopt":{"domainStrategy":"UseIP"}}},
+            {"tag":"dns-out","protocol":"dns"},{"tag":"block","protocol":"freedom","settings":{"firewall":[{"action":"block"}]}}],
         "routing":{"domainStrategy":if destinations.is_empty() {"IPIfNonMatch"} else {"IPOnDemand"},"rules":routes}
     });
     if rules.domains_enabled {
@@ -309,7 +309,9 @@ pub struct Probe {
 #[cfg(not(target_os = "windows"))]
 fn mark_outbounds(cfg: &mut Value) {
     for outbound in cfg["outbounds"].as_array_mut().into_iter().flatten() {
-        if matches!(outbound["protocol"].as_str(), Some("dns" | "blackhole")) {
+        if matches!(outbound["protocol"].as_str(), Some("dns" | "blackhole"))
+            || outbound["tag"] == "block"
+        {
             continue;
         }
         for key in ["streamSettings", "sockopt"] {
@@ -1007,7 +1009,7 @@ impl Engine {
             cmd.current_dir(exe.parent().unwrap())
                 .env("XRAY_LOCATION_ASSET", &assets)
                 .args(["run", "-format", "json", "-c", "stdin:"]);
-            self.launch(cmd, Some(&bytes), Duration::from_secs(12))
+            self.launch(cmd, Some(&bytes), Duration::from_secs(25))
         };
         crate::seal::zeroize_bytes(&mut bytes);
         let child = child_res?;
