@@ -162,7 +162,7 @@ object CoreManager {
             // Measure a first ping for the Home card unless Ultra Low Usage mode is enabled.
             if (!settings.ultraLowUsage) {
                 scope.launch {
-                    runCatching { ctrl.measureDelay(settings.pingUrl) }.onSuccess {
+                    runCatching { ctrl.measureDelay(settings.pingUrl, 12L) }.onSuccess {
                         if (controller === ctrl) {
                             server.pingMs = it
                             server.pingError = false
@@ -278,7 +278,7 @@ object CoreManager {
                     ensureEnv(context)
                     Tuic.open(context,server).use { adapter ->
                         val config = XrayConfig.build(adapter?.server ?: server, settings, ConnMode.LOCAL_PROXY, forPing = true)
-                        Libv2ray.measureOutboundDelay(config, settings.pingUrl)
+                        Libv2ray.measureOutboundDelay(config, settings.pingUrl, 12L)
                     }
                 }
                 PingMethod.REAL_DELAY -> {
