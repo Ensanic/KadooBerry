@@ -15,8 +15,8 @@ fetch() {
   unzip -qo "$dir/core.zip" -d "$dir"
   chmod +x "$dir/xray"
 }
-fetch arm64-v8a c3557df4142391c5d10e9f05ef35bd7ed5ea0bb6e6d847eeb03ec350db2f130d
-fetch 64 feb840618e02b5df981a920f19b00222c5ff939dfde8e56ac2f7b2cf5a91e6da
+fetch arm64-v8a 02636a54a2ebc5c2783eff93607c038940eb60105a53ecf94e7fc3501d63a069
+fetch 64 b0867179d26375fbb77849e4e55bcd82a153646eb240d462b78cf5d78ba5ad1d
 lipo -create build/mac-{arm64-v8a,64}/xray -output "$bin/xray"
 codesign --force --sign - "$bin/xray"
 bash transport/build.sh macos "$(cd "$bin" && pwd)"
