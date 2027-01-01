@@ -50,6 +50,10 @@ cat > "$app/Contents/Info.plist" <<EOF
 <key>CFBundleVersion</key><string>$(sed -n 's/^ *versionCode = //p' app/build.gradle.kts)</string>
 <key>LSMinimumSystemVersion</key><string>12.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>CFBundleURLTypes</key><array><dict>
+<key>CFBundleURLName</key><string>com.kadooberry.desktop</string>
+<key>CFBundleURLSchemes</key><array><string>kadooberry</string></array>
+</dict></array>
 </dict></plist>
 EOF
 plutil -lint "$app/Contents/Info.plist"

@@ -350,9 +350,20 @@ function proxyLink() {
 function openImport() {
   $("seal-pass").hidden = true;
   $("seal-pass").value = "";
-  $("import-dialog").showModal();
+  if (!$("import-dialog").open) $("import-dialog").showModal();
   importMode("text");
 }
+// A kadooberry://add?url=... link opens this dialog with the link ready;
+// importing still waits for the user to confirm.
+async function openPendingImport() {
+  const text = await invoke("take_pending_import").catch(() => null);
+  if (!text) return;
+  openImport();
+  $("source").value = text;
+  $("source").dispatchEvent(new Event("input"));
+  $("group").focus();
+}
+window.__TAURI__.event?.listen("deep-link-import", openPendingImport).catch(()=>{});
 document.querySelectorAll("[data-import]").forEach(b=>b.onclick=openImport);
 $("open-file").onclick = ()=>$("file").click();
 $("file").onchange = async e=>{
@@ -1080,5 +1091,5 @@ Promise.all([call("load"),invoke("countries"),i18n.ready]).then(([initial,countr
     brand.classList.add("launch");
     setTimeout(()=>brand.classList.remove("launch"),410);
   }
-  go("home");showLanguage();watch();checkClipboard();autoCheck();window.startGuide?.();
+  go("home");showLanguage();watch();checkClipboard();autoCheck();window.startGuide?.();openPendingImport();
 }).catch(e=>{ $("phase").textContent="Startup failed"; $("subtitle").textContent=String(e); });

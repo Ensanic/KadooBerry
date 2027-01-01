@@ -37,6 +37,7 @@ Icon=kadooberry
 Terminal=false
 Categories=Network;Utility;
 StartupWMClass=kadooberry
+MimeType=x-scheme-handler/kadooberry;
 "
 
 # 3. Package Debian / Ubuntu (.deb)
@@ -103,6 +104,7 @@ Icon=kadooberry
 Terminal=false
 Categories=Network;Utility;
 StartupWMClass=kadooberry
+MimeType=x-scheme-handler/kadooberry;
 DESK
 echo "Installed KadooBerry to /opt/kadooberry. Launch from your app menu or run: kadooberry"
 EOF
@@ -124,9 +126,10 @@ cat > "$APPDIR/kadooberry.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=KadooBerry
-Exec=kadooberry
+Exec=kadooberry %u
 Icon=kadooberry
 Categories=Network;
+MimeType=x-scheme-handler/kadooberry;
 EOF
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/usr/bin/env bash
@@ -186,6 +189,7 @@ Icon=kadooberry
 Terminal=false
 Categories=Network;Utility;
 StartupWMClass=kadooberry
+MimeType=x-scheme-handler/kadooberry;
 DESK
 
 %files

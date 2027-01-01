@@ -46,6 +46,12 @@ Source: "..\IP-DATA.md"; DestDir: "{app}\licenses"
 Source: "..\licenses\SING-BOX.txt"; DestDir: "{app}\licenses"
 Source: "..\licenses\FONT-LICENSE-*.txt"; DestDir: "{app}\licenses"
 
+[Registry]
+Root: HKLM; Subkey: "Software\Classes\kadooberry"; ValueType: string; ValueName: ""; ValueData: "URL:KadooBerry Protocol"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "Software\Classes\kadooberry"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKLM; Subkey: "Software\Classes\kadooberry\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\kadooberry.exe"",0"
+Root: HKLM; Subkey: "Software\Classes\kadooberry\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\kadooberry.exe"" ""%1"""
+
 [Icons]
 Name: "{autodesktop}\KadooBerry"; Filename: "{app}\kadooberry.exe"; Tasks: desktopicon
 Name: "{autoprograms}\KadooBerry"; Filename: "{app}\kadooberry.exe"

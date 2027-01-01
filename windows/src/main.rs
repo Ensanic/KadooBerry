@@ -2,6 +2,7 @@
 
 mod atlas;
 mod automation;
+mod deeplink;
 mod dns;
 mod engine;
 mod features;
@@ -1659,6 +1660,15 @@ fn main() {
         proxy::SystemProxy::watch();
         return;
     }
+    // A protocol launch hands its link to the running window instead of
+    // opening a second copy of the app.
+    if let Some(link) = deeplink::from_args() {
+        if deeplink::forward_if_running(&link) {
+            return;
+        }
+        deeplink::set_pending(link);
+    }
+    deeplink::register_scheme();
     tauri::Builder::default()
         .setup(|app| {
             let folder = match portable_dir() {
@@ -1689,7 +1699,7 @@ fn main() {
                 || std::env::args().any(|a| a == "--connect");
             let client = Arc::new(Mutex::new(Desktop {
                 app: app.handle().clone(),
-                folder,
+                folder: folder.clone(),
                 profile,
                 engine,
                 resolver: Engine::default(),
@@ -1706,6 +1716,7 @@ fn main() {
             }));
             client.lock().unwrap().pause_history();
             app.manage(client.clone());
+            deeplink::start_server(&folder, app.handle().clone());
             if let Err(err) = system::tray(app.handle()) {
                 if let Ok(c) = client.lock() {
                     c.engine.report(
@@ -1737,6 +1748,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             dispatch,
+            deeplink::take_pending_import,
             countries,
             ping,
             validate_routes,
@@ -1785,6 +1797,12 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("KadooBerry could not load its profile")
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                for url in urls {
+                    deeplink::deliver(app, deeplink::unwrap(url.as_str()));
+                }
+            }
             if let tauri::RunEvent::Exit = event {
                 let state = app.state::<Shared>();
                 if let Ok(mut client) = state.lock() {

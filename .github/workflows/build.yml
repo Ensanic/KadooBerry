@@ -192,6 +192,8 @@ jobs:
             if (!(Test-Path "$env:ProgramFiles/KadooBerry/$file")) { throw "Missing $file" }
           }
           & "$env:ProgramFiles/KadooBerry/xray.exe" version
+          $scheme = Get-ItemProperty "HKLM:\Software\Classes\kadooberry\shell\open\command"
+          if ($scheme.'(default)' -notlike '*kadooberry.exe*"%1"*') { throw "kadooberry:// scheme not registered: $($scheme.'(default)')" }
       - name: Test the floating dashboard
         shell: pwsh
         run: node scripts/test-dashboard.mjs "$env:ProgramFiles/KadooBerry/kadooberry.exe"
@@ -228,6 +230,7 @@ jobs:
       - name: Verify Debian package metadata and binary
         run: |
           dpkg-deb --info build/dist/KadooBerry-Linux-amd64.deb
+          dpkg-deb --fsys-tarfile build/dist/KadooBerry-Linux-amd64.deb | tar -xO ./usr/share/applications/kadooberry.desktop | grep -F 'MimeType=x-scheme-handler/kadooberry;'
           ./build/xray-linux/xray version
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -364,8 +367,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            previous=$(gh release view --json tagName --jq .tagName) || exit 0
-            [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$GITHUB_REF_NAME" ]] || exit 0
+            previous=$(gh release list --limit 20 --json tagName,isPrerelease,isDraft --jq "[.[] | select((.isPrerelease | not) and (.isDraft | not) and .tagName != \"$GITHUB_REF_NAME\")][0].tagName") || exit 0
+            [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 0
           elif [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
             previous=$(gh release list --limit 20 --json tagName,isPrerelease,isDraft --jq "[.[] | select(.isPrerelease and (.isDraft | not) and .tagName != \"$GITHUB_REF_NAME\")][0].tagName") || exit 0
             [[ -n "$previous" && "$previous" != "null" ]] || exit 0
