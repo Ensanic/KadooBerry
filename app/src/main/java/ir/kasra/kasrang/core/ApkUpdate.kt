@@ -121,14 +121,22 @@ internal suspend fun downloadUpdate(context: Context, info: UpdateInfo, report: 
 
 private suspend fun downloadAsset(context: Context, info: UpdateInfo, name: String, dest: File, digest: String, report: (UpdateProgress) -> Unit) {
     val delta = name.endsWith(".kdp.gz")
-    val existing = if (dest.isFile) dest.length().coerceAtLeast(0L) else 0L
-    if (existing > 0L && fileDigest(dest).hex() == digest) {
+    if (dest.isFile && dest.length() > 0L && fileDigest(dest).hex() == digest) return
+    var last: Exception? = null
+    for (open in ServerTools.updateConnections(context, URL("${ServerTools.RELEASES}/download/v${info.latestVersion}/$name"))) {
+      try {
+        downloadAssetOnce(open(), dest, digest, delta, report)
         return
+      } catch (cancelled: CancellationException) { throw cancelled }
+      catch (e: Exception) { last = e }
     }
-    report(UpdateProgress(received = existing, delta = delta))
-    val conn = ServerTools.updateConnection(context, URL("${ServerTools.RELEASES}/download/v${info.latestVersion}/$name"))
+    throw last ?: error("Update download failed")
+}
+
+private suspend fun downloadAssetOnce(conn: java.net.HttpURLConnection, dest: File, digest: String, delta: Boolean, report: (UpdateProgress) -> Unit) {
+    val existing = if (dest.isFile) dest.length().coerceAtLeast(0L) else 0L
     try {
-        conn.connectTimeout = 15_000
+        conn.connectTimeout = 8_000
         conn.readTimeout = 30_000
         if (existing > 0L) conn.setRequestProperty("Range", "bytes=$existing-")
         val code = conn.responseCode

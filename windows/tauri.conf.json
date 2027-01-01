@@ -1,6 +1,6 @@
 {
   "productName": "KadooBerry",
-  "version": "2.6.1",
+  "version": "2.6.2",
   "identifier": "ir.kasra.kasrang",
   "build": {
     "frontendDist": "web"

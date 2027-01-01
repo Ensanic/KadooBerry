@@ -171,6 +171,28 @@ fn get(
     url: &str,
     seconds: u64,
 ) -> Result<reqwest::blocking::Response, String> {
+    // Normal route first: with TUN on, GitHub is reached through the tunnel
+    // (fast, unfiltered). Forcing the direct bypass made updates slow or
+    // unreachable on filtered networks; it stays only as a fallback.
+    let mut routes: Vec<Option<&Tunnel>> = vec![None];
+    if route.is_some() {
+        routes.push(route);
+    }
+    let mut last = String::new();
+    for route in routes {
+        match get_once(route, url, seconds) {
+            Ok(response) => return Ok(response),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
+fn get_once(
+    route: Option<&Tunnel>,
+    url: &str,
+    seconds: u64,
+) -> Result<reqwest::blocking::Response, String> {
     let builder = reqwest::blocking::Client::builder()
         .https_only(true)
         .no_proxy()
@@ -187,7 +209,7 @@ fn get(
             }
         }))
         .user_agent(concat!("KadooBerry/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(12))
+        .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(seconds));
     let builder = if let Some(route) = route {
         builder.proxy(route.proxy()?)
@@ -198,7 +220,7 @@ fn get(
         .build()
         .and_then(|client| client.get(url).send())
         .and_then(|response| response.error_for_status())
-        .map_err(|_| "Could not reach GitHub Releases over the direct connection.".into())
+        .map_err(|_| "Could not reach GitHub Releases.".to_string())
 }
 
 static LAST_UPDATE: OnceLock<Mutex<Option<(Instant, Update)>>> = OnceLock::new();

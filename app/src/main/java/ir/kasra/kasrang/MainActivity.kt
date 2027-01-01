@@ -182,7 +182,7 @@ class MainActivity : ComponentActivity() {
         shortcut = intent?.action?.takeIf { it.startsWith("com.kadooberry.app.open.") }?.substringAfterLast('.')
         val data = intent?.dataString
         if (!data.isNullOrBlank() && data.contains("://")) {
-            pendingImportText = data
+            pendingImportText = ir.kasra.kasrang.core.DeepLink.unwrap(data)
         }
     }
 

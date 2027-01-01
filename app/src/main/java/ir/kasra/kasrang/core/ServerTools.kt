@@ -293,22 +293,30 @@ object ServerTools {
         beta: Boolean = false,
     ): UpdateInfo = withContext(Dispatchers.IO) {
         val suffix = if (beta) "?per_page=20" else "/latest"
-        val conn = updateConnection(context, URL("https://api.github.com/repos/Ensanic/KadooBerry/releases$suffix"))
-        conn.connectTimeout = 10000
-        conn.readTimeout = 10000
-        conn.setRequestProperty("User-Agent", "KadooBerry/$currentVersion (Android)")
-        try {
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val preferred = if (BuildConfig.BUILD_TYPE == "watch") "KadooBerry-WearOS.apk"
-                else preferredApk(android.os.Build.SUPPORTED_ABIS.toList())
-            if (beta) parseBetas(JSONArray(body), currentVersion, preferred)
-            else parseRelease(JSONObject(body), currentVersion, preferred = preferred)
-        } finally {
-            conn.disconnect()
+        val url = URL("https://api.github.com/repos/Ensanic/KadooBerry/releases$suffix")
+        var last: Exception? = null
+        for (open in updateConnections(context, url)) {
+            val conn = open()
+            conn.connectTimeout = 8000
+            conn.readTimeout = 10000
+            conn.setRequestProperty("User-Agent", "KadooBerry/$currentVersion (Android)")
+            try {
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val preferred = if (BuildConfig.BUILD_TYPE == "watch") "KadooBerry-WearOS.apk"
+                    else preferredApk(android.os.Build.SUPPORTED_ABIS.toList())
+                return@withContext if (beta) parseBetas(JSONArray(body), currentVersion, preferred)
+                else parseRelease(JSONObject(body), currentVersion, preferred = preferred)
+            } catch (e: Exception) { last = e } finally { conn.disconnect() }
         }
+        throw last ?: error("Could not reach GitHub Releases.")
     }
 
-    internal fun updateConnection(context: Context, url: URL): HttpURLConnection {
+    // Normal route first: when the VPN is connected, GitHub is reached through
+    // the tunnel (fast, unfiltered), like other clients. Forcing the direct
+    // non-VPN network made updates slow or unreachable on filtered networks.
+    // The direct network stays as a fallback if the tunnel cannot reach GitHub.
+    internal fun updateConnections(context: Context, url: URL): List<() -> HttpURLConnection> {
+        val routes = mutableListOf<() -> HttpURLConnection>({ url.openConnection(Proxy.NO_PROXY) as HttpURLConnection })
         val manager = context.getSystemService(ConnectivityManager::class.java)
         val candidates = (listOfNotNull(manager.activeNetwork) + manager.allNetworks.toList())
             .distinct()
@@ -319,8 +327,8 @@ object ServerTools {
                 candidate to caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             }
         val network = (candidates.firstOrNull { it.second } ?: candidates.firstOrNull())?.first
-            ?: error("No direct internet connection is available.")
-        return network.openConnection(url, Proxy.NO_PROXY) as HttpURLConnection
+        if (network != null) routes += { network.openConnection(url, Proxy.NO_PROXY) as HttpURLConnection }
+        return routes
     }
 
     const val RELEASES = "https://github.com/Ensanic/KadooBerry/releases"
