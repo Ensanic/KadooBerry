@@ -202,6 +202,9 @@ pub fn start_server(folder: &std::path::Path, app: tauri::AppHandle) {
                     continue;
                 }
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+                let Ok(mut reply) = stream.try_clone() else {
+                    continue;
+                };
                 let mut lines = BufReader::new(stream.take(210_000)).lines();
                 let (Some(Ok(sent)), Some(Ok(link))) = (lines.next(), lines.next()) else {
                     continue;
@@ -209,8 +212,7 @@ pub fn start_server(folder: &std::path::Path, app: tauri::AppHandle) {
                 if sent != token || link.trim().is_empty() || link.len() > 200_000 {
                     continue;
                 }
-                let mut stream = lines.into_inner().into_inner();
-                let _ = writeln!(stream, "ok");
+                let _ = writeln!(reply, "ok");
                 deliver(&app, unwrap(&link));
             }
         })
